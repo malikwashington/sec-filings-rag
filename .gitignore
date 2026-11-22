@@ -1,0 +1,9 @@
+.env
+data/
+research/papers/
+research/vals/leaderboard_captures/
+.remember/
+__pycache__/
+.venv/
+*.pdf
+.DS_Store
