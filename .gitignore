@@ -7,3 +7,7 @@ __pycache__/
 .venv/
 *.pdf
 .DS_Store
+
+# Client-supplied corpus (see README for where to put it)
+edgar_corpus/
+edgar_corpus.zip

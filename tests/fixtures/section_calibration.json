@@ -1,0 +1,71 @@
+{
+  "about": "Known-answer cases for find_sections (design R12). For the named file, the section of the given kind must exist; opens_with must occur within the first 400 characters of the section text; not_contains, when not null, must not occur anywhere in the section text. Each opens_with occurs exactly once in its file, and every occurrence of not_contains lies after it (checked against the supplied corpus on 2026-11-25).",
+  "cases": [
+    {
+      "file": "AAPL_10K_2025-10-31_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "The following summarizes factors that could have a material ",
+      "not_contains": "The Company’s management, led by its Hea"
+    },
+    {
+      "file": "JNJ_10K_2026-02-11_full.txt",
+      "kind": "mda",
+      "opens_with": "of results of operations and financial conditionOrganization and",
+      "not_contains": null
+    },
+    {
+      "file": "JNJ_10K_2026-02-11_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "An investment in the Company’s common stock or debt securities involve",
+      "not_contains": "CybersecurityRisk management and strategy"
+    },
+    {
+      "file": "JPM_10K_2026-02-13_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "The following discussion sets forth the material risk factors",
+      "not_contains": "Refer to the Operational Risk Management"
+    },
+    {
+      "file": "MSFT_10K_2025-07-30_full.txt",
+      "kind": "mda",
+      "opens_with": "OF FINANCIAL CONDITION AND RESULTS OF OPERATIONSThe following Management",
+      "not_contains": "We are exposed to economic risk from foreign exchange rates"
+    },
+    {
+      "file": "MSFT_10K_2025-07-30_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "Our operations and financial results are subject to various risks and",
+      "not_contains": "We have received no written comments regarding our periodic"
+    },
+    {
+      "file": "NVDA_10K_2025-02-26_full.txt",
+      "kind": "mda",
+      "opens_with": "Management's Discussion and Analysis of Financial Condition and Results of Operations The following",
+      "not_contains": "Investment and Interest Rate RiskWe are exposed to interest rate risk"
+    },
+    {
+      "file": "NVDA_10Q_2023Q4_2023-11-21_full.txt",
+      "kind": "mda",
+      "opens_with": "OF FINANCIAL CONDITION AND RESULTS OF OPERATIONSForward-Looking",
+      "not_contains": "Investment and Interest Rate RiskFinancial market risks"
+    },
+    {
+      "file": "NVDA_10Q_2023Q4_2023-11-21_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "Other than the risk factors listed below, there have been no material",
+      "not_contains": null
+    },
+    {
+      "file": "TSLA_10K_2026-01-29_full.txt",
+      "kind": "mda",
+      "opens_with": "OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS The following",
+      "not_contains": "Foreign Currency RiskWe transact business globally"
+    },
+    {
+      "file": "TSLA_10K_2026-01-29_full.txt",
+      "kind": "risk_factors",
+      "opens_with": "You should carefully consider the risks described below together with",
+      "not_contains": "CYBERSECURITY Cybersecurity Risk Management and Strategy"
+    }
+  ]
+}
