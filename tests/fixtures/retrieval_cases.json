@@ -1,0 +1,228 @@
+{
+  "about": "Cases for the eval-retrieval command (design R57). A case is a hit when, for every ticker in expect, at least one selected passage from that company's filings contains at least one of its phrases, compared without regard to case. Each phrase was confirmed on 2026-11-25 to occur in that company's latest 10-K or a 10-Q filed after it. The phrases mark a passage as on-topic; they do not prove it is the best passage.",
+  "cases": [
+    {
+      "question": "What does NVIDIA say about export controls on its chips going to China?",
+      "expect": {
+        "NVDA": [
+          "export control"
+        ]
+      }
+    },
+    {
+      "question": "How dependent is Apple on outside manufacturers and where are they located?",
+      "expect": {
+        "AAPL": [
+          "outsourcing partners"
+        ]
+      }
+    },
+    {
+      "question": "How much does Tesla's risk disclosure say the company depends on Elon Musk?",
+      "expect": {
+        "TSLA": [
+          "Musk"
+        ]
+      }
+    },
+    {
+      "question": "What capital requirements does JPMorgan say it is subject to?",
+      "expect": {
+        "JPM": [
+          "Basel III"
+        ]
+      }
+    },
+    {
+      "question": "How does Pfizer describe the effect of the Inflation Reduction Act on its drug pricing?",
+      "expect": {
+        "PFE": [
+          "Inflation Reduction Act"
+        ]
+      }
+    },
+    {
+      "question": "Where does the talc litigation stand for Johnson & Johnson?",
+      "expect": {
+        "JNJ": [
+          "talc"
+        ]
+      }
+    },
+    {
+      "question": "What does Microsoft disclose about its relationship with OpenAI?",
+      "expect": {
+        "MSFT": [
+          "OpenAI"
+        ]
+      }
+    },
+    {
+      "question": "How is the EU's Digital Markets Act affecting Meta?",
+      "expect": {
+        "META": [
+          "Digital Markets Act"
+        ]
+      }
+    },
+    {
+      "question": "What antitrust cases is Alphabet facing from the Department of Justice?",
+      "expect": {
+        "GOOG": [
+          "Department of Justice"
+        ]
+      }
+    },
+    {
+      "question": "What does Amazon say about the FTC's lawsuit against it?",
+      "expect": {
+        "AMZN": [
+          "FTC"
+        ]
+      }
+    },
+    {
+      "question": "What does ExxonMobil report about the Pioneer acquisition?",
+      "expect": {
+        "XOM": [
+          "Pioneer"
+        ]
+      }
+    },
+    {
+      "question": "How is Disney's streaming business performing?",
+      "expect": {
+        "DIS": [
+          "Disney+"
+        ]
+      }
+    },
+    {
+      "question": "What happened with the Change Healthcare cyberattack and what did it cost UnitedHealth?",
+      "expect": {
+        "UNH": [
+          "Change Healthcare"
+        ]
+      }
+    },
+    {
+      "question": "How important are regulatory credits to Tesla's automotive revenue?",
+      "expect": {
+        "TSLA": [
+          "regulatory credits"
+        ]
+      }
+    },
+    {
+      "question": "How has NVIDIA's Data Center revenue changed?",
+      "expect": {
+        "NVDA": [
+          "Data Center"
+        ]
+      }
+    },
+    {
+      "question": "What does Eli Lilly say about demand and supply for Mounjaro and Zepbound?",
+      "expect": {
+        "LLY": [
+          "Mounjaro"
+        ]
+      }
+    },
+    {
+      "question": "What is Boeing saying about 737 production and quality problems?",
+      "expect": {
+        "BA": [
+          "737"
+        ]
+      }
+    },
+    {
+      "question": "What does Intel expect from the CHIPS Act?",
+      "expect": {
+        "INTC": [
+          "CHIPS Act"
+        ]
+      }
+    },
+    {
+      "question": "How exposed are Visa and Mastercard to interchange litigation?",
+      "expect": {
+        "V": [
+          "interchange"
+        ],
+        "MA": [
+          "interchange"
+        ]
+      }
+    },
+    {
+      "question": "How do Microsoft and Alphabet describe their cybersecurity risks?",
+      "expect": {
+        "MSFT": [
+          "cybersecurity",
+          "cyberattack"
+        ],
+        "GOOG": [
+          "cybersecurity",
+          "cyberattack",
+          "cyber attack"
+        ]
+      }
+    },
+    {
+      "question": "What regulatory risks do the major pharmaceutical companies face, and how are they addressing them?",
+      "expect": {
+        "PFE": [
+          "Inflation Reduction Act"
+        ],
+        "MRK": [
+          "Inflation Reduction Act"
+        ],
+        "LLY": [
+          "Inflation Reduction Act"
+        ],
+        "ABBV": [
+          "Inflation Reduction Act"
+        ],
+        "JNJ": [
+          "Inflation Reduction Act"
+        ]
+      }
+    },
+    {
+      "question": "How does Coca-Cola describe the effect of currency movements on its results?",
+      "expect": {
+        "KO": [
+          "foreign currency exchange rates",
+          "currency exchange rates"
+        ]
+      }
+    },
+    {
+      "question": "What does Costco say about membership fees and renewal rates?",
+      "expect": {
+        "COST": [
+          "renewal rate"
+        ]
+      }
+    },
+    {
+      "question": "What are the primary risk factors facing Apple, Tesla, and JPMorgan, and how do they compare?",
+      "expect": {
+        "AAPL": [
+          "could materially adversely affect",
+          "materially adversely affect"
+        ],
+        "TSLA": [
+          "could harm our business",
+          "adversely affect"
+        ],
+        "JPM": [
+          "could negatively affect",
+          "adversely affect"
+        ]
+      }
+    }
+  ]
+}
