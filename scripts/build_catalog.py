@@ -25,7 +25,7 @@ import sqlite3
 import sys
 import time
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,8 +33,18 @@ RAW = ROOT / "data" / "raw"
 DB = ROOT / "data" / "catalog.sqlite"
 UA = "filings-research-client/1.0"
 
-# The brief says the corpus spans 2023-2025. Read here as filing date.
-WINDOW = ("2023-01-01", "2025-12-31")
+# The brief says 2023-2025, but the supplied files were filed from 2022 to early
+# 2026, so the window is by filing date, from 2022 to the day of the run.
+WINDOW = ("2022-01-01", date.today().isoformat())
+# The window is open-ended, so a cached SEC filing list goes out of date. Older
+# than this, it is fetched again.
+SUBMISSIONS_MAX_AGE_HOURS = 24
+REPORTS = ROOT / "data" / "reports"
+# A company that re-registers gets a new SEC number, and the submissions feed for
+# the new number does not carry the old one's filings. Current number -> the
+# number it filed under before. Found by comparing the supplied files' CIKs with
+# the catalog (ExxonMobil, BlackRock); SEC publishes no list of these.
+PREDECESSORS = {2115436: 34088, 2012383: 1364742}
 # UPLOAD is a letter from SEC staff reviewing a company's filings; CORRESP is
 # the company's reply. 8-K reports a material event, coded by item number.
 FORMS = {"10-K", "10-Q", "10-K/A", "10-Q/A", "8-K", "8-K/A", "UPLOAD", "CORRESP"}
@@ -80,6 +90,14 @@ CREATE TABLE IF NOT EXISTS filing_relations (
 );
 CREATE INDEX IF NOT EXISTS filings_by_company ON filings (cik, form, period_of_report);
 CREATE INDEX IF NOT EXISTS class_by_label ON classifications (scheme, level, label);
+-- One row reads: cik is the <relation> related_cik. The only relation written
+-- is 'predecessor_of' (cik filed under that number before related_cik existed).
+CREATE TABLE IF NOT EXISTS company_relations (
+  cik INTEGER NOT NULL REFERENCES companies(cik),
+  related_cik INTEGER NOT NULL REFERENCES companies(cik),
+  relation TEXT NOT NULL,
+  PRIMARY KEY (cik, related_cik, relation)
+);
 CREATE VIEW IF NOT EXISTS company_classes AS
 SELECT c.cik, c.name, c.tickers,
        MAX(CASE WHEN k.scheme='SIC' THEN k.code END) AS sic,
@@ -91,17 +109,34 @@ FROM companies c LEFT JOIN classifications k USING (cik) GROUP BY c.cik;
 """
 
 
-def fetch(url: str, cache: Path) -> bytes:
+# Cached files that were past their maximum age and could not be refreshed.
+STALE_USED: list[str] = []
+
+
+def fetch(url: str, cache: Path, max_age_hours: float | None = None) -> bytes:
+    """Return the cached copy, or fetch and cache.
+
+    With max_age_hours, a cache older than that is fetched again; if that fetch
+    fails, the old copy is used and its name is added to STALE_USED so the run
+    report can say the catalog may be missing recent filings. With no cache and
+    no network the error propagates.
+    """
     if cache.exists():
-        return cache.read_bytes()
+        age_hours = (time.time() - cache.stat().st_mtime) / 3600
+        if max_age_hours is None or age_hours <= max_age_hours:
+            return cache.read_bytes()
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read()
             break
-        except Exception as e:  # noqa: BLE001
+        except OSError as e:  # urllib's errors and timeouts are all OSError
             if attempt == 3:
+                if cache.exists():
+                    print(f"  using out-of-date copy of {cache.name}: {e}", file=sys.stderr)
+                    STALE_USED.append(cache.name)
+                    return cache.read_bytes()
                 raise
             print(f"  retry {url}: {e}", file=sys.stderr)
             time.sleep(3 * (attempt + 1))
@@ -134,7 +169,10 @@ def filing_rows(cik: int, sub: dict):
     for f in sub["filings"].get("files", []):
         if f["filingTo"] >= WINDOW[0] and f["filingFrom"] <= WINDOW[1]:
             url = f"https://data.sec.gov/submissions/{f['name']}"
-            pages.append(json.loads(fetch(url, RAW / "sec_submissions" / f["name"])))
+            # SEC moves filings from `recent` into these pages, so they are
+            # refreshed on the same schedule as the main file.
+            pages.append(json.loads(fetch(url, RAW / "sec_submissions" / f["name"],
+                                          SUBMISSIONS_MAX_AGE_HOURS)))
     for p in pages:
         cols = zip(p["form"], p["filingDate"], p["reportDate"], p["accessionNumber"],
                    p["primaryDocument"], p["size"], p["items"])
@@ -179,6 +217,30 @@ def link_filings(db: sqlite3.Connection) -> None:
     db.executemany("INSERT OR IGNORE INTO filing_relations VALUES (?,?,?)", rel)
 
 
+def coverage_gaps(db: sqlite3.Connection, years: range) -> dict[str, dict]:
+    """Per year, the index members with no original 10-K filed that year.
+
+    A member is covered by its own filings or by those of a predecessor linked
+    in company_relations, so a re-registration that has been handled does not
+    show up again. Predecessor rows are not members and are not tested.
+    """
+    members = db.execute(
+        "SELECT cik, tickers FROM companies WHERE cik NOT IN "
+        "(SELECT cik FROM company_relations WHERE relation='predecessor_of') ORDER BY tickers").fetchall()
+    out = {}
+    for year in years:
+        covered = {r[0] for r in db.execute(
+            "SELECT f.cik FROM filings f WHERE f.form='10-K' AND f.is_amendment=0 "
+            "AND substr(f.filing_date,1,4)=? "
+            "UNION SELECT r.related_cik FROM filings f JOIN company_relations r "
+            "ON r.cik=f.cik AND r.relation='predecessor_of' "
+            "WHERE f.form='10-K' AND f.is_amendment=0 AND substr(f.filing_date,1,4)=?",
+            (str(year), str(year)))}
+        out[str(year)] = {"considered": len(members),
+                          "missing": [{"cik": c, "tickers": t} for c, t in members if c not in covered]}
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="only the first N companies")
@@ -195,6 +257,15 @@ def main() -> int:
         entry = by_cik.setdefault(row["cik"], {**row, "tickers": []})
         entry["tickers"].append(row["ticker"])
     ciks = list(by_cik)[: args.limit or None]
+    # A predecessor is catalogued as its own company, under the number it filed
+    # with, so that download addresses stay correct. It inherits the successor's
+    # tickers and index classification.
+    inherited_from: dict[int, int] = {}
+    for current, old in PREDECESSORS.items():
+        if current in ciks and old not in by_cik:
+            by_cik[old] = {**by_cik[current], "cik": old}
+            inherited_from[old] = current
+            ciks.append(old)
 
     failed = []
     for n, cik in enumerate(ciks, 1):
@@ -202,21 +273,23 @@ def main() -> int:
         name = f"CIK{cik:010d}.json"
         try:
             sub = json.loads(fetch(f"https://data.sec.gov/submissions/{name}",
-                                   RAW / "sec_submissions" / name))
+                                   RAW / "sec_submissions" / name, SUBMISSIONS_MAX_AGE_HOURS))
             filings = list(filing_rows(cik, sub))
-        except Exception as e:  # noqa: BLE001
-            failed.append((wiki["tickers"], str(e)))
+        except (OSError, ValueError) as e:  # network or malformed JSON; a bug stops the run
+            failed.append((cik, wiki["tickers"], str(e)))
             continue
         db.execute("INSERT OR REPLACE INTO companies VALUES (?,?,?,?,?,?)",
                    (cik, sub["name"], ",".join(wiki["tickers"]), sub.get("fiscalYearEnd"),
                     sub.get("category"), sub.get("stateOfIncorporation")))
+        gics_source = (f"inherited from CIK {inherited_from[cik]}" if cik in inherited_from
+                       else "wikipedia (unlicensed)")
         classes = [
             ("SIC", "industry", sub.get("sic"), sub.get("sicDescription"), "data.sec.gov"),
             # ownerOrg looks like "03 Life Sciences".
             ("SEC_OFFICE", "office", (sub.get("ownerOrg") or "")[:2].strip(),
              (sub.get("ownerOrg") or "")[3:], "data.sec.gov"),
-            ("GICS", "sector", None, wiki["gics_sector"], "wikipedia (unlicensed)"),
-            ("GICS", "sub_industry", None, wiki["gics_sub_industry"], "wikipedia (unlicensed)"),
+            ("GICS", "sector", None, wiki["gics_sector"], gics_source),
+            ("GICS", "sub_industry", None, wiki["gics_sub_industry"], gics_source),
         ]
         db.executemany("INSERT OR REPLACE INTO classifications VALUES (?,?,?,?,?,?)",
                        [(cik, *c) for c in classes if c[3]])
@@ -229,15 +302,54 @@ def main() -> int:
         if n % 50 == 0:
             print(f"{n}/{len(ciks)} companies")
 
+    pairs = []
+    for old, current in inherited_from.items():
+        rows = {c: db.execute(
+            "SELECT co.name, (SELECT code FROM classifications k WHERE k.cik=co.cik AND k.scheme='SIC') "
+            "FROM companies co WHERE co.cik=?", (c,)).fetchone() for c in (old, current)}
+        if rows[old] and rows[current]:
+            db.execute("INSERT OR IGNORE INTO company_relations VALUES (?,?,?)",
+                       (old, current, "predecessor_of"))
+        # Both names and SIC codes are printed and reported: the pairing is typed
+        # by hand, and this is the evidence a reader can check it against.
+        pairs.append({"predecessor_cik": old, "current_cik": current,
+                      "predecessor": rows[old], "current": rows[current],
+                      "linked": bool(rows[old] and rows[current])})
+        print(f"predecessor {old} {rows[old]} -> {current} {rows[current]}")
     link_filings(db)
     db.commit()
-    for label, sql in [("companies", "SELECT COUNT(*) FROM companies"),
-                       ("filings", "SELECT COUNT(*) FROM filings"),
-                       ("relations", "SELECT COUNT(*) FROM filing_relations")]:
-        print(label, db.execute(sql).fetchone()[0])
-    for t, err in failed:
-        print("FAILED", t, err, file=sys.stderr)
-    return 1 if failed else 0
+    counts = {}
+    for label, sql in [
+            ("index members", "SELECT COUNT(*) FROM companies WHERE cik NOT IN "
+                              "(SELECT cik FROM company_relations WHERE relation='predecessor_of')"),
+            ("predecessor registrants", "SELECT COUNT(*) FROM company_relations WHERE relation='predecessor_of'"),
+            ("filings", "SELECT COUNT(*) FROM filings"),
+            ("filing relations", "SELECT COUNT(*) FROM filing_relations")]:
+        counts[label] = db.execute(sql).fetchone()[0]
+        print(label, counts[label])
+    # Full years only: the current year's annual reports are still arriving.
+    gaps = coverage_gaps(db, range(int(WINDOW[0][:4]), int(WINDOW[1][:4])))
+    for year, g in gaps.items():
+        print(f"no 10-K filed in {year}: {len(g['missing'])} of {g['considered']} members "
+              f"{[(m['cik'], m['tickers']) for m in g['missing']]}")
+    cached = sorted((RAW / "sec_submissions").glob("CIK*.json"), key=lambda f: f.stat().st_mtime)
+    oldest = datetime.fromtimestamp(cached[0].stat().st_mtime, timezone.utc).isoformat() if cached else None
+    print("oldest SEC filing list used:", oldest)
+    for cik, t, err in failed:
+        print("FAILED", cik, t, err, file=sys.stderr)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    report = REPORTS / f"build_catalog-{stamp}.json"
+    report.write_text(json.dumps({
+        "window": WINDOW, "counts": counts, "oldest_filing_list": oldest,
+        "out_of_date_copies_used": STALE_USED, "predecessors": pairs,
+        "no_10k_by_year": gaps,
+        "failed": [{"cik": c, "tickers": t, "error": e} for c, t, e in failed]}, indent=1))
+    print("report:", report)
+    # A coverage gap warns and does not block: a recent listing has no earlier
+    # annual reports, and that is not an error. A failed company or an
+    # out-of-date filing list does block.
+    return 1 if failed or STALE_USED else 0
 
 
 if __name__ == "__main__":
