@@ -1,0 +1,1 @@
+{"run": "20261127T203438Z", "test": "tests.scripts.ingestion.check_extraction.test_check_extraction.Main.test_each_run_adds_a_line_to_the_run_log", "kind": "error", "message": "TypeError: unsupported format string passed to MagicMock.__format__"}
