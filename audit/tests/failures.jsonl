@@ -1,1 +1,3 @@
 {"run": "20261127T203438Z", "test": "tests.scripts.ingestion.check_extraction.test_check_extraction.Main.test_each_run_adds_a_line_to_the_run_log", "kind": "error", "message": "TypeError: unsupported format string passed to MagicMock.__format__"}
+{"run": "20261127T211249.649582Z", "test": "tests.scripts.tooling.run_tests.test_run_tests.Main.test_a_folder_with_no_tests_exits_one_and_is_logged", "kind": "error", "message": "ImportError: Start directory is not importable: '/var/folders/s5/n35m4fcx4v90q8jqfq7j3td00000gn/T/tmpvstm6yka/empty'"}
+{"run": "20261127T211346.056784Z", "test": "--help (folder not found)", "kind": "not_loaded", "message": "discovery did not load this test file"}

@@ -1,9 +1,5 @@
 """Check an extraction of a filing against the filing's own page.
 
-Every count this checker gates on is taken from the page as page_truth reads
-it, never from what the extraction says about itself. An extraction cannot
-shrink a denominator by leaving something out or labelling it differently.
-
 An extraction is a JSON object that repeats the page as page_truth.py defines it:
 
     {"blocks": [
@@ -16,47 +12,59 @@ An extraction is a JSON object that repeats the page as page_truth.py defines it
                   "value": "18120000000", "skip": null,
                   "period_start": "2023-07-31", "period_end": "2023-10-29", "members": []}]}
 
-Consecutive prose blocks are read as one run, so where an extractor breaks
-paragraphs does not matter; the words and their order do. "figures" in a block
-or cell are ordinals: positions among the page's ix:nonFraction elements. The
-"figures" list has one entry for every such element, readable or not.
-
 A table is kept exactly as the page has it: one row per <tr>, one cell per
 <td> or <th>, each with its own spans. Nothing is folded, dropped or redrawn.
-Tables go into database tables in this form (owner, 2026-11-27); which grid
-column a cell starts in follows from the spans and is computed by the loader,
-so it is not part of the extraction and there is nothing here to get wrong.
+"figures" in a block or cell are ordinals: positions among the page's
+ix:nonFraction elements. The "figures" list has one entry for every such
+element, readable or not; "value" is a decimal string, or null with the
+reason in "skip".
 
-Checks per filing, both required of every filing:
+How an extraction is judged. Both sides are put into one canonical form
+(page_truth.canonical for the page, canonical_extraction here for the
+extraction) and their SHA-256 digests are compared. Equal digests pass.
+Nothing is compared field by field, so no field can be forgotten. Putting an
+extraction into canonical form forgives only what cannot matter: where prose
+is broken into blocks, the order of members, the order of the figures list,
+and how a number is spelled ("1.8120E+10" and "18120000000" are one value).
+Types are held strictly: a value is a string, an ordinal an integer, visible
+a boolean.
 
-  structure  the blocks equal the page: same runs of words, same tables, same
-             rows, same cells with the same spans, words and figure ordinals
-  figures    the same figures with the same values, periods and breakdowns,
-             and the same reason for each figure that has no value
+The page side is not read again on every run. audit/page_readings.jsonl pins,
+for each filing, the SHA-256 of its page file and the digest of its reading.
+A check hashes the page file, confirms it is the file that was pinned, and
+compares the extraction's digest with the pinned one. Only on a mismatch is
+the page read again, to confirm the reader still gives the pinned digest and
+to say where the two forms first differ.
 
-Figure entries: "members" is compared without regard to order. "value" is the
-number as page_truth.figure_value reads it, as a string; it is null exactly
-when page_truth gives a reason in "skip" (no_context, nil, format_unsupported,
-unparsable). A number written as a word is format_unsupported: it is listed,
-with no value.
+Pinning is a deliberate act. `--pin --reason TEXT` writes the table and adds a
+line to audit/pins.jsonl; it refuses to change a digest that is already
+pinned unless `--repin` is given too. The table is the answer key, so a check
+first confirms it is the table the last logged pin wrote (its SHA-256 equals
+that line's table_sha256) and that no filing is listed twice. If not, nothing
+is checked and the run is logged as refused. A row pinned by another version
+of the page reader fails its filing as reader_changed.
 
-The run also counts the page's tables, rows, cells and tagged figures, so a
-corpus with none of them cannot pass unnoticed.
+Every block and cell carries a "figures" list, empty when it holds none.
+
+Pass mark (owner, 2026-11-27): every filing's digest equals its pin, in a run
+that covered every filing.
 
 Usage:
     check_extraction.py --extractions DIR [--limit N]     DIR/<accession>.json
-Exit 0 only when every filing was checked and the pass marks are met; 1 when
-they are not met or the run was partial; 2 when nothing was checked.
+    check_extraction.py --pin --reason TEXT [--repin]
+Exit 0 only when every filing was checked and passed; 1 when any failed, was
+not pinned, or the run was partial; 2 when nothing was checked.
 
-Every run leaves an audit trail under audit/check_extraction/, which is kept
-in git: one line in runs.jsonl (when, at which commit, on what, the counts and
-the verdict) and <run>/failures.jsonl with one line for every failure, naming
-the filing, the check and the place. The full per-filing results go to
-data/reports/, which is not in git.
+Audit trail, kept in git under audit/check_extraction/: every run appends one
+line to runs.jsonl, including a run that crashed, and writes
+<run>/failures.jsonl, one line per difference found (at most
+MAX_DIFFERENCES per filing, with a line saying so when there were more).
 """
 import argparse
 import gzip
+import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -68,258 +76,415 @@ import page_truth
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "data" / "catalog.sqlite"
-REPORTS = ROOT / "data" / "reports"
 AUDIT = ROOT / "audit" / "check_extraction"
-SHOWN = 12   # words shown either side of a difference
+PINS = ROOT / "audit" / "page_readings.jsonl"
+PIN_LOG = ROOT / "audit" / "pins.jsonl"
+MAX_DIFFERENCES = 20     # listed per filing for the blocks, and again for the figures
+MAX_LOGGED_CHARS = 400
+SHOWN = 12   # list items shown either side of a difference
+# A value is a plain decimal number in ASCII: no spaces, no digit grouping,
+# no digits of other scripts, and an exponent of at most three digits, so a
+# value cannot expand into a million zeros. Longer than MAX_VALUE_CHARS is not
+# a figure.
+PLAIN_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?", re.ASCII)
+MAX_VALUE_CHARS = 60
+# What a broken extraction can raise while being put into canonical form or
+# hashed: a number out of range, text that cannot be encoded, nesting too deep.
+BAD_INPUT = (ValueError, ArithmeticError, RecursionError)
+FIGURE_KEYS = ("ordinal", "name", "unit", "visible", "value", "skip", "period_start", "period_end", "members")
 
 
 class Malformed(Exception):
     """The extraction is not in the shape the contract states."""
 
 
+class PinsNotTrusted(Exception):
+    """The pin table cannot be used as the answer key."""
+
+
+def need(condition: bool, message: str) -> None:
+    if not condition:
+        raise Malformed(message)
+
+
+def is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def is_ordinals(value: object) -> bool:
+    return isinstance(value, list) and all(type(o) is int and o >= 0 for o in value)
+
+
+def is_span(value: object) -> bool:
+    return type(value) is int and value >= 1
+
+
 def words_of(text: object) -> list[str]:
-    if not isinstance(text, str):
-        raise Malformed(f"text is {type(text).__name__}, not a string")
+    need(is_text(text), "text is not a string")
     return text.translate(page_truth.ZERO_WIDTH).split()
 
 
-def ordinals_of(value: object) -> list[int]:
-    if not isinstance(value, list) or not all(type(o) is int for o in value):
-        raise Malformed("figures is not a list of integers")
+def canonical_figure(entry: object) -> dict:
+    need(isinstance(entry, dict), "a figure is not an object")
+    missing = [k for k in FIGURE_KEYS if k not in entry]
+    need(not missing, f"a figure lacks {missing}")
+    need(type(entry["ordinal"]) is int and entry["ordinal"] >= 0, "a figure's ordinal is not a whole number")
+    need(is_text(entry["name"]), "a figure's name is not a string")
+    need(type(entry["visible"]) is bool, "a figure's visible is not true or false")
+    for key in ("unit", "skip", "period_start", "period_end"):
+        need(entry[key] is None or is_text(entry[key]), f"a figure's {key} is not a string or null")
+    members = entry["members"]
+    need(isinstance(members, list) and all(isinstance(m, list) and len(m) == 2 and all(map(is_text, m)) for m in members),
+         "a figure's members are not a list of [axis, member] pairs")
+    value = entry["value"]
+    if value is not None:
+        need(is_text(value), "a figure's value is not a string or null")
+        need(len(value) <= MAX_VALUE_CHARS and PLAIN_NUMBER.fullmatch(value) is not None,
+             "a figure's value is not a plain number")
+        try:
+            value = page_truth.decimal_text(Decimal(value))
+        except (InvalidOperation, ValueError, ArithmeticError):
+            raise Malformed("a figure's value is not a number in range") from None
+    return {**{k: entry[k] for k in FIGURE_KEYS}, "value": value, "members": sorted(list(m) for m in members)}
+
+
+def canonical_extraction(extraction: object) -> dict:
+    """The extraction in the canonical form of page_truth.canonical, or Malformed."""
+    need(isinstance(extraction, dict), "the extraction is not an object")
+    need(isinstance(extraction.get("blocks"), list), "blocks is not a list")
+    need(isinstance(extraction.get("figures"), list), "figures is not a list")
+    blocks: list[dict] = []
+    for block in extraction["blocks"]:
+        need(isinstance(block, dict), "a block is not an object")
+        if block.get("kind") == "prose":
+            need(is_ordinals(block.get("figures")), "a prose block's figures are not a list of ordinals")
+            if not blocks or blocks[-1]["kind"] != "prose":
+                blocks.append({"kind": "prose", "words": [], "figures": []})
+            blocks[-1]["words"] += words_of(block.get("text"))
+            blocks[-1]["figures"] += block["figures"]
+        elif block.get("kind") == "table":
+            need(isinstance(block.get("rows"), list), "a table's rows are not a list")
+            rows = []
+            for row in block["rows"]:
+                need(isinstance(row, list), "a table row is not a list")
+                cells = []
+                for cell in row:
+                    need(isinstance(cell, dict), "a cell is not an object")
+                    need(is_span(cell.get("colspan")) and is_span(cell.get("rowspan")), "a span is not a positive integer")
+                    need(is_ordinals(cell.get("figures")), "a cell's figures are not a list of ordinals")
+                    cells.append({"colspan": cell["colspan"], "rowspan": cell["rowspan"],
+                                  "words": words_of(cell.get("text")), "figures": list(cell["figures"])})
+                rows.append(cells)
+            blocks.append({"kind": "table", "rows": rows})
+        else:
+            raise Malformed(f"unknown block kind {block.get('kind')!r}")
+    blocks = [b for b in blocks if b["kind"] == "table" or b["words"] or b["figures"]]
+    figures = sorted((canonical_figure(entry) for entry in extraction["figures"]), key=lambda f: f["ordinal"])
+    need(all(a["ordinal"] != b["ordinal"] for a, b in zip(figures, figures[1:])), "an ordinal is listed twice")
+    return {"blocks": blocks, "figures": figures}
+
+
+def brief(value: object) -> object:
+    """A value as it is logged: itself when short, else its kind and size, so
+    one audit row cannot carry a whole table or page of prose."""
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, ensure_ascii=False)
+        if len(text) > MAX_LOGGED_CHARS:
+            return f"({type(value).__name__} of {len(value)} items, {len(text)} characters)"
+    elif isinstance(value, str) and len(value) > MAX_LOGGED_CHARS:
+        return value[:MAX_LOGGED_CHARS] + f"... ({len(value)} characters)"
     return value
 
 
-def extracted_blocks(extraction: dict) -> list[page_truth.Block]:
-    """The faithful layer as page_truth blocks, consecutive prose merged."""
-    blocks: list[page_truth.Block] = []
-    for block in extraction["blocks"]:
-        if block["kind"] == "prose":
-            if not blocks or blocks[-1].kind != "prose":
-                blocks.append(page_truth.Block("prose"))
-            blocks[-1].words.extend(words_of(block["text"]))
-            blocks[-1].figures.extend(ordinals_of(block.get("figures", [])))
-        elif block["kind"] == "table":
-            rows = [[page_truth.Cell(c["colspan"], c["rowspan"], words_of(c["text"]), ordinals_of(c["figures"]))
-                     for c in row] for row in block["rows"]]
-            for cell in (c for row in rows for c in row):
-                if type(cell.colspan) is not int or type(cell.rowspan) is not int or cell.colspan < 1 or cell.rowspan < 1:
-                    raise Malformed("a span is not a positive integer")
-            blocks.append(page_truth.Block("table", rows=rows))
-        else:
-            raise Malformed(f"unknown block kind {block['kind']!r}")
-    return [b for b in blocks if b.kind == "table" or b.words or b.figures]
+def same(a: object, b: object) -> bool:
+    """Equal and of the same type: in Python 1 == True, and a form must not."""
+    return type(a) is type(b) and a == b
 
 
-def page_counts(truth: page_truth.PageTruth) -> dict:
-    tables = [b for b in truth.blocks if b.kind == "table"]
-    cells = [c for t in tables for row in t.rows for c in row]
-    return {"page_blocks": len(truth.blocks), "page_tables": len(tables),
-            "page_rows": sum(len(t.rows) for t in tables), "page_cells": len(cells),
-            "page_words": sum(len(b.words) for b in truth.blocks) + sum(len(c.words) for c in cells)}
+def differences(page: object, got: object, path: str = "", limit: int = MAX_DIFFERENCES + 1) -> list[dict]:
+    """Where two canonical forms differ, as paths into them, in order, up to `limit`.
 
-
-def first_word_difference(page: list[str], got: list[str]) -> dict:
-    at = next((i for i, (a, b) in enumerate(zip(page, got)) if a != b), min(len(page), len(got)))
-    return {"word": at, "page": " ".join(page[max(0, at - SHOWN):at + SHOWN]),
-            "extracted": " ".join(got[max(0, at - SHOWN):at + SHOWN])}
-
-
-def check_structure(truth: page_truth.PageTruth, extraction: dict) -> dict:
-    counts = page_counts(truth)
-    fail = lambda **difference: {"pass": False, **counts, "difference": difference}
-    got = extracted_blocks(extraction)
-    for index, (want, have) in enumerate(zip(truth.blocks, got)):
-        if want.kind != have.kind:
-            return fail(block=index, what=f"page has {want.kind}, extraction has {have.kind}")
-        if want.kind == "prose":
-            if want.words != have.words:
-                return fail(block=index, what="words", **first_word_difference(want.words, have.words))
-            if want.figures != have.figures:
-                return fail(block=index, what="figures in prose", page=want.figures, extracted=have.figures)
-            continue
-        if len(want.rows) != len(have.rows):
-            return fail(block=index, what="row count", page=len(want.rows), extracted=len(have.rows))
-        for r, (want_row, have_row) in enumerate(zip(want.rows, have.rows)):
-            if len(want_row) != len(have_row):
-                return fail(block=index, row=r, what="cell count", page=len(want_row), extracted=len(have_row))
-            for c, (w, h) in enumerate(zip(want_row, have_row)):
-                for what, a, b in (("words", w.words, h.words), ("figures", w.figures, h.figures),
-                                   ("colspan", w.colspan, h.colspan), ("rowspan", w.rowspan, h.rowspan)):
-                    if a != b:
-                        return fail(block=index, row=r, cell=c, what=what, page=a, extracted=b)
-    if len(truth.blocks) != len(got):
-        return fail(what="block count", page=len(truth.blocks), extracted=len(got))
-    return {"pass": True, **counts}
-
-
-FIGURE_KEYS = ("ordinal", "name", "unit", "visible", "value", "skip", "period_start", "period_end", "members")
-
-
-def check_figures(truth: page_truth.PageTruth, extraction: dict) -> dict:
-    listed = extraction["figures"]
-    for entry in listed:
-        missing_keys = [k for k in FIGURE_KEYS if k not in entry]
-        if missing_keys:
-            raise Malformed(f"a figure lacks {missing_keys}")
-    got = {f["ordinal"]: f for f in listed}
-    if len(got) != len(listed):
-        raise Malformed("an ordinal is listed twice")
-    different = []
-    for figure in truth.figures:
-        have = got.get(figure.ordinal)
-        if have is None:
-            continue
-        context = figure.context
-        want = {"name": figure.name, "unit": figure.unit_ref, "visible": figure.visible, "skip": figure.skip,
-                "period_start": context.period_start if context else None,
-                "period_end": context.period_end if context else None,
-                "members": [list(m) for m in context.members] if context else []}
-        same = all(have[k] == v for k, v in want.items() if k != "members")
-        same = same and isinstance(have["members"], list) and sorted(map(list, have["members"])) == want["members"]
-        if figure.value is None:
-            same = same and have["value"] is None
-        else:
-            try:
-                same = same and have["value"] is not None and Decimal(str(have["value"])) == figure.value
-            except (InvalidOperation, ValueError):
-                same = False
-        if not same:
-            different.append(figure.ordinal)
-    expected = {f.ordinal for f in truth.figures}
-    missing, extra = sorted(expected - got.keys()), sorted(got.keys() - expected)
-    skipped: dict[str, int] = {}
-    for figure in truth.figures:
-        if figure.skip:
-            skipped[figure.skip] = skipped.get(figure.skip, 0) + 1
-    return {"pass": not (missing or extra or different), "page": len(expected), "extracted": len(got),
-            "page_without_value": skipped, "missing": missing, "extra": extra, "different": different}
-
-
-def check(markup: str, extraction: dict) -> dict:
-    """Every check for one filing. An extraction that is not in the contract's
-    shape fails every check with the reason; it never raises."""
-    truth = page_truth.read_page(markup)
-    notes = {"nested_tables": truth.nested_tables, "words_outside_cells": truth.words_outside_cells}
-    try:
-        structure = check_structure(truth, extraction)
-        figures = check_figures(truth, extraction)
-    except (Malformed, KeyError, TypeError, AttributeError, ValueError, IndexError) as error:
-        reason = f"malformed extraction: {type(error).__name__}: {str(error)[:200]}"
-        return {"structure": {"pass": False, **page_counts(truth), "difference": {"what": reason}},
-                "figures": {"pass": False, "page": len(truth.figures), "malformed": reason}, "page": notes}
-    return {"structure": structure, "figures": figures, "page": notes}
-
-
-def summarise(results: dict[str, dict], unchecked: int) -> dict:
-    """Counts across filings and whether the pass marks are met. Every number
-    is summed from the per-filing results. `unchecked` is how many filings the
-    run should have covered and did not; any at all means the marks are not met.
+    Knows nothing about filings: it walks objects and lists. A list of plain
+    values (the words of a run) is reported once, at its first differing item,
+    with the items around it.
     """
-    total = lambda key: sum(r["structure"].get(key, 0) for r in results.values())
+    if type(page) is not type(got):
+        return [{"path": path, "page": brief(page), "extracted": brief(got)}]
+    if isinstance(page, dict):
+        found: list[dict] = []
+        for key in sorted(page.keys() | got.keys()):
+            here = f"{path}.{key}" if path else key
+            if key not in page or key not in got:
+                found.append({"path": here, "page": brief(page.get(key, "(absent)")), "extracted": brief(got.get(key, "(absent)"))})
+            else:
+                found += differences(page[key], got[key], here, limit - len(found))
+            if len(found) >= limit:
+                break
+        return found[:limit]
+    if isinstance(page, list):
+        if all(not isinstance(item, (dict, list)) for item in page + got):
+            if len(page) == len(got) and all(map(same, page, got)):
+                return []
+            at = next((i for i, (a, b) in enumerate(zip(page, got)) if not same(a, b)), min(len(page), len(got)))
+            window = slice(max(0, at - SHOWN), at + SHOWN)
+            return [{"path": f"{path}[{at}]", "page_length": len(page), "extracted_length": len(got),
+                     "page": brief(page[window]), "extracted": brief(got[window])}]
+        found = []
+        if len(page) != len(got):
+            found.append({"path": path, "what": "length", "page": len(page), "extracted": len(got)})
+        for index, (a, b) in enumerate(zip(page, got)):
+            if len(found) >= limit:
+                break
+            found += differences(a, b, f"{path}[{index}]", limit - len(found))
+        return found[:limit]
+    return [] if same(page, got) else [{"path": path, "page": brief(page), "extracted": brief(got)}]
+
+
+def counts_of(form: dict) -> dict:
+    tables = [b for b in form["blocks"] if b["kind"] == "table"]
+    cells = [c for t in tables for row in t["rows"] for c in row]
     without_value: dict[str, int] = {}
-    for r in results.values():
-        for reason, n in r["figures"].get("page_without_value", {}).items():
+    for figure in form["figures"]:
+        if figure["skip"]:
+            without_value[figure["skip"]] = without_value.get(figure["skip"], 0) + 1
+    return {"tables": len(tables), "rows": sum(len(t["rows"]) for t in tables), "cells": len(cells),
+            "words": sum(len(b["words"]) for b in form["blocks"] if b["kind"] == "prose") + sum(len(c["words"]) for c in cells),
+            "figures": len(form["figures"]), "figures_without_value": without_value}
+
+
+def read_page_bytes(path: Path) -> bytes:
+    return gzip.decompress(path.read_bytes())
+
+
+def reading_of(page: bytes) -> dict:
+    return page_truth.canonical(page_truth.read_page(page.decode("utf-8", errors="replace")))
+
+
+def pin_row(accession: str, page: bytes) -> dict:
+    form = reading_of(page)
+    return {"accession": accession, "page_sha256": hashlib.sha256(page).hexdigest(),
+            "reading_sha256": page_truth.digest(form), "reader_version": page_truth.READER_VERSION, **counts_of(form)}
+
+
+def load_pins(path: Path) -> dict[str, dict]:
+    if not path.exists():
+        return {}
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    pins = {row["accession"]: row for row in rows}
+    if len(pins) != len(rows):
+        raise PinsNotTrusted("a filing is listed twice in the pin table")
+    return pins
+
+
+def trusted_pins() -> tuple[dict[str, dict], str | None]:
+    """The pin table and its SHA-256, after confirming it is the table the
+    last logged pin wrote. A table edited by any other means is refused."""
+    if not PINS.exists():
+        return {}, None
+    table = hashlib.sha256(PINS.read_bytes()).hexdigest()
+    logged = [json.loads(line) for line in PIN_LOG.read_text(encoding="utf-8").splitlines() if line.strip()] if PIN_LOG.exists() else []
+    if not logged or logged[-1].get("table_sha256") != table:
+        raise PinsNotTrusted("the pin table is not the one the last logged pin wrote; it was changed without --pin")
+    return load_pins(PINS), table
+
+
+def failed(failure: str, what: str, **extra: object) -> dict:
+    return {"pass": False, "failure": failure, "differences": [{"path": "", "what": what}], **extra}
+
+
+def check_filing(pin: dict | None, page: bytes, extraction: object) -> dict:
+    """Verdict for one filing. `extraction` is the parsed JSON, or a Malformed
+    saying why it could not be parsed. Never raises for a bad extraction."""
+    if pin is None:
+        return failed("not_pinned", "this filing has no pinned reading")
+    pinned = {"pinned": pin["reading_sha256"]}
+    if pin.get("reader_version") != page_truth.READER_VERSION:
+        return failed("reader_changed", f"pinned by reader version {pin.get('reader_version')}, "
+                      f"this is version {page_truth.READER_VERSION}; pin again deliberately", **pinned)
+    if hashlib.sha256(page).hexdigest() != pin["page_sha256"]:
+        return failed("page_changed", "the page file is not the file that was pinned", **pinned)
+    try:
+        if isinstance(extraction, Malformed):
+            raise extraction
+        form = canonical_extraction(extraction)
+        extracted = page_truth.digest(form)
+    except (Malformed, *BAD_INPUT) as error:
+        return failed("malformed", f"malformed extraction: {type(error).__name__}: {str(error)[:200]}", **pinned)
+    if extracted == pin["reading_sha256"]:
+        return {"pass": True, "differences": [], "extracted": extracted, **pinned}
+    # Read the page again only now, to say where the two differ, and first
+    # confirm the reader still gives what was pinned.
+    reading = reading_of(page)
+    if page_truth.digest(reading) != pin["reading_sha256"]:
+        return failed("reader_changed", "the page reader no longer gives the pinned reading; pin again deliberately",
+                      extracted=extracted, **pinned)
+    # Blocks and figures are listed under separate caps, so a page of table
+    # differences cannot crowd out the figure differences or the reverse.
+    parts = [differences(reading[key], form[key], key) for key in ("blocks", "figures")]
+    return {"pass": False, "failure": "differs", "differences": [d for part in parts for d in part[:MAX_DIFFERENCES]],
+            "more_differences": any(len(part) > MAX_DIFFERENCES for part in parts), "extracted": extracted, **pinned}
+
+
+def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int) -> dict:
+    """Counts across filings and the verdict. Page counts are summed from the
+    pinned rows of the filings checked. `unchecked` is how many filings the run
+    should have covered and did not; any at all means the run did not pass."""
+    checked = [pins[a] for a in results if a in pins]
+    total = lambda key: sum(row[key] for row in checked)
+    without_value: dict[str, int] = {}
+    for row in checked:
+        for reason, n in row["figures_without_value"].items():
             without_value[reason] = without_value.get(reason, 0) + n
-    every = len(results)
-    summary = {
-        "filings": every,
-        "unchecked": unchecked,
-        "structure_pass": sum(r["structure"]["pass"] for r in results.values()),
-        "figures_pass": sum(r["figures"]["pass"] for r in results.values()),
-        "page_tables": total("page_tables"), "page_rows": total("page_rows"), "page_cells": total("page_cells"),
-        "page_words": total("page_words"),
-        "figures_on_pages": sum(r["figures"]["page"] for r in results.values()),
-        "figures_without_value": without_value,
-    }
-    # Pages with no words, or no tagged figure anywhere, have shown nothing
-    # about extraction: that is not a pass.
-    summary["met"] = bool(
-        results and unchecked == 0
-        and summary["structure_pass"] == every and summary["figures_pass"] == every
-        and summary["page_words"] > 0 and summary["figures_on_pages"] > 0)
+    by_failure: dict[str, int] = {}
+    for r in results.values():
+        if not r["pass"]:
+            by_failure[r["failure"]] = by_failure.get(r["failure"], 0) + 1
+    summary = {"filings": len(results), "unchecked": unchecked, "passed": sum(r["pass"] for r in results.values()),
+               "failed": by_failure, "page_tables": total("tables"), "page_rows": total("rows"), "page_cells": total("cells"),
+               "page_words": total("words"), "page_figures": total("figures"), "figures_without_value": without_value}
+    # Pages with no words or no tagged figure have shown nothing about
+    # extraction: that is not a pass.
+    summary["met"] = bool(results and unchecked == 0 and summary["passed"] == len(results)
+                          and summary["page_words"] > 0 and summary["page_figures"] > 0)
     return summary
 
 
 def failure_rows(accession: str, result: dict) -> list[dict]:
-    """One row for each failure in a filing's result, for the audit trail."""
-    rows = []
-    structure = result["structure"]
-    if not structure["pass"]:
-        rows.append({"accession": accession, "check": "structure", **structure["difference"]})
-    figures = result["figures"]
-    if "malformed" in figures:
-        rows.append({"accession": accession, "check": "figures", "what": figures["malformed"]})
-    for kind in ("missing", "extra", "different"):
-        rows += [{"accession": accession, "check": "figures", "what": kind, "ordinal": o} for o in figures.get(kind, [])]
+    """One row for each difference found in a filing, for the audit trail."""
+    if result["pass"]:
+        return []
+    rows = [{"accession": accession, "failure": result["failure"], **difference} for difference in result["differences"]]
+    if result.get("more_differences"):
+        rows.append({"accession": accession, "failure": result["failure"], "path": "",
+                     "what": f"more differences than listed; at most {MAX_DIFFERENCES} are listed for blocks and for figures"})
     return rows
 
 
 def commit_state() -> dict:
-    """The commit the run was made at, and whether the working tree differed from it."""
+    """The commit the run was made at, and whether anything on disk differed
+    from it, files not yet added to git included. The audit folder is left
+    out: every run writes there, and that must not read as a change to the code."""
     def git(*args: str) -> str | None:
         try:
             return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
-    status = git("status", "--porcelain", "--untracked-files=no")
+    status = git("status", "--porcelain", "--", ".", ":(exclude)audit")
     return {"commit": git("rev-parse", "--short", "HEAD"), "uncommitted_changes": None if status is None else bool(status)}
 
 
-def write_audit(run: str, started: str, args: argparse.Namespace, summary: dict, results: dict[str, dict], absent: list[str]) -> Path:
-    folder = AUDIT / run
-    folder.mkdir(parents=True, exist_ok=True)
-    rows = [row for accession in sorted(results) for row in failure_rows(accession, results[accession])]
-    rows += [{"accession": accession, "check": "absent", "what": "no extraction file"} for accession in absent]
-    with (folder / "failures.jsonl").open("w", encoding="utf-8") as out:
-        for row in rows:
-            out.write(json.dumps({"run": run, **row}, ensure_ascii=False) + "\n")
-    entry = {"run": run, "started": started, **commit_state(), "extractions": str(args.extractions),
-             "limit": args.limit, "failures_logged": len(rows), "summary": summary}
-    with (AUDIT / "runs.jsonl").open("a", encoding="utf-8") as out:
+def new_run_folder(now: datetime) -> Path:
+    """A folder no earlier run has, so two runs in one second cannot share one."""
+    AUDIT.mkdir(parents=True, exist_ok=True)
+    stamp, n = f"{now:%Y%m%dT%H%M%SZ}", 1
+    while True:
+        folder = AUDIT / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            n += 1
+
+
+def append_line(path: Path, entry: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as out:
         out.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return folder
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--extractions", type=Path, required=True, help="directory of <accession>.json extractions")
-    parser.add_argument("--limit", type=int, help="check only the first N filings; the run is then partial and cannot pass")
-    args = parser.parse_args()
-    now = datetime.now(UTC)
-    run, started = f"{now:%Y%m%dT%H%M%SZ}", now.isoformat(timespec="seconds")
-
+def catalog_pages() -> list[tuple[str, str]]:
     db = sqlite3.connect(CATALOG)
     rows = db.execute(
         "SELECT d.accession, d.raw_path FROM documents d JOIN filings f USING (accession) "
         "WHERE d.is_main = 1 AND d.status = 'fetched' AND f.form IN ('10-K', '10-Q') "
         "AND lower(d.filename) LIKE '%.htm%' ORDER BY d.accession").fetchall()
     db.close()
-    results: dict[str, dict] = {}
-    absent: list[str] = []
-    for accession, raw_path in rows[:args.limit]:
-        path = args.extractions / f"{accession}.json"
-        if not path.exists():
-            absent.append(accession)
-            continue
-        markup = gzip.decompress((ROOT / raw_path).read_bytes()).decode("utf-8", errors="replace")
-        try:
-            extraction = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError as error:                     # not JSON, not UTF-8, or a number too long to read
-            extraction = {"unreadable": str(error)[:200]}   # fails every check as malformed
-        results[accession] = check(markup, extraction)
+    return rows
 
-    summary = summarise(results, unchecked=len(rows) - len(results))
-    summary["limit"] = args.limit
-    REPORTS.mkdir(parents=True, exist_ok=True)
-    report = REPORTS / f"check_extraction-{run}.json"
-    report.write_text(json.dumps({"summary": summary, "absent": absent, "filings": results}, indent=1))
-    audit = write_audit(run, started, args, summary, results, absent)
+
+def run_pin(args: argparse.Namespace, now: datetime) -> int:
+    if not (args.reason or "").strip():
+        print("--pin needs --reason: say why the pinned readings are being written", file=sys.stderr)
+        return 1
+    old = load_pins(PINS)
+    new = {accession: pin_row(accession, read_page_bytes(ROOT / raw_path)) for accession, raw_path in catalog_pages()}
+    changed = sorted(a for a in new.keys() & old.keys() if new[a] != old[a])
+    if changed and not args.repin:
+        print(f"{len(changed)} pinned readings would change (first: {changed[0]}); nothing written. "
+              "Give --repin to change them on purpose.", file=sys.stderr)
+        return 1
+    PINS.parent.mkdir(parents=True, exist_ok=True)
+    PINS.write_text("".join(json.dumps(new[a], ensure_ascii=False, sort_keys=True) + "\n" for a in sorted(new)), encoding="utf-8")
+    entry = {"when": now.isoformat(timespec="seconds"), **commit_state(), "reason": args.reason.strip(),
+             "reader_version": page_truth.READER_VERSION, "filings": len(new), "added": len(new.keys() - old.keys()),
+             "changed": len(changed), "removed": len(old.keys() - new.keys()),
+             "table_sha256": hashlib.sha256(PINS.read_bytes()).hexdigest()}
+    append_line(PIN_LOG, entry)
+    print(json.dumps(entry, indent=1))
+    return 0
+
+
+def run_check(args: argparse.Namespace, now: datetime) -> int:
+    folder = new_run_folder(now)
+    entry = {"run": folder.name, "started": now.isoformat(timespec="seconds"), **commit_state(),
+             "extractions": str(args.extractions), "limit": args.limit, "status": "crashed"}
+    results: dict[str, dict] = {}
+    logged = 0
+    listing = hashlib.sha256()      # over each extraction file's name and bytes, so the run names what it judged
+    try:
+        try:
+            pins, entry["pins_sha256"] = trusted_pins()
+        except PinsNotTrusted as refusal:
+            entry.update(status="refused", error=str(refusal))
+            print(f"refused: {refusal}", file=sys.stderr)
+            return 1
+        pages = catalog_pages()
+        with (folder / "failures.jsonl").open("w", encoding="utf-8") as failures:
+            for accession, raw_path in pages[:args.limit]:
+                path = args.extractions / f"{accession}.json"
+                if not path.is_file():
+                    result = failed("absent", "no extraction file")
+                else:
+                    raw = path.read_bytes()
+                    listing.update(accession.encode() + b"\0" + hashlib.sha256(raw).digest())
+                    try:
+                        extraction: object = json.loads(raw.decode("utf-8"))
+                    except BAD_INPUT as error:      # not JSON, not UTF-8, a number too long, nesting too deep
+                        extraction = Malformed(f"unreadable JSON: {type(error).__name__}: {str(error)[:120]}")
+                    result = check_filing(pins.get(accession), read_page_bytes(ROOT / raw_path), extraction)
+                results[accession] = result
+                for row in failure_rows(accession, result):
+                    failures.write(json.dumps({"run": folder.name, **row}, ensure_ascii=False) + "\n")
+                    logged += 1
+                failures.flush()
+        summary = summarise(results, pins, unchecked=len(pages) - len(results))
+        entry.update(status="completed", summary=summary)
+    except BaseException as error:
+        entry["error"] = f"{type(error).__name__}: {str(error)[:300]}"
+        raise
+    finally:
+        # Written whatever happened, so a run that crashed still leaves its
+        # line and the failures it had found.
+        entry.update(filings_checked=len(results), failures_logged=logged, extractions_sha256=listing.hexdigest())
+        append_line(AUDIT / "runs.jsonl", entry)
     print(json.dumps(summary, indent=1))
-    print(f"report: {report.relative_to(ROOT)}")
-    print(f"audit trail: {audit.relative_to(ROOT)}/failures.jsonl and {AUDIT.relative_to(ROOT)}/runs.jsonl")
+    print(f"audit trail: {folder.relative_to(ROOT)}/failures.jsonl and {AUDIT.relative_to(ROOT)}/runs.jsonl")
     if not results:
         return 2
     return 0 if summary["met"] else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--extractions", type=Path, help="directory of <accession>.json extractions to check")
+    what.add_argument("--pin", action="store_true", help="read every page and write the table of pinned readings")
+    parser.add_argument("--limit", type=int, help="check only the first N filings; the run is then partial and cannot pass")
+    parser.add_argument("--reason", help="with --pin: why the readings are being pinned")
+    parser.add_argument("--repin", action="store_true", help="with --pin: allow readings that are already pinned to change")
+    args = parser.parse_args()
+    now = datetime.now(UTC)
+    return run_pin(args, now) if args.pin else run_check(args, now)
 
 
 if __name__ == "__main__":

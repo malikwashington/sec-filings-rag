@@ -44,8 +44,22 @@ is "-". A figure whose context is not declared has no value (no_context).
 
 Contexts. A context's period is its instant, or its start and end dates. Its
 members are the (dimension, text) of each explicit or typed member, sorted.
+
+Canonical form. canonical() writes a reading as plain data with one spelling
+for everything: prose runs and tables in page order, each figure once in
+ordinal order, members sorted, and a value as a plain decimal string with no
+exponent and no trailing zeros ("18120000000", "0.25", "0"). digest() is the
+SHA-256 of that form. Two readings are the same reading exactly when their
+digests are equal, so nothing is compared field by field and no field can be
+left out of a comparison. Three things a reading holds are left out of the
+form on purpose: a figure's printed text (the cell's words already hold it),
+its context id (the period and members it resolves to are in the form), and a
+cell's grid column (it follows from the spans).
 """
+import hashlib
+import json
 from dataclasses import dataclass, field
+from decimal import Context as DecimalContext
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 
@@ -67,6 +81,9 @@ DOT_DECIMAL = {"numdotdecimal", "numcommadot", "numspacedot"}
 COMMA_DECIMAL = {"numcommadecimal", "numdotcomma", "numspacecomma"}
 ZERO = {"zerodash", "fixedzero"}
 MAX_SCALE = 30   # far beyond any real scale; a larger one is a broken attribute
+# Bump when a change to this file changes any reading. Pinned digests name the
+# version that made them, so a stale pin says so instead of looking like a bad page.
+READER_VERSION = "1"
 
 
 @dataclass(frozen=True)
@@ -331,3 +348,48 @@ def read_page(markup: str) -> PageTruth:
         if figure.context is None:
             figure.value, figure.skip = None, "no_context"
     return truth
+
+
+# Enough digits that normalising never rounds a figure a filing could print.
+EXACT = DecimalContext(prec=200)
+
+
+def decimal_text(number: Decimal) -> str:
+    """A number in the canonical spelling: plain digits, no exponent, no
+    trailing zeros, and zero always "0". Raises ValueError for a number that
+    is not finite."""
+    if not number.is_finite():
+        raise ValueError("not a finite number")
+    if number == 0:
+        return "0"
+    return format(number.normalize(EXACT), "f")
+
+
+def canonical(truth: PageTruth) -> dict:
+    """The reading as plain data in its one canonical spelling."""
+    blocks = []
+    for block in truth.blocks:
+        if block.kind == "prose":
+            blocks.append({"kind": "prose", "words": list(block.words), "figures": list(block.figures)})
+        else:
+            blocks.append({"kind": "table", "rows": [
+                [{"colspan": c.colspan, "rowspan": c.rowspan, "words": list(c.words), "figures": list(c.figures)}
+                 for c in row] for row in block.rows]})
+    figures = []
+    for f in truth.figures:
+        context = f.context
+        figures.append({
+            "ordinal": f.ordinal, "name": f.name, "unit": f.unit_ref, "visible": f.visible,
+            "value": None if f.value is None else decimal_text(f.value), "skip": f.skip,
+            "period_start": context.period_start if context else None,
+            "period_end": context.period_end if context else None,
+            "members": [list(m) for m in context.members] if context else []})
+    return {"blocks": blocks, "figures": figures}
+
+
+def digest(canonical_form: dict) -> str:
+    """SHA-256 of a canonical form. Keys are sorted and the encoding is fixed,
+    so equal forms always give equal digests."""
+    text = json.dumps(canonical_form, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
