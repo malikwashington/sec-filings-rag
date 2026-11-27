@@ -38,7 +38,7 @@ to say where the two forms first differ.
 
 Pinning is a deliberate act. `--pin --reason TEXT` writes the table and adds a
 line to audit/pins.jsonl; it refuses to change a digest that is already
-pinned unless `--repin` is given too. The table is the answer key, so a check
+pinned, or to drop a filing that is pinned, unless `--repin` is given too. The table is the answer key, so a check
 first confirms it is the table the last logged pin wrote (its SHA-256 equals
 that line's table_sha256) and that no filing is listed twice. If not, nothing
 is checked and the run is logged as refused. A row pinned by another version
@@ -435,15 +435,18 @@ def run_pin(args: argparse.Namespace, now: datetime) -> int:
         old = {}
     new = {accession: pin_row(accession, read_page_bytes(ROOT / raw_path)) for accession, raw_path in catalog_pages()}
     changed = sorted(a for a in new.keys() & old.keys() if new[a] != old[a])
-    if changed and not args.repin:
-        print(f"{len(changed)} pinned readings would change (first: {changed[0]}); nothing written. "
-              "Give --repin to change them on purpose.", file=sys.stderr)
+    removed = sorted(old.keys() - new.keys())
+    if (changed or removed) and not args.repin:
+        # Dropping a filing from the answer key shrinks what a run must cover,
+        # so it needs the same explicit permission as changing one.
+        print(f"{len(changed)} pinned readings would change and {len(removed)} would be removed "
+              f"(first: {(changed + removed)[0]}); nothing written. Give --repin to do that on purpose.", file=sys.stderr)
         return 1
     PINS.parent.mkdir(parents=True, exist_ok=True)
     PINS.write_text("".join(json.dumps(new[a], ensure_ascii=False, sort_keys=True) + "\n" for a in sorted(new)), encoding="utf-8")
     entry = {"when": now.isoformat(timespec="seconds"), **commit_state(), "reason": args.reason.strip(),
              "reader_version": page_truth.READER_VERSION, "filings": len(new), "added": len(new.keys() - old.keys()),
-             "changed": len(changed), "removed": len(old.keys() - new.keys()),
+             "changed": len(changed), "removed": len(removed),
              "table_sha256": hashlib.sha256(PINS.read_bytes()).hexdigest()}
     append_line(PIN_LOG, entry)
     print(json.dumps(entry, indent=1))

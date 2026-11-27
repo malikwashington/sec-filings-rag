@@ -228,6 +228,17 @@ class WrongStructure(unittest.TestCase):
                                 {"kind": "prose", "text": "operations, down 3 points.", "figures": []}]
         self.differs(split, "blocks[0].figures")
 
+    def test_a_run_in_two_blocks_keeps_the_figures_of_both(self):
+        page = PAGE.replace(b"points.</p>", f"points, {fig('9', 'now')} in all.</p>".encode())
+        e = faithful(page)
+        e["blocks"][0:1] = [{"kind": "prose", "text": "Results of operations, down 3", "figures": [0]},
+                            {"kind": "prose", "text": "points, 9 in all.", "figures": [1]}]
+        self.assertTrue(ce.check_filing(ce.pin_row("a", page), page, e)["pass"])
+        for dropped in (0, 1):
+            e["blocks"][dropped]["figures"] = []
+            self.assertFalse(ce.check_filing(ce.pin_row("a", page), page, e)["pass"])
+            e["blocks"][dropped]["figures"] = [dropped]
+
     def test_the_order_of_figures_within_a_prose_run_counts(self):
         page = PAGE.replace(b"points.</p>", f"points, {fig('9', 'now')} in all.</p>".encode())
         e = faithful(page)
@@ -466,7 +477,7 @@ class Main(unittest.TestCase):
         before = (self.root / "audit" / "page_readings.jsonl").read_bytes()
         (self.root / "b.htm.gz").write_bytes(gzip.compress(PAGE.replace(b"Cost", b"Costs")))
         self.assertEqual(self.pin("--reason", "page b was fetched again"), 1)
-        self.assertIn("1 pinned readings would change", self.err.getvalue())
+        self.assertIn("1 pinned readings would change and 0 would be removed", self.err.getvalue())
         self.assertEqual((self.root / "audit" / "page_readings.jsonl").read_bytes(), before)
         self.assertEqual(self.pin("--reason", "page b was fetched again", "--repin"), 0)
         self.assertEqual(self.lines(self.root / "audit" / "pins.jsonl")[-1]["changed"], 1)
@@ -535,6 +546,19 @@ class Main(unittest.TestCase):
         db.close()
         self.assertEqual(self.check_run("--limit", "1"), 1)
         self.assertEqual(self.runs()[-1]["summary"]["unchecked"], 1)
+
+    def test_a_pinned_filing_is_dropped_from_the_table_only_on_purpose(self):
+        self.pin("--reason", "first")
+        before = (self.root / "audit" / "page_readings.jsonl").read_bytes()
+        db = sqlite3.connect(self.root / "catalog.sqlite")
+        db.execute("DELETE FROM documents WHERE accession = 'a'")
+        db.commit()
+        db.close()
+        self.assertEqual(self.pin("--reason", "routine"), 1)
+        self.assertIn("1 would be removed", self.err.getvalue())
+        self.assertEqual((self.root / "audit" / "page_readings.jsonl").read_bytes(), before)
+        self.assertEqual(self.pin("--reason", "filing a withdrawn", "--repin"), 0)
+        self.assertEqual(self.lines(self.root / "audit" / "pins.jsonl")[-1]["removed"], 1)
 
     def test_a_broken_pin_table_can_be_replaced_only_on_purpose(self):
         self.pin("--reason", "first")
@@ -605,9 +629,9 @@ class Main(unittest.TestCase):
     def test_files_that_are_not_json_fail_their_filing_and_the_run_goes_on(self):
         self.pin("--reason", "first")
         self.write("a", "{not json")
-        self.write("b", '{"a":' * 100000 + "1" + "}" * 100000)      # valid JSON, nested too deep to read
+        self.write("b", "[" * 200000 + "]" * 200000)      # valid JSON, nested too deep for the parser
         self.assertEqual(self.check_run(), 1)
-        self.assertIn("malformed extraction", self.failures()[1]["what"])
+        self.assertIn("RecursionError", self.failures()[1]["what"])
         self.assertEqual([(f["accession"], f["failure"]) for f in self.failures()], [("a", "malformed"), ("b", "malformed")])
 
     def test_nothing_to_check_exits_two_and_still_logs_the_run(self):
