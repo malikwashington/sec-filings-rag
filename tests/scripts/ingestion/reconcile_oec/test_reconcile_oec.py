@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import reconcile_oec as ro  # noqa: E402
 
 FILING = " ".join(f"Sentence number {i} of the annual report describes item {i * 7}." for i in range(200))
