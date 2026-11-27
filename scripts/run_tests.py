@@ -3,7 +3,7 @@
 Appends one line to audit/tests/runs.jsonl for every run (when, at which
 commit, how many tests, how many failed) and one line to
 audit/tests/failures.jsonl for every test that failed or errored, with its
-name and the last line of its traceback. Both files are kept in git, so a
+name and the line of its traceback that names the exception. Both files are kept in git, so a
 reader can see when a test was failing and when it stopped.
 
 A run passes only when every test passed, at least one test ran, and every
@@ -33,8 +33,8 @@ def commit_state() -> dict:
             return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
-    # The audit folder is left out: every run writes there.
-    status = git("status", "--porcelain", "--", ".", ":(exclude)audit")
+    # The folders runs write their logs to are left out; the pin table is not.
+    status = git("status", "--porcelain", "--", ".", ":(exclude)audit/check_extraction", ":(exclude)audit/tests")
     return {"commit": git("rev-parse", "--short", "HEAD"), "uncommitted_changes": None if status is None else bool(status)}
 
 
@@ -65,7 +65,9 @@ def failure_rows(run: str, result: unittest.TestResult, skipped_files: list[str]
         for item in items:
             test, trace = item if isinstance(item, tuple) else (item, "")
             # The line naming the exception; lines after it are the assertion's own diff.
-            lines = [line for line in trace.strip().splitlines() if EXCEPTION_LINE.match(line)]
+            # An exception class with an unusual name still starts at the margin.
+            at_margin = [line for line in trace.strip().splitlines() if line[:1].isalpha() and not line.startswith("Traceback")]
+            lines = [line for line in at_margin if EXCEPTION_LINE.match(line)] or at_margin
             rows.append({"run": run, "test": test.id(), "kind": kind, "message": lines[-1][:300] if lines else ""})
     return rows
 

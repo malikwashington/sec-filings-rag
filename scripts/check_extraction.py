@@ -42,7 +42,9 @@ pinned unless `--repin` is given too. The table is the answer key, so a check
 first confirms it is the table the last logged pin wrote (its SHA-256 equals
 that line's table_sha256) and that no filing is listed twice. If not, nothing
 is checked and the run is logged as refused. A row pinned by another version
-of the page reader fails its filing as reader_changed.
+of the page reader fails its filing as reader_changed. A pinned filing that
+the catalog no longer lists fails as not_in_catalog: the filings to check are
+those in the catalog and those in the table, so neither can shrink the run.
 
 Every block and cell carries a "figures" list, empty when it holds none.
 
@@ -58,7 +60,8 @@ not pinned, or the run was partial; 2 when nothing was checked.
 Audit trail, kept in git under audit/check_extraction/: every run appends one
 line to runs.jsonl, including a run that crashed, and writes
 <run>/failures.jsonl, one line per difference found (at most
-MAX_DIFFERENCES per filing, with a line saying so when there were more).
+MAX_DIFFERENCES per filing for its blocks and again for its figures, with a
+line saying so when there were more).
 """
 import argparse
 import gzip
@@ -266,11 +269,15 @@ def pin_row(accession: str, page: bytes) -> dict:
             "reading_sha256": page_truth.digest(form), "reader_version": page_truth.READER_VERSION, **counts_of(form)}
 
 
-def load_pins(path: Path) -> dict[str, dict]:
-    if not path.exists():
-        return {}
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    pins = {row["accession"]: row for row in rows}
+PIN_LOG_KEYS = ("when", "reason", "reader_version", "filings", "table_sha256")
+
+
+def parse_pins(text: str) -> dict[str, dict]:
+    try:
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+        pins = {row["accession"]: row for row in rows}
+    except (ValueError, KeyError, TypeError) as error:
+        raise PinsNotTrusted(f"the pin table cannot be read: {type(error).__name__}: {str(error)[:120]}") from None
     if len(pins) != len(rows):
         raise PinsNotTrusted("a filing is listed twice in the pin table")
     return pins
@@ -281,11 +288,21 @@ def trusted_pins() -> tuple[dict[str, dict], str | None]:
     last logged pin wrote. A table edited by any other means is refused."""
     if not PINS.exists():
         return {}, None
-    table = hashlib.sha256(PINS.read_bytes()).hexdigest()
-    logged = [json.loads(line) for line in PIN_LOG.read_text(encoding="utf-8").splitlines() if line.strip()] if PIN_LOG.exists() else []
-    if not logged or logged[-1].get("table_sha256") != table:
+    raw = PINS.read_bytes()
+    table = hashlib.sha256(raw).hexdigest()
+    try:
+        lines = [line for line in PIN_LOG.read_text(encoding="utf-8").splitlines() if line.strip()] if PIN_LOG.exists() else []
+        last = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        raise PinsNotTrusted("the last line of the pin log cannot be read") from None
+    if not isinstance(last, dict) or any(key not in last for key in PIN_LOG_KEYS):
+        raise PinsNotTrusted("the pin table has no complete log line for its pinning")
+    if last["table_sha256"] != table:
         raise PinsNotTrusted("the pin table is not the one the last logged pin wrote; it was changed without --pin")
-    return load_pins(PINS), table
+    pins = parse_pins(raw.decode("utf-8", errors="replace"))
+    if last["filings"] != len(pins):
+        raise PinsNotTrusted("the pin log's count of filings does not match the pin table")
+    return pins, table
 
 
 def failed(failure: str, what: str, **extra: object) -> dict:
@@ -362,14 +379,15 @@ def failure_rows(accession: str, result: dict) -> list[dict]:
 
 def commit_state() -> dict:
     """The commit the run was made at, and whether anything on disk differed
-    from it, files not yet added to git included. The audit folder is left
-    out: every run writes there, and that must not read as a change to the code."""
+    from it, files not yet added to git included. The folders runs write
+    their logs to are left out, since that must not read as a change to the
+    code; the pin table and the pin log are not left out."""
     def git(*args: str) -> str | None:
         try:
             return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
-    status = git("status", "--porcelain", "--", ".", ":(exclude)audit")
+    status = git("status", "--porcelain", "--", ".", ":(exclude)audit/check_extraction", ":(exclude)audit/tests")
     return {"commit": git("rev-parse", "--short", "HEAD"), "uncommitted_changes": None if status is None else bool(status)}
 
 
@@ -406,7 +424,15 @@ def run_pin(args: argparse.Namespace, now: datetime) -> int:
     if not (args.reason or "").strip():
         print("--pin needs --reason: say why the pinned readings are being written", file=sys.stderr)
         return 1
-    old = load_pins(PINS)
+    try:
+        old = parse_pins(PINS.read_text(encoding="utf-8", errors="replace")) if PINS.exists() else {}
+    except PinsNotTrusted as broken:
+        # A table that cannot be read cannot be compared with, so replacing it
+        # is a change to every row and needs the same explicit permission.
+        if not args.repin:
+            print(f"{broken}; nothing written. Give --repin to replace it on purpose.", file=sys.stderr)
+            return 1
+        old = {}
     new = {accession: pin_row(accession, read_page_bytes(ROOT / raw_path)) for accession, raw_path in catalog_pages()}
     changed = sorted(a for a in new.keys() & old.keys() if new[a] != old[a])
     if changed and not args.repin:
@@ -438,11 +464,14 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
             entry.update(status="refused", error=str(refusal))
             print(f"refused: {refusal}", file=sys.stderr)
             return 1
-        pages = catalog_pages()
+        catalog = dict(catalog_pages())
+        expected = sorted(catalog.keys() | pins.keys())
         with (folder / "failures.jsonl").open("w", encoding="utf-8") as failures:
-            for accession, raw_path in pages[:args.limit]:
+            for accession in expected[:args.limit]:
                 path = args.extractions / f"{accession}.json"
-                if not path.is_file():
+                if accession not in catalog:
+                    result = failed("not_in_catalog", "this filing is pinned and the catalog no longer lists it")
+                elif not path.is_file():
                     result = failed("absent", "no extraction file")
                 else:
                     raw = path.read_bytes()
@@ -451,13 +480,13 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
                         extraction: object = json.loads(raw.decode("utf-8"))
                     except BAD_INPUT as error:      # not JSON, not UTF-8, a number too long, nesting too deep
                         extraction = Malformed(f"unreadable JSON: {type(error).__name__}: {str(error)[:120]}")
-                    result = check_filing(pins.get(accession), read_page_bytes(ROOT / raw_path), extraction)
+                    result = check_filing(pins.get(accession), read_page_bytes(ROOT / catalog[accession]), extraction)
                 results[accession] = result
                 for row in failure_rows(accession, result):
                     failures.write(json.dumps({"run": folder.name, **row}, ensure_ascii=False) + "\n")
                     logged += 1
                 failures.flush()
-        summary = summarise(results, pins, unchecked=len(pages) - len(results))
+        summary = summarise(results, pins, unchecked=len(expected) - len(results))
         entry.update(status="completed", summary=summary)
     except BaseException as error:
         entry["error"] = f"{type(error).__name__}: {str(error)[:300]}"

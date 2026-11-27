@@ -76,6 +76,17 @@ class Record(unittest.TestCase):
         run_tests.record("r1", "t", "tests", result, self.audit)
         self.assertTrue(self.lines("failures.jsonl")[0]["message"].startswith("AssertionError"))
 
+    def test_an_exception_with_an_unusual_name_still_has_a_message(self):
+        class Odd(unittest.TestCase):
+            def runTest(self):
+                class Malformed(Exception):
+                    pass
+                raise Malformed("bad shape")
+        result = unittest.TestResult()
+        Odd().run(result)
+        run_tests.record("r1", "t", "tests", result, self.audit)
+        self.assertIn("Malformed: bad shape", self.lines("failures.jsonl")[0]["message"])
+
     def test_the_message_for_a_list_comparison_names_the_assertion(self):
         class Lists(unittest.TestCase):
             def runTest(self):

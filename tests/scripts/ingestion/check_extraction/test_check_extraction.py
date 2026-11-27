@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import check_extraction as ce  # noqa: E402
+import run_tests  # noqa: E402
 import page_truth as pt  # noqa: E402
 
 CONTEXTS = {"now": ("2023-07-31", "2023-10-29"), "then": ("2022-08-01", "2022-10-30")}
@@ -93,6 +94,9 @@ class Passing(unittest.TestCase):
             "spelling of a number": lambda e: e["figures"][1].update(value="1.8120E+10") or e["figures"][0].update(value="-3000000.00"),
             "an extra key": lambda e: e.update(note="x") or e["figures"][0].update(note="x") or table_of(e)["rows"][0][0].update(note="x"),
             "an empty prose block": lambda e: e["blocks"].insert(1, {"kind": "prose", "text": "  ", "figures": []}),
+            "a run in three blocks with its figure in the last": lambda e: e["blocks"].__setitem__(slice(0, 1), [
+                {"kind": "prose", "text": "Results", "figures": []}, {"kind": "prose", "text": "of operations,", "figures": []},
+                {"kind": "prose", "text": "down 3 points.", "figures": [0]}]),
         }
         for name, change in forgiven.items():
             with self.subTest(forgiven=name):
@@ -304,8 +308,8 @@ class Pins(unittest.TestCase):
         self.assertFalse(check(pin=almost)["pass"])
 
     def test_a_pin_made_by_another_reader_version_fails_even_when_the_digests_agree(self):
-        for version in ("0", None):
-            old = dict(PIN, reader_version=version)
+        without = {k: v for k, v in PIN.items() if k != "reader_version"}
+        for old in (dict(PIN, reader_version="0"), dict(PIN, reader_version=None), without):
             r = check(pin=old)
             self.assertEqual((r["pass"], r["failure"]), (False, "reader_changed"))
         self.assertIn("version", check(pin=dict(PIN, reader_version="0"))["differences"][0]["what"])
@@ -487,6 +491,61 @@ class Main(unittest.TestCase):
         self.assertEqual((run["status"], run["filings_checked"]), ("refused", 0))
         self.assertNotIn("summary", run)
 
+    def test_only_the_last_log_line_vouches_for_the_table(self):
+        self.pin("--reason", "first")
+        first_table = (self.root / "audit" / "page_readings.jsonl").read_bytes()
+        (self.root / "b.htm.gz").write_bytes(gzip.compress(PAGE.replace(b"Cost", b"Costs")))
+        self.pin("--reason", "page b fetched again", "--repin")
+        (self.root / "audit" / "page_readings.jsonl").write_bytes(first_table)     # rolled back to an earlier logged state
+        self.write("a", faithful())
+        self.assertEqual(self.check_run(), 1)
+        self.assertEqual(self.runs()[0]["status"], "refused")
+
+    def test_a_log_line_that_is_incomplete_or_unreadable_refuses_the_run_and_does_not_crash(self):
+        self.pin("--reason", "first")
+        log = self.root / "audit" / "pins.jsonl"
+        table = hashlib.sha256((self.root / "audit" / "page_readings.jsonl").read_bytes()).hexdigest()
+        full = self.lines(log)[-1]
+        self.write("a", faithful())
+        for text in (json.dumps({"table_sha256": table}), "{not json", json.dumps([table]),
+                     json.dumps(full | {"filings": 99}), json.dumps({k: v for k, v in full.items() if k != "reason"})):
+            log.write_text(text + "\n")
+            self.assertEqual(self.check_run(), 1)
+            self.assertEqual(self.runs()[-1]["status"], "refused", text[:40])
+
+    def test_a_pinned_filing_missing_from_the_catalog_fails_the_run(self):
+        self.pin("--reason", "first")
+        self.write("a", faithful())
+        self.write("b", faithful())
+        db = sqlite3.connect(self.root / "catalog.sqlite")
+        db.execute("DELETE FROM documents WHERE accession = 'b'")
+        db.commit()
+        db.close()
+        self.assertEqual(self.check_run(), 1)
+        run = self.runs()[-1]
+        self.assertEqual((run["summary"]["filings"], run["summary"]["failed"], run["summary"]["met"]), (2, {"not_in_catalog": 1}, False))
+        self.assertEqual([(f["accession"], f["failure"]) for f in self.failures()], [("b", "not_in_catalog")])
+
+    def test_a_limit_counts_pinned_filings_in_what_was_left_unchecked(self):
+        self.pin("--reason", "first")
+        self.write("a", faithful())
+        db = sqlite3.connect(self.root / "catalog.sqlite")
+        db.execute("DELETE FROM documents WHERE accession = 'b'")
+        db.commit()
+        db.close()
+        self.assertEqual(self.check_run("--limit", "1"), 1)
+        self.assertEqual(self.runs()[-1]["summary"]["unchecked"], 1)
+
+    def test_a_broken_pin_table_can_be_replaced_only_on_purpose(self):
+        self.pin("--reason", "first")
+        path = self.root / "audit" / "page_readings.jsonl"
+        for broken in (path.read_text() + path.read_text().splitlines()[0] + "\n", "{not json\n", '{"no": "accession"}\n'):
+            path.write_text(broken)
+            self.assertEqual(self.pin("--reason", "repair"), 1)
+            self.assertEqual(path.read_text(), broken)
+            self.assertEqual(self.pin("--reason", "repair", "--repin"), 0)
+            self.assertEqual([r["accession"] for r in self.lines(path)], ["a", "b"])
+
     def test_a_pin_table_with_no_log_of_its_pinning_is_refused(self):
         self.pin("--reason", "first")
         (self.root / "audit" / "pins.jsonl").unlink()
@@ -617,16 +676,24 @@ class CommitState(unittest.TestCase):
                                                   capture_output=True, check=True)
             git("init", "-q")
             (root / "tracked").write_text("x")
-            (root / "audit").mkdir()
-            (root / "audit" / "runs.jsonl").write_text("{}\n")
+            for folder_name in ("check_extraction", "tests"):
+                (root / "audit" / folder_name).mkdir(parents=True)
+                (root / "audit" / folder_name / "runs.jsonl").write_text("{}\n")
+            (root / "audit" / "page_readings.jsonl").write_text("{}\n")
             git("add", "-A")
             git("commit", "-q", "-m", "first")
-            (root / "audit" / "runs.jsonl").write_text("{}\n{}\n")
-            (root / "audit" / "new.jsonl").write_text("{}\n")
-            with mock.patch.object(ce, "ROOT", root):
-                self.assertEqual(ce.commit_state()["uncommitted_changes"], False)
-                (root / "tracked").write_text("y")
-                self.assertEqual(ce.commit_state()["uncommitted_changes"], True)
+            for module in (ce, run_tests):
+                with self.subTest(module=module.__name__), mock.patch.object(module, "ROOT", root):
+                    for folder_name in ("check_extraction", "tests"):
+                        (root / "audit" / folder_name / "runs.jsonl").write_text("{}\n{}\n")
+                        (root / "audit" / folder_name / "new.jsonl").write_text("{}\n")
+                    self.assertEqual(module.commit_state()["uncommitted_changes"], False)
+                    (root / "audit" / "page_readings.jsonl").write_text("{}\n{}\n")     # the answer key is not a run log
+                    self.assertEqual(module.commit_state()["uncommitted_changes"], True)
+                    git("checkout", "--", "audit/page_readings.jsonl")
+                    (root / "tracked").write_text("y")
+                    self.assertEqual(module.commit_state()["uncommitted_changes"], True)
+                    git("checkout", "--", "tracked")
 
     def test_outside_a_repository_the_state_is_unknown_not_clean(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ce, "ROOT", Path(folder)):
