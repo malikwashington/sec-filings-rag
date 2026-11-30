@@ -1,12 +1,16 @@
-"""Copy the two NVIDIA filings used by the S1 fixtures."""
+"""Build and check the two NVIDIA filings used by the S1 fixtures."""
 
 import argparse
-import os
+import hashlib
+import json
 import shutil
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+import check_extraction
 
 ROOT = Path(__file__).resolve().parent.parent
 ACCESSIONS = ("0001045810-25-000023", "0001045810-26-000021")
@@ -28,7 +32,7 @@ def copy_fixtures(data: Path, out: Path) -> None:
             ).fetchall()
             raw = data.resolve().parent / page["raw_path"]
             destination = out / "pages" / accession / raw.name
-            pages[accession, page["filename"]] = os.path.relpath(destination, ROOT)
+            pages[accession, page["filename"]] = destination.relative_to(out).as_posix()
             extraction = Path("extractions") / "run3" / f"{accession}.json"
             copies.extend(((raw, destination), (data / extraction, out / extraction)))
 
@@ -51,9 +55,7 @@ def copy_fixtures(data: Path, out: Path) -> None:
                     for row in source.execute(f"SELECT * FROM {table} WHERE {condition}", ACCESSIONS):
                         values = dict(row)
                         if table == "documents":
-                            page_path = pages.get((row["accession"], row["filename"]))
-                            if page_path is not None:
-                                values["raw_path"] = page_path
+                            values["raw_path"] = pages.get((row["accession"], row["filename"]))
                         placeholders = ", ".join("?" for _ in values)
                         target.execute(f"INSERT INTO {table} VALUES ({placeholders})", tuple(values.values()))
 
@@ -63,12 +65,61 @@ def copy_fixtures(data: Path, out: Path) -> None:
             fixture_catalog.replace(out / "catalog.sqlite")
 
 
+def check_fixtures(out: Path) -> None:
+    paths = {
+        "ROOT": out,
+        "CATALOG": out / "catalog.sqlite",
+        "PINS": out / "page_readings.jsonl",
+        "PIN_LOG": out / "pins.jsonl",
+        "AUDIT": out / "check_extraction",
+    }
+    original = {name: getattr(check_extraction, name) for name in paths}
+    try:
+        for name, path in paths.items():
+            setattr(check_extraction, name, path)
+
+        pin_args = argparse.Namespace(reason="Pin the two S1 fixture filings", repin=False)
+        if check_extraction.run_pin(pin_args, datetime.now(UTC)) != 0:
+            raise SystemExit("S1 fixture pinning failed")
+
+        check_args = argparse.Namespace(extractions=out / "extractions" / "run3", limit=None)
+        if check_extraction.run_check(check_args, datetime.now(UTC)) != 0:
+            raise SystemExit("S1 fixture extraction check failed")
+
+        runs = (paths["AUDIT"] / "runs.jsonl").read_text(encoding="utf-8").splitlines()
+        summary = json.loads(runs[-1]).get("summary", {})
+        if summary.get("met") is not True or summary.get("filings") != 2:
+            raise SystemExit("S1 fixture extraction check must pass for exactly two filings")
+    finally:
+        for name, path in original.items():
+            setattr(check_extraction, name, path)
+
+
+def write_manifest(out: Path) -> None:
+    manifest = out / "MANIFEST.json"
+    files = {}
+    for path in out.rglob("*"):
+        if path == manifest or not path.is_file():
+            continue
+        with path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        files[path.relative_to(out).as_posix()] = {"sha256": digest, "size": path.stat().st_size}
+
+    manifest.write_text(
+        json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path("data"), help="source data directory")
     parser.add_argument("--out", type=Path, default=Path("tests/fixtures/s1"), help="fixture directory")
     args = parser.parse_args()
-    copy_fixtures(args.data, args.out.resolve())
+    out = args.out.resolve()
+    copy_fixtures(args.data, out)
+    check_fixtures(out)
+    write_manifest(out)
 
 
 if __name__ == "__main__":
