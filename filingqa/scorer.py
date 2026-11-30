@@ -29,3 +29,27 @@ def resolve(db, ticker: str, aliases: dict[str, str]) -> str | None:
     if alias is not None and db.execute(lookup, (alias,)).fetchone() is not None:
         return alias
     return None
+
+
+def expected_filings(db, ticker: str, period: str) -> list[str] | None:
+    if period != "latest":
+        return None
+
+    rows = db.execute(
+        """WITH annual AS (
+            SELECT accession, filed
+            FROM filing
+            WHERE ticker = :ticker AND form = '10-K' AND is_amendment = 0
+            ORDER BY filed DESC, accession DESC
+            LIMIT 1
+        )
+        SELECT accession, filed FROM annual
+        UNION ALL
+        SELECT filing.accession, filing.filed
+        FROM filing
+        JOIN annual ON filing.filed > annual.filed
+        WHERE filing.ticker = :ticker AND filing.form = '10-Q' AND filing.is_amendment = 0
+        ORDER BY filed, accession""",
+        {"ticker": ticker},
+    )
+    return [accession for accession, _ in rows] or None
