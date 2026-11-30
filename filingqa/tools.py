@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import date
 
+from . import facts, search
+
 
 @dataclass(frozen=True)
 class Scope:
@@ -67,3 +69,30 @@ def validate(tool: str, arguments: object) -> dict:
     if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= 10:
         raise ToolError("bad_arguments", "k must be an integer from 1 to 10")
     return {**arguments, "k": k}
+
+
+def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
+         max_items: int = 10, max_chars: int = 6000) -> dict:
+    validated = validate(tool, arguments)
+    tickers = validated["tickers"]
+    placeholders = ", ".join("?" for _ in tickers)
+    known = {ticker for (ticker,) in db.execute(
+        f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
+    )}
+    for ticker in tickers:
+        if ticker not in known:
+            raise ToolError("unknown_ticker", f"No filing for ticker {ticker!r}")
+    for ticker in tickers:
+        if ticker not in scope.tickers:
+            raise ToolError("out_of_scope", f"Ticker {ticker!r} is outside the scope")
+
+    if tool == "get_facts":
+        try:
+            items = facts.get_facts(db, tickers, validated["metric"], validated["span"],
+                                    validated["period_end"], scope.forms)
+        except ValueError as error:
+            raise ToolError("unknown_metric", str(error)) from error
+    else:
+        items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
+
+    return {"items": items, "left_out": None}
