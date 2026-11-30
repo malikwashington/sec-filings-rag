@@ -69,7 +69,7 @@ def split_items(lines: list[str], form: str) -> list[tuple]:
             item, title = m.group(1).upper(), m.group(2).strip()[:120]
             if not title:
                 # Tables of contents often put the title on the line below the number.
-                title = next((l.strip()[:120] for l in lines[i + 1:i + 4] if l.strip()), "")
+                title = next((line.strip()[:120] for line in lines[i + 1:i + 4] if line.strip()), "")
                 if ITEM.match(title) or PART.match(title):
                     title = ""
             item_part = part
@@ -83,7 +83,7 @@ def split_items(lines: list[str], form: str) -> list[tuple]:
     best: dict[tuple, tuple] = {}
     for n, (start, part, item, title) in enumerate(headings):
         end = headings[n + 1][0] if n + 1 < len(headings) else len(lines)
-        chars = sum(len(l) + 1 for l in lines[start:end])
+        chars = sum(len(line) + 1 for line in lines[start:end])
         key = (part, item)
         if key not in best or chars > best[key][-1]:
             best[key] = (part, item, title, start, end, chars)
