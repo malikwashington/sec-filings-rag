@@ -27,6 +27,17 @@ export function renderFact(rendered) {
   return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
 }
 
+export function renderText(rendered) {
+  const { quote, accession, filed, block, link, context } = rendered;
+  const passageLink = link?.startsWith("https://www.sec.gov/")
+    ? ` <a href="${escape(link)}">open at this passage</a>`
+    : "";
+
+  return `<blockquote>${escape(quote)}</blockquote>`
+    + `<p>Filing ${escape(accession)}, filed ${escape(filed)}, block ${escape(block)}${passageLink}</p>`
+    + `<details><summary>Surrounding passage</summary>${escape(context)}</details>`;
+}
+
 export function renderReport(record) {
   if (record === null || typeof record !== "object") {
     return '<p class="error">Invalid report record.</p>';
