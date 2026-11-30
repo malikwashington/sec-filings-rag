@@ -63,3 +63,23 @@ def validate_reply(reply: object) -> bool:
             return False
 
     return True
+
+
+def _reference_reason(claim: dict, evidence: dict[str, dict]) -> str | None:
+    references = [part for part in claim["parts"] if "ref" in part]
+    if not references:
+        return "no_reference"
+    if any(part["ref"] not in evidence for part in references):
+        return "unknown_reference"
+
+    for part in references:
+        if "start" not in part:
+            continue
+        interval = re.search(r"@([0-9]+)-([0-9]+)\Z", part["ref"])
+        if interval is None:
+            return "interval_outside_served"
+        served_start, served_end = map(int, interval.groups())
+        if not served_start <= part["start"] < part["end"] <= served_end:
+            return "interval_outside_served"
+
+    return None
