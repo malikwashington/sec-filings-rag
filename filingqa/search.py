@@ -25,6 +25,8 @@ def build_passages(db, max_chars: int = 1500) -> int:
     made = 0
     db.execute("SAVEPOINT build_passages")
     try:
+        db.execute("DELETE FROM passage_fts")
+        db.execute("DELETE FROM passage")
         blocks = db.execute(
             "SELECT accession, ordinal, text FROM block "
             "WHERE kind = 'prose' AND text <> '' ORDER BY accession, ordinal"
