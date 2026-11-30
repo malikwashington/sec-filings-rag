@@ -92,6 +92,7 @@ class RecordReportFrontTests(unittest.TestCase):
                 "instructions": "s1-1", "input": "A figure and an excerpt",
                 "store": False, "model": "stand-in", "instructions_version": "s1-1",
                 "settings": {"max_tool_calls": 8, "max_result_chars": 24000},
+                "submission_id": "submission-front", "key_sha256": hashlib.sha256(b"front-key").hexdigest(),
             }
             actual = record.build_record(
                 "A figure and an excerpt", "q-front", scope, provider_request, provider_response,
@@ -102,6 +103,21 @@ class RecordReportFrontTests(unittest.TestCase):
             self.assertEqual([entry["reason"] for entry in actual["rejected"]],
                              [entry["reason"] for entry in expected["rejected"]])
             self.assertEqual(actual["record_version"], 1)
+            # The scalar leaves the key-structure comparison does not look at.
+            self.assertEqual(
+                {key: actual[key] for key in ("submission_id", "instructions_version", "model", "settings",
+                                              "key_sha256", "store_sha256", "status", "failure", "outcome",
+                                              "question", "provider_calls", "tokens")},
+                {"submission_id": "submission-front", "instructions_version": "s1-1", "model": "stand-in",
+                 "settings": {"max_tool_calls": 8, "max_result_chars": 24000},
+                 "key_sha256": hashlib.sha256(b"front-key").hexdigest(),
+                 "store_sha256": store.fingerprint(store_path), "status": "ok", "failure": None,
+                 "outcome": "partial", "question": "A figure and an excerpt", "provider_calls": 1,
+                 "tokens": None},
+            )
+            for key in ("record_version", "status", "outcome", "scope", "instructions_version", "model",
+                        "settings", "provider_calls", "tokens", "failure"):
+                self.assertEqual(type(actual[key]), type(expected[key]), key)
             self.assertEqual(actual["question_id"], "q-front")
             self.assertEqual(actual["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
             self.assertEqual(actual["created"], "2026-11-30T19:00:00Z")

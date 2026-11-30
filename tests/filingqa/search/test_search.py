@@ -215,5 +215,91 @@ class SearchTextTests(SearchTestCase):
                     self.assertEqual(search.search_text(db, query, ["NVDA"], ["10-K"]), [])
 
 
+class SentenceCutQualificationTests(SearchTestCase):
+    """Section 3.5: a passage ends after a mark only when whitespace or the block's end follows
+    the mark and the mark's end lies in the last fifth of the window."""
+
+    set_block_text = BuildPassagesTests.set_block_text
+    run_builder = BuildPassagesTests.run_builder
+
+    def test_a_mark_followed_by_a_letter_or_digit_is_not_a_cut(self):
+        for mark in (".", "?", "!"):
+            for following in ("x", "9", ")", ","):
+                with self.subTest(mark=mark, following=following):
+                    text = f"0123456789012345{mark}{following} tail more"
+                    self.assertEqual(text[16], mark)
+                    self.run_builder(text, 20, [(0, 20), (20, len(text))])
+
+    def test_a_decimal_point_and_an_abbreviation_are_not_cuts(self):
+        self.run_builder("Revenue rose to 215.9 billion dollars", 20, [(0, 20), (20, 37)])
+        self.run_builder("Sales in the U.S.A rose sharply", 20, [(0, 20), (20, 31)])
+
+    def test_the_later_unqualified_mark_does_not_hide_an_earlier_qualified_one(self):
+        # "." at offset 16 is followed by a space; "!" at offset 18 is followed by a letter.
+        self.run_builder("0123456789012345. !abc tail", 20, [(0, 17), (17, 27)])
+
+    def test_a_qualified_mark_before_the_last_fifth_is_not_a_cut(self):
+        for text in ("abc. efghijklmnopqrstuvwxyz", "0123456789012. 6789abcdefgh"):
+            with self.subTest(text=text):
+                self.run_builder(text, 20, [(0, 20), (20, 27)])
+
+    def test_marks_ending_at_the_window_end_and_inside_the_last_fifth(self):
+        # Marks whose end offsets are 20 (the window's end) and 18, both inside the last fifth.
+        self.run_builder("0123456789012345678. tail", 20, [(0, 20), (20, 25)])
+        self.run_builder("01234567890123456. abc tail", 20, [(0, 18), (18, 27)])
+
+
+class RebuildPassagesTests(SearchTestCase):
+    """Section 7: build_passages replaces any passages already in the store."""
+
+    def test_a_second_build_leaves_no_stale_passage_or_duplicate_hit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = self.loaded(folder, [make_filing(ACC1, prose_text="needle " * 3, hidden=False)])
+            self.assertEqual(search.build_passages(db, max_chars=7), 3 + 3)
+            self.assertEqual(self.passages(db), [(0, 7), (7, 14), (14, 20)])
+            self.assertEqual(len(search.search_text(db, "needle", ["NVDA"], ["10-K"], k=10)), 3)
+
+            self.assertEqual(search.build_passages(db), 2)
+            self.assertEqual(self.passages(db), [(0, 20)])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM passage").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM passage_fts").fetchone()[0], 2)
+            items = search.search_text(db, "needle", ["NVDA"], ["10-K"], k=10)
+            self.assertEqual([item["handle"] for item in items], [f"S-{ACC1}/0@0-20"])
+
+            self.assertEqual(search.build_passages(db), 2)
+            self.assertEqual(len(search.search_text(db, "needle", ["NVDA"], ["10-K"], k=10)), 1)
+            self.assertEqual(len(search.search_text(db, "exhibit", ["NVDA"], ["10-K"], k=10)), 1)
+
+
+class TickerAndFormFilterTests(SearchTestCase):
+    def test_only_the_asked_tickers_and_forms_are_searched(self):
+        aapl, quarterly = "0000000001-26-000001", "0000000001-26-000002"
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [
+                make_filing(ACC1, prose_text="needle one", hidden=False),
+                make_filing(aapl, ticker="AAPL", registrant="Apple Inc.", prose_text="needle two", hidden=False),
+                make_filing(quarterly, ticker="AAPL", registrant="Apple Inc.", form="10-Q",
+                            prose_text="needle six", hidden=False),
+            ]
+            db = self.loaded(folder, specs)
+            search.build_passages(db)
+            cases = [
+                (["NVDA"], ["10-K"], [ACC1]),
+                (["AAPL"], ["10-K"], [aapl]),
+                (["AAPL"], ["10-Q"], [quarterly]),
+                (["AAPL"], ["10-K", "10-Q"], [aapl, quarterly]),
+                (["NVDA", "AAPL"], ["10-K"], [aapl, ACC1]),
+                (["NVDA"], ["10-Q"], []),
+                (["MSFT"], ["10-K"], []),
+            ]
+            for tickers, forms, expected in cases:
+                with self.subTest(tickers=tickers, forms=forms):
+                    items = search.search_text(db, "needle", tickers, forms, k=10)
+                    self.assertEqual([item["accession"] for item in items], expected)
+                    for item in items:
+                        self.assertIn(item["ticker"], tickers)
+                        self.assertIn(item["form"], forms)
+
+
 if __name__ == "__main__":
     unittest.main()

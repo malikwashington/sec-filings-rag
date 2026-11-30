@@ -5,6 +5,8 @@ import io
 import json
 import sqlite3
 import sys
+import threading
+import time
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,7 +24,7 @@ CUSTOM = "http://example.test/custom"
 ACC1 = "0001045810-25-000023"
 ACC2 = "0001045810-26-000021"
 
-UNIT_DECLARATIONS = f"""
+UNIT_DECLARATIONS = """
 <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
 <xbrli:unit id="same_usd"><xbrli:measure>currency:USD</xbrli:measure></xbrli:unit>
 <xbrli:unit id="U_MS_USD"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
@@ -130,6 +132,32 @@ def make_filing(accession=ACC1, *, extraction=None, page=None, ticker="NVDA",
         "is_amendment": is_amendment,
         "sec_url": sec_url or f"https://www.sec.gov/Archives/edgar/data/1045810/{accession.replace('-', '')}/filing.htm",
     }
+
+
+@contextmanager
+def serve_asgi(app, path="/mcp"):
+    """Serve an ASGI application with uvicorn on a loopback port and yield its address.
+    uvicorn runs the lifespan protocol and keeps one event loop for all requests."""
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="127.0.0.1", port=0, log_level="critical", access_log=False, lifespan="on",
+    ))
+    thread = threading.Thread(target=server.run, name="s1-test-asgi", daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if time.monotonic() > deadline or not thread.is_alive():
+                raise AssertionError("the in-process server did not start")
+            time.sleep(0.005)
+        host, port = server.servers[0].sockets[0].getsockname()[:2]
+        yield f"http://{host}:{port}{path}"
+    finally:
+        server.should_exit = True
+        thread.join(10)
+        if thread.is_alive():
+            raise AssertionError("the in-process server did not stop")
 
 
 @dataclass(frozen=True)

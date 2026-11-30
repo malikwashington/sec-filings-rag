@@ -82,10 +82,40 @@ class LedgerTests(unittest.TestCase):
         self.assert_refused(
             "budget_spent", self.ledger.admit, "key-1", "get_facts", {}, self.t0,
         )
+        # G3: a key whose budget is spent is closed for good. The calls already admitted can
+        # still be recorded, and recording releases capacity, but no new call is admitted.
         self.ledger.record(first, "served", "é😀".encode(), [], "store-a", self.t0)
+        self.assert_refused(
+            "budget_spent", self.ledger.admit, "key-1", "get_facts", {"n": 3}, self.t0,
+        )
+        self.ledger.record(second, "served", b"z", [], "store-a", self.t0)
+        self.assert_refused(
+            "budget_spent", self.ledger.admit, "key-1", "get_facts", {"n": 3}, self.t0,
+        )
+        self.assertEqual([entry["disposition"] for entry in self.ledger.entries("q-1")],
+                         ["served", "served"])
+
+    def test_unused_allowance_is_released_to_a_key_that_was_never_refused(self):
+        self.open_question(max_calls=3, max_chars=7000)
+        first, first_allowance = self.ledger.admit("key-1", "get_facts", {"n": 1}, self.t0)
+        self.ledger.record(first, "served", "é😀".encode(), [], "store-a", self.t0)
+        second, second_allowance = self.ledger.admit("key-1", "search_text", {"n": 2}, self.t0)
         third, third_allowance = self.ledger.admit("key-1", "get_facts", {"n": 3}, self.t0)
-        self.assertEqual(third_allowance, 5998)
+        self.assertEqual((first_allowance, second_allowance, third_allowance), (6000, 6000, 998))
         self.assertEqual(len({first, second, third}), 3)
+
+    def test_spent_key_stays_spent_for_a_new_ledger_object_on_the_same_file(self):
+        # The characters, not the slots, run out; recording then releases most of them.
+        self.open_question(max_calls=5, max_chars=7000)
+        first, _ = self.ledger.admit("key-1", "get_facts", {"n": 1}, self.t0)
+        second, _ = self.ledger.admit("key-1", "get_facts", {"n": 2}, self.t0)
+        self.assert_refused("budget_spent", self.ledger.admit, "key-1", "get_facts", {}, self.t0)
+        self.ledger.record(first, "served", b"ab", [], "store-a", self.t0)
+        reopened = ledger_module.Ledger(self.path)
+        self.assert_refused("budget_spent", reopened.admit, "key-1", "get_facts", {}, self.t0)
+        reopened.record(second, "served", b"late but admitted", [], "store-a", self.t0)
+        self.assertEqual([entry["disposition"] for entry in reopened.entries("q-1")],
+                         ["served", "served"])
 
     def test_record_charges_unicode_code_points_and_releases_unused_allowance(self):
         self.open_question(max_calls=3, max_chars=5)

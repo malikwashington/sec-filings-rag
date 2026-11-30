@@ -1,7 +1,14 @@
+import http.client
 import io
 import json
+import os
+import socket
+import sqlite3
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -92,6 +99,136 @@ class CLITests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(stdout, "")
                 self.assertIn(reason, stderr)
+
+
+class ServingCommandTests(unittest.TestCase):
+    """Section 3.13: serve-page and serve-mcp print one JSON line and serve; the page is served
+    on the loopback address only."""
+
+    RUN = "import sys; from filingqa import cli; sys.exit(cli.main(sys.argv[1:]))"
+
+    def free_port(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            return probe.getsockname()[1]
+
+    def other_address(self):
+        """An address of this machine that is not the loopback one, or None."""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("192.0.2.1", 9))  # no packet is sent for a datagram connect
+                address = probe.getsockname()[0]
+        except OSError:
+            return None
+        return None if address.startswith("127.") or address == "0.0.0.0" else address
+
+    def start(self, arguments, environment):
+        process = subprocess.Popen(
+            [sys.executable, "-c", self.RUN, *arguments], cwd=ROOT, env=environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+
+        def stop():
+            process.terminate()
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(10)
+            process.stdout.close()
+            process.stderr.close()
+
+        self.addCleanup(stop)
+        lines = []
+        reader = threading.Thread(target=lambda: lines.append(process.stdout.readline()), daemon=True)
+        reader.start()
+        reader.join(20)
+        if not lines or not lines[0]:
+            process.terminate()
+            self.fail(f"no line on stdout; exit {process.poll()}; stderr: {process.stderr.read()}")
+        return process, lines[0]
+
+    def get(self, host, port, path, timeout=5):
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                connection = http.client.HTTPConnection(host, port, timeout=timeout)
+                connection.request("GET", path)
+                response = connection.getresponse()
+                return response.status, response.read()
+            except ConnectionRefusedError:
+                if host != "127.0.0.1" or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
+            finally:
+                connection.close()
+
+    def test_serve_page_prints_one_json_line_and_serves_on_loopback_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            records = Path(folder) / "records"
+            records.mkdir()
+            saved = {"record_version": 1, "question_id": "q-cli", "question": "CLI question",
+                     "created": "2026-11-30T19:00:00Z", "status": "ok", "failure": None}
+            (records / "q-cli.json").write_text(json.dumps(saved), encoding="utf-8")
+            port = self.free_port()
+            process, line = self.start(
+                ["serve-page", "--records", str(records), "--port", str(port)], dict(os.environ),
+            )
+            self.assertTrue(line.endswith("\n"))
+            self.assertIsInstance(json.loads(line), dict)
+
+            status, body = self.get("127.0.0.1", port, "/api/records")
+            self.assertEqual(status, 200)
+            self.assertEqual([(item["id"], item["question"], item["status"]) for item in json.loads(body)],
+                             [("q-cli", "CLI question", "ok")])
+            status, body = self.get("127.0.0.1", port, "/api/record/q-cli")
+            self.assertEqual((status, json.loads(body)), (200, saved))
+            status, body = self.get("127.0.0.1", port, "/")
+            self.assertEqual((status, body), (200, (ROOT / "web" / "index.html").read_bytes()))
+            status, body = self.get("127.0.0.1", port, "/report/render.mjs")
+            self.assertEqual((status, body), (200, (ROOT / "web" / "report" / "render.mjs").read_bytes()))
+            self.assertIsNone(process.poll())
+
+            other = self.other_address()
+            if other is not None:
+                with self.assertRaises(OSError):
+                    self.get(other, port, "/api/records", timeout=2)
+
+    def test_serve_mcp_prints_one_json_line_and_requires_the_environment_token(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store_path = Path(folder) / "store.sqlite"
+            sqlite3.connect(store_path).close()
+            port = self.free_port()
+            environment = dict(os.environ, FILINGQA_TOKEN="token-from-the-environment")
+            process, line = self.start([
+                "serve-mcp", "--store", str(store_path), "--ledger", str(Path(folder) / "ledger.sqlite"),
+                "--port", str(port),
+            ], environment)
+            self.assertIsInstance(json.loads(line), dict)
+            self.assertNotIn("token-from-the-environment", line)
+
+            def post(headers):
+                deadline = time.monotonic() + 10
+                while True:
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        connection.request("POST", "/mcp", body=json.dumps({
+                            "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {},
+                        }), headers={"Content-Type": "application/json",
+                                     "Accept": "application/json, text/event-stream", **headers})
+                        return connection.getresponse().status
+                    except ConnectionRefusedError:
+                        if time.monotonic() > deadline:
+                            raise
+                        time.sleep(0.05)
+                    finally:
+                        connection.close()
+
+            self.assertEqual(post({}), 401)
+            self.assertEqual(post({"Authorization": "Bearer wrong", "X-Request-Key": "k"}), 401)
+            self.assertEqual(post({"Authorization": "Bearer token-from-the-environment",
+                                   "X-Request-Key": "no-such-key"}), 403)
+            self.assertIsNone(process.poll())
 
 
 if __name__ == "__main__":

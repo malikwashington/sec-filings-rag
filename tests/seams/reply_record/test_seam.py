@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -110,10 +111,27 @@ class ReplyRecordCrossingTests(unittest.TestCase):
             self.assertEqual(checked["outcome"], "answered")
             db = store.open_store(store_path)
             self.addCleanup(db.close)
+            # build_record takes the caller's copy of the request, which carries the record's
+            # metadata as top-level keys (section 7); the provider was sent none of them.
+            settings = {"max_tool_calls": 8, "max_result_chars": 24000}
+            key_sha256 = hashlib.sha256(KEY.encode()).hexdigest()
+            record_request = dict(
+                provider_request, model="stand-in", instructions_version="s1-1", settings=settings,
+                submission_id="submission-crossing", key_sha256=key_sha256,
+            )
+            self.assertEqual(set(record_request) - set(provider_request),
+                             {"model", "instructions_version", "settings", "submission_id", "key_sha256"})
             built = record.build_record(
-                "Question", "q-crossing", scope, provider_request, response, "ok", None,
+                "Question", "q-crossing", scope, record_request, response, "ok", None,
                 entries, evidence, checked, db, NOW,
             )
+            self.assertEqual(
+                (built["submission_id"], built["instructions_version"], built["model"], built["settings"],
+                 built["key_sha256"]),
+                ("submission-crossing", "s1-1", "stand-in", settings, key_sha256),
+            )
+            self.assertEqual(built["store_sha256"], store.fingerprint(store_path))
+            self.assertEqual(built["store_sha256"], entries[0]["store_sha256"])
             self.assertEqual(built["status"], "ok")
             self.assertEqual(built["outcome"], "answered")
             self.assertEqual(built["reply"], reply)

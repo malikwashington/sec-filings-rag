@@ -179,5 +179,35 @@ class ReceiptExclusionTests(unittest.TestCase):
                 self.assert_excluded(item)
 
 
+class CallBindingTests(unittest.TestCase):
+    """Q2: a payload is matched to the ledger entry with that payload's own call id, and the
+    digest must be that entry's."""
+
+    def test_the_right_digest_under_another_call_id_is_excluded(self):
+        parsed = payload("call-1")
+        entry = entry_for(parsed, call_id="call-2")
+        self.assertEqual(entry["payload_sha256"], hashlib.sha256(canonical(parsed)).hexdigest())
+        self.assertEqual(
+            receipt.served_evidence({"output": [provider_item(canonical(parsed).decode())]}, [entry]), {},
+        )
+
+    def test_call_ids_and_digests_swapped_between_two_entries_are_excluded(self):
+        first, second = payload("call-1"), payload("call-2")
+        second["items"] = [dict(FACT, handle="F-second")]
+        entries = [entry_for(first, call_id="call-2"), entry_for(second, call_id="call-1")]
+        response = {"output": [
+            provider_item(canonical(first).decode()),
+            provider_item(canonical(second).decode(), id="provider-call-2"),
+        ]}
+        self.assertEqual(receipt.served_evidence(response, entries), {})
+
+    def test_a_served_entry_does_not_vouch_for_another_calls_error_entry(self):
+        served, failed = payload("call-served"), payload("call-error")
+        failed["items"] = [dict(FACT, handle="F-from-the-error-call")]
+        entries = [entry_for(served), entry_for(failed, disposition="error")]
+        response = {"output": [provider_item(canonical(failed).decode())]}
+        self.assertEqual(receipt.served_evidence(response, entries), {})
+
+
 if __name__ == "__main__":
     unittest.main()

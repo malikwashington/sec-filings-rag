@@ -106,7 +106,6 @@ def search_script():
     }
 
 
-@unittest.skipUnless(NODE, "Node.js is not installed; the S1 cases include the real report renderer")
 class HandCheckedCaseTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -155,6 +154,9 @@ class HandCheckedCaseTests(unittest.TestCase):
     def render(self, result):
         path = self.records / f"{result['question_id']}.json"
         self.assertTrue(path.is_file())
+        if not NODE:
+            # Every assertion up to the rendering has run; only the report itself needs Node.
+            self.skipTest("Node.js is not installed; the report was not rendered")
         renderer = (ROOT / "web" / "report" / "render.mjs").as_uri()
         source = f"""
 import {{readFileSync}} from 'node:fs';
@@ -248,6 +250,8 @@ process.stdout.write(renderReport(JSON.parse(readFileSync({json.dumps(str(path))
             "reason": "period not covered", "subject": "NVDA",
             "wording": "The filings in scope do not cover that period.",
         }])
+        # The call served a status item and no handle; the response lists it, so it is matched.
+        self.assertEqual([(entry["handles"], entry["matched"]) for entry in result["ledger"]], [([], True)])
         self.assertIn("The filings in scope do not cover that period.", self.render(result))
 
     def test_case_d_interval_beyond_the_served_handle_is_rejected(self):

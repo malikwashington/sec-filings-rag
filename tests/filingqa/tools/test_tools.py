@@ -283,5 +283,87 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(tools.handles(result), ["F-2", "S-0001045810-26-000021/0@1-4"])
 
 
+class NamedErrorTests(ToolsTestCase):
+    """T1: an unknown ticker, metric or tool is an error that names it."""
+
+    def message(self, db, tool, arguments, code):
+        with self.assertRaises(tools.ToolError) as caught:
+            tools.call(db, tools.Scope(("NVDA",), ("10-K",)), tool, arguments, "call-named")
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception.message
+
+    def test_the_message_names_what_was_unknown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [make_filing(ACC1, hidden=False),
+                     make_filing(AAPL, ticker="AAPL", registrant="Apple Inc.", hidden=False)]
+            db = self.loaded(folder, specs)
+            for ticker in ("MISSING", "ZZZQ"):
+                with self.subTest(unknown_ticker=ticker):
+                    self.assertIn(ticker, self.message(
+                        db, "get_facts", dict(FACT_ARGS, tickers=["NVDA", ticker]), "unknown_ticker"))
+                    self.assertIn(ticker, self.message(
+                        db, "search_text", dict(SEARCH_ARGS, tickers=[ticker]), "unknown_ticker"))
+            for metric in ("absent", "gross_margin_zz"):
+                with self.subTest(unknown_metric=metric):
+                    self.assertIn(metric, self.message(
+                        db, "get_facts", dict(FACT_ARGS, metric=metric), "unknown_metric"))
+            for tool in ("not_a_tool", "read_passage_zz"):
+                with self.subTest(unknown_tool=tool):
+                    self.assertIn(tool, self.message(db, tool, {}, "unknown_tool"))
+            self.assertIn("AAPL", self.message(
+                db, "get_facts", dict(FACT_ARGS, tickers=["NVDA", "AAPL"]), "out_of_scope"))
+
+
+class TickerFilterTests(ToolsTestCase):
+    """X3 and section 3.5: search returns passages of the asked tickers only."""
+
+    def test_search_returns_only_the_asked_companys_passages(self):
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [make_filing(ACC1, prose_text="shared alpha nvidia", hidden=False),
+                     make_filing(AAPL, ticker="AAPL", registrant="Apple Inc.",
+                                 prose_text="shared alpha apple", hidden=False)]
+            db = self.loaded(folder, specs)
+            scope = tools.Scope(("NVDA", "AAPL"), ("10-K",))
+            for tickers, expected in ((["NVDA"], [("NVDA", ACC1)]), (["AAPL"], [("AAPL", AAPL)]),
+                                      (["AAPL", "NVDA"], [("AAPL", AAPL), ("NVDA", ACC1)])):
+                with self.subTest(tickers=tickers):
+                    result = tools.call(db, scope, "search_text",
+                                        {"query": "shared alpha", "tickers": tickers, "k": 10}, "call-tickers")
+                    self.assertEqual(sorted((item["ticker"], item["accession"]) for item in result["items"]),
+                                     expected)
+                    direct = search.search_text(db, "shared alpha", tickers, ["10-K"], k=10)
+                    self.assertEqual(sorted((item["ticker"], item["accession"]) for item in direct), expected)
+
+    def test_facts_return_only_the_asked_companys_figures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [make_filing(ACC1, values=("220",), prior_values=(), hidden=False),
+                     make_filing(AAPL, ticker="AAPL", registrant="Apple Inc.", values=("210",),
+                                 prior_values=(), hidden=False)]
+            db = self.loaded(folder, specs, build=False)
+            scope = tools.Scope(("NVDA", "AAPL"), ("10-K",))
+            for ticker, value in (("NVDA", "220"), ("AAPL", "210")):
+                with self.subTest(ticker=ticker):
+                    result = tools.call(db, scope, "get_facts", dict(FACT_ARGS, tickers=[ticker]), "call-facts")
+                    self.assertEqual([(item["ticker"], item["value"]) for item in result["items"]],
+                                     [(ticker, value)])
+
+
+class LeftOutGuidanceTests(ToolsTestCase):
+    """T3: a capped result says what was left out and how to ask for it."""
+
+    def test_how_is_a_sentence_and_the_count_is_what_was_cut(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = self.loaded(folder, [make_filing(ACC1, values=("220",), prior_values=("120",), hidden=False)],
+                             build=False)
+            scope = tools.Scope(("NVDA",), ("10-K",))
+            full = tools.call(db, scope, "get_facts", FACT_ARGS, "how-full")
+            self.assertEqual((len(full["items"]), full["left_out"]), (2, None))
+            capped = tools.call(db, scope, "get_facts", FACT_ARGS, "how-capped", max_items=1)
+            self.assertEqual(capped["items"], full["items"][:1])
+            self.assertEqual(capped["left_out"]["items"], 1)
+            how = capped["left_out"]["how"]
+            self.assertGreaterEqual(len([word for word in how.split() if word.strip(".,;:").isalpha()]), 2, how)
+
+
 if __name__ == "__main__":
     unittest.main()

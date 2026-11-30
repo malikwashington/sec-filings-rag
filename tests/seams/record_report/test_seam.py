@@ -58,7 +58,6 @@ def loopback_server(app):
             raise AssertionError("the in-process MCP server did not stop")
 
 
-@unittest.skipUnless(NODE, "Node.js is not installed; record/report crossing needs node")
 class RecordReportCrossingTests(unittest.TestCase):
     def test_real_store_standin_record_and_report_cross_the_seam(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -112,6 +111,10 @@ class RecordReportCrossingTests(unittest.TestCase):
             text = emitted["sections"][0]["blocks"][1]["parts"][1]["rendered"]
             self.assertEqual(fact["value"], "120")
             self.assertEqual(text["quote"], PROSE[:len(text["quote"])])
+            self.assertTrue(text["quote"].lower().startswith("export control restrictions"), text["quote"])
+            if not NODE:
+                # Everything up to the saved record has been checked; only the rendering needs Node.
+                self.skipTest("Node.js is not installed; the saved record was not rendered")
 
             renderer = (ROOT / "web" / "report" / "render.mjs").as_uri()
             source = f"""

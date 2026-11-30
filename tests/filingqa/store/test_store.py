@@ -27,8 +27,9 @@ REQUIRED_COLUMNS = {
     "block": {"accession", "ordinal", "kind", "text"},
     "row": {"accession", "block", "row"},
     "cell": {"accession", "block", "row", "position", "colspan", "rowspan", "text"},
-    "figure": {"accession", "ordinal", "block", "row", "position", "name", "unit_id", "visible",
-               "value", "skip", "period_start", "period_end", "members"},
+    # list_position is the column the section 7 ruling names for the order of figure lists.
+    "figure": {"accession", "ordinal", "block", "row", "position", "list_position", "name", "unit_id",
+               "visible", "value", "skip", "period_start", "period_end", "members"},
     "unit": {"accession", "unit_id", "numerator", "denominator", "label", "conflict"},
     "fact": {"fact_id", "accession", "name", "numerator", "denominator", "unit_label", "period_start",
              "period_end", "span", "members", "value", "conflict"},
@@ -379,6 +380,265 @@ class LoadReportTests(StoreTestCase):
             expected = hashlib.sha256(out.read_bytes()).hexdigest()
             self.assertEqual(store.fingerprint(out), expected)
             self.assertEqual(report["store_sha256"], expected)
+
+
+class LateRefusalTests(StoreTestCase):
+    """L8: the store is built as a new file and renamed into place, so a refusal that comes
+    after file work has begun leaves an existing store exactly as it was."""
+
+    PREVIOUS = b"previous store bytes \x00\x01 kept byte for byte"
+
+    def refuse_with_existing_store(self, corpus, out, reason):
+        out.write_bytes(self.PREVIOUS)
+        with corpus.patched():
+            with self.assertRaises(store.LoadRefused) as caught:
+                store.load(corpus.extractions, out, [ACC1])
+        self.assertEqual(caught.exception.reason, reason)
+        self.assertTrue(out.is_file())
+        self.assertEqual(out.read_bytes(), self.PREVIOUS)
+
+    def test_existing_store_survives_page_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            spec = one_filing()
+            corpus = make_corpus(Path(folder), [spec])
+            (corpus.pages / f"{ACC1}.htm.gz").write_bytes(gzip.compress(spec["page"] + b" ", mtime=0))
+            self.refuse_with_existing_store(corpus, Path(folder) / "store.sqlite", "page_changed")
+
+    def test_existing_store_survives_digest_mismatch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), [one_filing()])
+            read_back = store.rebuild
+
+            def tamper_value(db, accession):
+                extraction = read_back(db, accession)
+                extraction["figures"][0]["value"] = "999"
+                return extraction
+
+            with mock.patch.object(store, "rebuild", side_effect=tamper_value):
+                self.refuse_with_existing_store(corpus, Path(folder) / "store.sqlite", "digest_mismatch")
+
+    def test_existing_store_survives_order_mismatch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), [one_filing()])
+            read_back = store.rebuild
+
+            def tamper_boundaries(db, accession):
+                extraction = read_back(db, accession)
+                text = extraction["blocks"][0]["text"]
+                cut = text.index(" ", 100)
+                extraction["blocks"][0:1] = [
+                    {"kind": "prose", "text": text[:cut], "figures": []},
+                    {"kind": "prose", "text": text[cut + 1:], "figures": []},
+                ]
+                return extraction
+
+            with mock.patch.object(store, "rebuild", side_effect=tamper_boundaries):
+                self.refuse_with_existing_store(corpus, Path(folder) / "store.sqlite", "order_mismatch")
+
+    def test_a_successful_load_replaces_an_existing_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), [one_filing()])
+            out = Path(folder) / "store.sqlite"
+            out.write_bytes(self.PREVIOUS)
+            with corpus.patched():
+                report = store.load(corpus.extractions, out, [ACC1])
+            self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), report["store_sha256"])
+            db = store.open_store(out)
+            self.addCleanup(db.close)
+            self.assertEqual(db.execute("SELECT accession FROM filing").fetchall(), [(ACC1,)])
+
+
+class TrustedBytesTests(StoreTestCase):
+    """L1 and section 3.3: every file the listing selects is read exactly once, those bytes go
+    to the shared Listing, and the allowlisted ones are the bytes that are parsed."""
+
+    def two_filings(self):
+        first = make_filing(ACC1, values=("120",), filed="2025-02-26")
+        second = make_filing(ACC2, values=("220",), filed="2026-02-25")
+        return [first, second]
+
+    def test_each_extraction_file_is_opened_exactly_once(self):
+        import builtins
+        import io
+
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), self.two_filings())
+            out = Path(folder) / "store.sqlite"
+            real_open = io.open
+            opened = []
+
+            def counting_open(file, *args, **kwargs):
+                try:
+                    path = Path(file).resolve()
+                except TypeError:
+                    path = None
+                if path is not None and path.parent == corpus.extractions.resolve():
+                    opened.append(path.name)
+                return real_open(file, *args, **kwargs)
+
+            with corpus.patched(), mock.patch.object(io, "open", counting_open), \
+                    mock.patch.object(builtins, "open", counting_open):
+                store.load(corpus.extractions, out, [ACC2])
+            self.assertEqual(sorted(opened), [f"{ACC1}.json", f"{ACC2}.json"])
+
+    def test_the_loader_parses_the_bytes_it_gave_to_the_shared_listing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            specs = self.two_filings()
+            corpus = make_corpus(Path(folder), specs)
+            out = Path(folder) / "store.sqlite"
+            real_add = ce.Listing.add
+            added = []
+
+            def recording_add(listing, accession, raw):
+                added.append((accession, bytes(raw)))
+                return real_add(listing, accession, raw)
+
+            on_disk = {spec["accession"]: (corpus.extractions / f"{spec['accession']}.json").read_bytes()
+                       for spec in specs}
+            # The file changes as soon as the listing has its bytes: a loader that opens it a
+            # second time to parse it would load figures the checker never saw.
+            other_extraction, _ = make_extraction(values=("999",))
+
+            def add_then_change(listing, accession, raw):
+                recording_add(listing, accession, raw)
+                if accession == ACC2:
+                    (corpus.extractions / f"{ACC2}.json").write_bytes(
+                        json.dumps(other_extraction, sort_keys=True, ensure_ascii=False,
+                                   separators=(",", ":")).encode() + b"\n")
+
+            with corpus.patched(), mock.patch.object(ce.Listing, "add", add_then_change):
+                store.load(corpus.extractions, out, [ACC2])
+            # The listing covers the whole checked folder, in the checker's order, not the allowlist.
+            self.assertEqual(added, [(ACC1, on_disk[ACC1]), (ACC2, on_disk[ACC2])])
+            db = store.open_store(out)
+            self.addCleanup(db.close)
+            self.assertEqual(db.execute("SELECT extraction_sha256 FROM filing").fetchall(),
+                             [(hashlib.sha256(on_disk[ACC2]).hexdigest(),)])
+            self.assertEqual(store.rebuild(db, ACC2), json.loads(on_disk[ACC2]))
+            self.assertEqual(db.execute("SELECT value FROM figure WHERE ordinal=0").fetchone(), ("220",))
+
+    def test_the_listing_digest_is_the_one_the_passing_run_recorded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), self.two_filings())
+            with corpus.patched():
+                accessions, pages = ce.expected_accessions()
+                listing = ce.Listing()
+                for accession in accessions:
+                    listing.add(accession, (corpus.extractions / f"{accession}.json").read_bytes())
+            self.assertEqual(accessions, [ACC1, ACC2])
+            self.assertEqual(set(pages), {ACC1, ACC2})
+            self.assertEqual(listing.hexdigest(), corpus.run["extractions_sha256"])
+
+    def test_a_passing_run_followed_by_other_runs_still_admits_the_load(self):
+        later = {
+            "a limited run": lambda run: run.update(limit=1),
+            "a failed run": lambda run: run["summary"].update(met=False),
+            "a crashed run": lambda run: run.update(status="crashed"),
+            "a run over another folder": lambda run: run.update(extractions_sha256="0" * 64),
+        }
+        for name, change in later.items():
+            with self.subTest(later=name), tempfile.TemporaryDirectory() as folder:
+                corpus = make_corpus(Path(folder), [one_filing()])
+                other = copy.deepcopy(corpus.run)
+                change(other)
+                with (corpus.audit / "runs.jsonl").open("a") as log:
+                    log.write(json.dumps(other) + "\n")
+                out = Path(folder) / "store.sqlite"
+                with corpus.patched():
+                    report = store.load(corpus.extractions, out, [ACC1])
+                self.assertEqual(report["filings"], 1)
+
+
+class RebuildFromRowsTests(StoreTestCase):
+    """Section 3.3: rebuild returns the extraction "from rows alone"."""
+
+    def writable(self, out):
+        db = sqlite3.connect(out)
+        self.addCleanup(db.close)
+        return db
+
+    def test_rebuild_follows_a_changed_row(self):
+        changes = [
+            ("prose text", "UPDATE block SET text='changed prose' WHERE ordinal=0",
+             lambda extraction: extraction["blocks"][0].update(text="changed prose")),
+            ("cell text", "UPDATE cell SET text='changed cell' WHERE block=1 AND row=2 AND position=0",
+             lambda extraction: extraction["blocks"][1]["rows"][2][0].update(text="changed cell")),
+            ("cell span", "UPDATE cell SET colspan=3 WHERE block=1 AND row=1 AND position=2",
+             lambda extraction: extraction["blocks"][1]["rows"][1][2].update(colspan=3)),
+            ("figure value", "UPDATE figure SET value='999' WHERE ordinal=1",
+             lambda extraction: extraction["figures"][1].update(value="999")),
+            ("figure name", "UPDATE figure SET name='test:Renamed' WHERE ordinal=0",
+             lambda extraction: extraction["figures"][0].update(name="test:Renamed")),
+            ("figure moved out of its cell",
+             "UPDATE figure SET block=NULL, row=NULL, position=NULL WHERE ordinal=1",
+             lambda extraction: extraction["blocks"][1]["rows"][2][2].update(figures=[])),
+        ]
+        for name, statement, expected_change in changes:
+            with self.subTest(change=name), tempfile.TemporaryDirectory() as folder:
+                spec = one_filing()
+                _, out, _, _ = self.make_loaded(folder, [spec])
+                db = self.writable(out)
+                self.assertEqual(db.execute(statement).rowcount, 1)
+                db.commit()
+                expected = copy.deepcopy(spec["extraction"])
+                expected_change(expected)
+                self.assertEqual(store.rebuild(db, ACC1), expected)
+
+    def test_the_order_of_a_cells_figure_list_is_kept_in_list_position(self):
+        with tempfile.TemporaryDirectory() as folder:
+            spec = one_filing(values=("120", "121"), prior_values=(), hidden=False)
+            self.assertEqual(spec["extraction"]["blocks"][1]["rows"][2][1]["figures"], [0, 1])
+            _, out, _, _ = self.make_loaded(folder, [spec])
+            db = self.writable(out)
+            self.assertEqual(db.execute(
+                "SELECT ordinal, list_position FROM figure ORDER BY ordinal").fetchall(), [(0, 0), (1, 1)])
+            db.execute("UPDATE figure SET list_position = 1 - list_position")
+            db.commit()
+            rebuilt = store.rebuild(db, ACC1)
+            self.assertEqual(rebuilt["blocks"][1]["rows"][2][1]["figures"], [1, 0])
+            # The extraction's own figure array keeps its order.
+            self.assertEqual([figure["ordinal"] for figure in rebuilt["figures"]], [0, 1])
+
+
+class ContributorAndReportTests(StoreTestCase):
+    def test_fact_figure_ties_each_ordinal_to_its_own_fact(self):
+        with tempfile.TemporaryDirectory() as folder:
+            spec = one_filing(values=("120", "120"), prior_values=("100",), hidden=False)
+            _, _, _, db = self.make_loaded(folder, [spec])
+
+            def fact_id(start, end):
+                identity = [ACC1, "us-gaap:Revenues", [], [[[ISO4217, "USD"]], []], start, end]
+                raw = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+                return "F-" + hashlib.sha256(raw).hexdigest()[:16]
+
+            current, prior = fact_id("2025-01-27", "2026-01-25"), fact_id("2024-01-29", "2025-01-26")
+            self.assertEqual(db.execute("SELECT fact_id, ordinal FROM fact_figure ORDER BY ordinal").fetchall(),
+                             [(current, 0), (current, 1), (prior, 2)])
+            self.assertEqual(db.execute("SELECT fact_id, value FROM fact ORDER BY period_end").fetchall(),
+                             [(prior, "100"), (current, "120")])
+
+    def test_report_names_the_filing_that_has_no_figures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            without = make_filing(ACC1, values=(), prior_values=(), hidden=False, filed="2025-02-26")
+            with_figures = make_filing(ACC2, values=("220",))
+            self.assertEqual(without["extraction"]["figures"], [])
+            _, _, report, _ = self.make_loaded(folder, [without, with_figures], [ACC1, ACC2])
+            # The design names the field, not its form: the accessions, or their number.
+            self.assertIn(report["filings_without_figures"], ([ACC1], 1))
+        with tempfile.TemporaryDirectory() as folder:
+            _, _, report, _ = self.make_loaded(folder, [one_filing()])
+            self.assertIn(report["filings_without_figures"], ([], 0))
+            self.assertIsNot(report["filings_without_figures"], False)
+
+    def test_meta_holds_the_digests_the_load_was_proved_against(self):
+        with tempfile.TemporaryDirectory() as folder:
+            corpus, _, _, db = self.make_loaded(folder, [one_filing()])
+            meta = dict(db.execute("SELECT key, value FROM meta"))
+            # Store version, extraction folder digest, pins digest, created (section 3.3).
+            self.assertGreaterEqual(len(meta), 4)
+            self.assertIn(corpus.run["extractions_sha256"], meta.values())
+            self.assertIn(corpus.pins_sha256, meta.values())
+            self.assertTrue(all(isinstance(value, str) and value for value in meta.values()), meta)
 
 
 if __name__ == "__main__":

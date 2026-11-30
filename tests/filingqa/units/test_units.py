@@ -54,7 +54,12 @@ class ReadUnitsTests(unittest.TestCase):
     def test_no_declarations_and_a_missing_declaration(self):
         _, page = make_extraction(declarations="", unit_id="not_declared")
         self.assertEqual(read_units(page), {})
-        self.assertNotIn("not_declared", read_units(make_extraction()[1]))
+        # A figure that names a unit the page never declares does not create one.
+        _, page = make_extraction(unit_id="not_declared")
+        self.assertIn(b'unitRef="not_declared"', page)
+        units = read_units(page)
+        self.assertNotIn("not_declared", units)
+        self.assertEqual(set(units), {"usd", "same_usd", "U_MS_USD", "USD_per_share", "customUSD"})
 
     def test_conflicting_declarations_are_marked_and_are_not_usd(self):
         declarations = UNIT_DECLARATIONS + '''

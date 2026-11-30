@@ -227,7 +227,8 @@ class EligibilityAndOutputTests(FactsTestCase):
             expected = [{"kind": "status", "status": "no tag found", "ticker": "NVDA",
                          "metric": "revenue", "span": "year", "period_end": "2015-01-25"}]
             self.assertEqual(facts.get_facts(db, ["NVDA"], "revenue", "year", "2015-01-25", ["10-K"]), expected)
-            self.assertEqual(set(expected[0]), STATUS_KEYS)
+            self.assertEqual(set(facts.get_facts(db, ["NVDA"], "revenue", "year", "2015-01-25", ["10-K"])[0]),
+                             STATUS_KEYS)
             self.assertEqual(facts.get_facts(db, ["NVDA"], "revenue", "year", None, ["10-K"]), [])
 
     def test_items_are_ordered_by_ticker_then_period_and_evidence_keys_are_exact(self):
@@ -248,6 +249,134 @@ class EligibilityAndOutputTests(FactsTestCase):
                 self.assertEqual(set(item), EVIDENCE_KEYS)
                 self.assertEqual((item["kind"], item["metric"], item["span"], item["unit"], item["rule"]),
                                  ("evidence", "revenue", "year", "USD", "first"))
+
+
+class ShippedDefinitionTests(unittest.TestCase):
+    def test_the_shipped_metrics_file_is_the_s1_revenue_definition(self):
+        shipped = ROOT / "filingqa" / "resources" / "metrics.json"
+        self.assertEqual(facts.load_metrics(shipped), {"revenue": REVENUE})
+        self.assertEqual(json.loads(shipped.read_text(encoding="utf-8"))["revenue"]["candidates"],
+                         REVENUE["candidates"])
+
+    def test_a_unit_that_is_not_a_non_empty_string_is_refused(self):
+        for unit in ("", None, 1, ["USD"], {"code": "USD"}, True):
+            with self.subTest(unit=unit), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "metrics.json"
+                path.write_text(json.dumps({"revenue": dict(REVENUE, unit=unit)}), encoding="utf-8")
+                with self.assertRaises(ValueError) as caught:
+                    facts.load_metrics(path)
+                self.assertIn("unit", str(caught.exception))
+
+
+class ExactPeriodTests(FactsTestCase):
+    """F2: a period is the reported end date, never a year or the nearest fiscal year end."""
+
+    def test_a_date_near_a_reported_period_end_finds_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = self.loaded(folder, [self.one(values=("220",), prior_values=("120",), hidden=False)])
+            reported = facts.get_facts(db, ["NVDA"], "revenue", "year", None, ["10-K"])
+            self.assertEqual([item["period_end"] for item in reported], ["2025-01-26", "2026-01-25"])
+            for asked in ("2026-01-24", "2026-01-26", "2026-01-31", "2026-01-01", "2025-12-31",
+                          "2026-12-31", "2025-01-25", "2025-01-27", "2025-01-31", "2024-12-31",
+                          "2026-02-25", "2025-01-27"):
+                with self.subTest(asked=asked):
+                    self.assertEqual(facts.get_facts(db, ["NVDA"], "revenue", "year", asked, ["10-K"]), [{
+                        "kind": "status", "status": "no tag found", "ticker": "NVDA",
+                        "metric": "revenue", "span": "year", "period_end": asked,
+                    }])
+            for asked, value in (("2026-01-25", "220"), ("2025-01-26", "120")):
+                with self.subTest(asked=asked):
+                    items = facts.get_facts(db, ["NVDA"], "revenue", "year", asked, ["10-K"])
+                    self.assertEqual([(item["period_end"], item["value"]) for item in items], [(asked, value)])
+
+    def test_the_asked_span_is_matched_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = self.loaded(folder, [self.one(values=("220",), prior_values=(), hidden=False)])
+            self.assertEqual(facts.get_facts(db, ["NVDA"], "revenue", "quarter", "2026-01-25", ["10-K"]), [{
+                "kind": "status", "status": "no tag found", "ticker": "NVDA",
+                "metric": "revenue", "span": "quarter", "period_end": "2026-01-25",
+            }])
+
+
+class RuleDiscriminationTests(FactsTestCase):
+    """F3 and section 3.4, with data on which a wrong rule gives a different answer."""
+
+    def test_the_first_candidate_wins_when_its_value_is_the_smaller_one(self):
+        candidates = REVENUE["candidates"]
+        for index in range(3):
+            first, second = candidates[index:index + 2]
+            with self.subTest(first=first, second=second), tempfile.TemporaryDirectory() as folder:
+                spec = self.one(name=second, values=("999",), prior_values=(), hidden=False,
+                                extra_body=tagged("100", first))
+                db = self.loaded(folder, [spec])
+                items = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])
+                self.assertEqual([(item["tag"], item["value"]) for item in items], [(first, "100")])
+
+    def test_the_first_candidate_wins_wherever_it_stands_on_the_page(self):
+        first, second = REVENUE["candidates"][:2]
+        with tempfile.TemporaryDirectory() as folder:
+            # The preferred tag is the later figure on the page.
+            spec = self.one(name=second, values=("100",), prior_values=(), hidden=False,
+                            extra_body=tagged("999", first))
+            db = self.loaded(folder, [spec])
+            item = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])[0]
+            self.assertEqual((item["tag"], item["value"]), (first, "999"))
+        with tempfile.TemporaryDirectory() as folder:
+            # The preferred tag is the earlier figure on the page.
+            spec = self.one(name=first, values=("100",), prior_values=(), hidden=False,
+                            extra_body=tagged("999", second))
+            db = self.loaded(folder, [spec])
+            item = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])[0]
+            self.assertEqual((item["tag"], item["value"]), (first, "100"))
+
+    def test_filing_date_decides_before_accession(self):
+        # The higher accession was filed first, and the store was given the filings in a third order.
+        accessions = ["0001045810-28-000100", ACC2, ACC1, "0001045810-27-000099"]
+        dates = ["2025-02-01", "2025-03-01", "2025-04-01", "2025-05-01"]
+        values = ["100", "101", "102", "103"]
+        order = [2, 0, 3, 1]
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [make_filing(accessions[i], values=(values[i],), prior_values=(), hidden=False,
+                                 filed=dates[i]) for i in order]
+            db = self.loaded(folder, specs)
+            item = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])[0]
+            self.assertEqual((item["accession"], item["filed"], item["value"]),
+                             (accessions[0], "2025-02-01", "100"))
+            self.assertEqual(item["restated_in"], [
+                {"accession": accessions[i], "filed": dates[i], "value": values[i]} for i in (1, 2, 3)
+            ])
+
+    def test_values_are_compared_as_decimals_not_as_floats(self):
+        # 9007199254740993 and 9007199254740992 are the same binary float; so are the two small ones.
+        pairs = [
+            ("9007199254740993", "9007199254740992"),
+            ("0.1", "0.1000000000000000000001"),
+        ]
+        for original, later in pairs:
+            self.assertEqual(float(original), float(later))
+            with self.subTest(original=original), tempfile.TemporaryDirectory() as folder:
+                specs = [
+                    make_filing(ACC1, values=(original,), prior_values=(), hidden=False, filed="2025-02-26"),
+                    make_filing(ACC2, values=(later,), prior_values=(), hidden=False, filed="2026-02-25"),
+                ]
+                self.assertEqual(specs[1]["extraction"]["figures"][0]["value"], later)
+                db = self.loaded(folder, specs)
+                item = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])[0]
+                self.assertEqual(item["value"], original)
+                self.assertEqual(item["restated_in"],
+                                 [{"accession": ACC2, "filed": "2026-02-25", "value": later}])
+
+    def test_a_repeat_that_differs_only_in_how_it_is_written_is_not_a_restatement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            specs = [
+                make_filing(ACC1, values=("130497",), scales=(6,), prior_values=(), hidden=False,
+                            filed="2025-02-26"),
+                make_filing(ACC2, values=("130,497,000,000.00",), prior_values=(), hidden=False,
+                            filed="2026-02-25"),
+            ]
+            db = self.loaded(folder, specs)
+            item = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])[0]
+            self.assertEqual((item["accession"], item["restated_in"]), (ACC1, []))
 
 
 if __name__ == "__main__":

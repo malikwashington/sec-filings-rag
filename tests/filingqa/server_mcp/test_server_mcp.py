@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import socket
 import sqlite3
 import sys
@@ -355,6 +356,116 @@ class CallTests(ServerTestCase):
         with self.assertRaises(ledger_module.Refused) as caught:
             self.ledger.admit(KEY, "get_facts", FACT_ARGUMENTS, self.now)
         self.assertEqual(caught.exception.reason, "budget_spent")
+
+
+class EveryMessageTests(ServerTestCase):
+    """G2: the token and the key are required on every message, not only on the two tool methods."""
+
+    METHODS = ("initialize", "ping", "notifications/initialized", "resources/list", "tools/list", "tools/call")
+
+    async def send(self, url, method, *, verb="POST", token=TOKEN, key=KEY):
+        headers = {"Accept": "application/json, text/event-stream"}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        if key is not None:
+            headers["X-Request-Key"] = key
+        async with httpx2.AsyncClient() as client:
+            if verb != "POST":
+                return await client.request(verb, url, headers=headers)
+            return await client.post(url, headers=headers, json={
+                "jsonrpc": "2.0", "id": 1, "method": method,
+                "params": {"name": "get_facts", "arguments": FACT_ARGUMENTS},
+            })
+
+    async def test_any_message_without_a_valid_token_is_401(self):
+        app = self.build_app()
+        with RunningApp(app) as url:
+            for token in (None, "wrong-token", TOKEN + "x", TOKEN[:-1]):
+                for method in self.METHODS:
+                    with self.subTest(method=method, token=token):
+                        response = await self.send(url, method, token=token)
+                        self.assertEqual(response.status_code, 401)
+                for verb in ("GET", "DELETE"):
+                    with self.subTest(verb=verb, token=token):
+                        response = await self.send(url, None, verb=verb, token=token)
+                        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.ledger.entries("q-1"), [])
+
+    async def test_any_message_without_a_live_key_is_403(self):
+        app = self.build_app()
+        self.ledger.open_question("q-closed", "closed", self.scope, 2, 100, 60, self.now)
+        self.ledger.close("q-closed", self.now)
+        with RunningApp(app) as url:
+            for key in (None, "unknown", "closed", KEY + "x"):
+                for method in self.METHODS:
+                    with self.subTest(method=method, key=key):
+                        response = await self.send(url, method, key=key)
+                        self.assertEqual(response.status_code, 403)
+                for verb in ("GET", "DELETE"):
+                    with self.subTest(verb=verb, key=key):
+                        response = await self.send(url, None, verb=verb, key=key)
+                        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.ledger.entries("q-1"), [])
+        self.assertEqual(self.ledger.entries("q-closed"), [])
+
+    async def test_a_key_is_refused_once_it_has_expired(self):
+        app = self.build_app()
+        with RunningApp(app) as url:
+            self.assertNotIn((await self.send(url, "tools/list")).status_code, (401, 403))
+            self.now = self.now + timedelta(seconds=61)
+            for method in self.METHODS:
+                with self.subTest(method=method):
+                    self.assertEqual((await self.send(url, method)).status_code, 403)
+
+
+class CommitBeforeSendTests(ServerTestCase):
+    """G4: the entry is committed before the result is sent; if it cannot be written the call fails."""
+
+    async def call_with_failing_record(self, error):
+        sent = []
+
+        def fail(*args, **kwargs):
+            raise error
+
+        with mock.patch.object(tools, "call", return_value=json.loads(json.dumps(RESULT))):
+            app = self.build_app()
+
+            async def watching_app(scope, receive, send):
+                async def watching_send(message):
+                    if message["type"] == "http.response.body":
+                        sent.append(bytes(message.get("body", b"")))
+                    await send(message)
+
+                await app(scope, receive, watching_send)
+
+            with RunningApp(watching_app) as url:
+                async with mcp_session(url) as session:
+                    await session.list_tools()
+                    with mock.patch.object(self.ledger, "record", side_effect=fail), \
+                            mock.patch.object(ledger_module.Ledger, "record", side_effect=fail):
+                        try:
+                            result = await session.call_tool("get_facts", FACT_ARGUMENTS)
+                        except Exception as raised:  # noqa: BLE001 - a protocol error is a failed call
+                            result = raised
+        return result, b"".join(sent)
+
+    async def test_a_result_is_not_returned_when_its_entry_cannot_be_written(self):
+        handle = RESULT["items"][0]["handle"]
+        for error in (sqlite3.OperationalError("database is locked"), OSError("disk full"),
+                      RuntimeError("ledger unavailable")):
+            with self.subTest(error=type(error).__name__):
+                self.setUp()
+                logging.disable(logging.CRITICAL)  # the server logs the failure it is made to have
+                try:
+                    result, wire = await self.call_with_failing_record(error)
+                finally:
+                    logging.disable(logging.NOTSET)
+                if not isinstance(result, Exception):
+                    self.assertTrue(result.is_error)
+                    self.assertNotIn(handle, "".join(getattr(item, "text", "") for item in result.content))
+                self.assertNotIn(handle.encode(), wire)
+                entries = self.ledger.entries("q-1")
+                self.assertEqual([entry["disposition"] for entry in entries if entry["disposition"] == "served"], [])
 
 
 if __name__ == "__main__":

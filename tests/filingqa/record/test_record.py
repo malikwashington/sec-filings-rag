@@ -356,10 +356,18 @@ class TextRenderingTests(RecordTestCase):
                 self.assertTrue(rendered["sec_url"].startswith("https://www.sec.gov/"))
                 self.assertTrue(rendered["link"].startswith("https://www.sec.gov/"))
                 self.assertTrue(rendered["link"].startswith(rendered["sec_url"] + "#:~:text="))
+                # The address is the cited filing's own, and the fragment selects from the
+                # quote's first word to its last, in that order.
+                self.assertEqual(
+                    rendered["sec_url"],
+                    f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm",
+                )
                 fragment = unquote(rendered["link"].split("#:~:text=", 1)[1])
                 words = rendered["quote"].split()
                 self.assertIn(words[0], fragment)
                 self.assertIn(words[-1], fragment)
+                self.assertTrue(fragment.startswith(words[0]), fragment)
+                self.assertTrue(fragment.endswith(words[-1]), fragment)
             self.assertEqual(rendered_parts[0]["quote"], "Export controls affect revenue.")
             self.assertEqual(rendered_parts[1]["quote"], "Export")
 
@@ -442,6 +450,170 @@ class WriteRecordTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), expected)
             self.assertNotIn(b"\\u00e9", output.read_bytes())
             self.assertEqual(json.loads(output.read_bytes()), value)
+
+
+FIGURE = ('<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" '
+          'scale="{scale}">{text}</ix:nonFraction>')
+
+
+class OwningFigureTests(RecordTestCase):
+    """Section 3.11: the rendering is built from the contributing figure with the lowest
+    ordinal, whether or not that figure sits in a cell."""
+
+    def test_lowest_ordinal_outside_a_cell_beats_a_later_figure_alone_in_a_matching_cell(self):
+        prose = "Revenue of " + FIGURE.format(scale=3, text="120") + " thousand was reported."
+        extraction, page = make_extraction(
+            values=("120",), scales=(3,), prior_values=(), hidden=False, prose_text=prose,
+        )
+        self.assertEqual(extraction["blocks"][0]["figures"], [0])
+        self.assertEqual(extraction["blocks"][1]["rows"][2][1], {
+            "text": "120", "colspan": 1, "rowspan": 1, "figures": [1],
+        })
+        self.assertEqual([figure["value"] for figure in extraction["figures"]], ["120000", "120000"])
+        with tempfile.TemporaryDirectory() as folder:
+            corpus = make_corpus(Path(folder), [make_filing(ACC1, extraction=extraction, page=page)])
+            path = Path(folder) / "store.sqlite"
+            with corpus.patched():
+                store.load(corpus.extractions, path, [ACC1])
+            db = store.open_store(path)
+            self.addCleanup(db.close)
+            self.assertEqual(db.execute("SELECT ordinal FROM fact_figure ORDER BY ordinal").fetchall(),
+                             [(0,), (1,)])
+            _, rendered = self.rendered_fact(db)
+            self.assertEqual(
+                (rendered["display"], rendered["scale"], rendered["display_source"], rendered["location"]),
+                ("120,000", "units", "tag", None),
+            )
+
+    def test_lowest_ordinal_in_a_cell_with_a_later_figure_in_another_cell(self):
+        # Two cells hold the same fact in different scales; the first on the page owns the display.
+        extra = ('<table><tr><td>Revenue, restated in units</td><td>'
+                 + FIGURE.format(scale=0, text="120,000") + '</td></tr></table>')
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder, cell_values=("120",), scales=(3,),
+                                   stored_values=("120000", "120000"), extra_body=extra)
+            _, rendered = self.rendered_fact(db)
+            self.assertEqual(
+                (rendered["display"], rendered["scale"], rendered["display_source"], rendered["location"]),
+                ("120", "thousands", "cell", {"block": 1, "row": 2, "position": 1}),
+            )
+
+
+class SecLinkTests(RecordTestCase):
+    """Section 3.11: sec_url and link must begin https://www.sec.gov/ (U3, U5a). The design does
+    not say whether a filing with another address is refused or loses its link, so either is
+    accepted here; a record that carries the other address is not."""
+
+    OTHER = [
+        "https://example.com/Archives/edgar/data/1045810/filing.htm",
+        "http://www.sec.gov/Archives/edgar/data/1045810/filing.htm",
+        "https://www.sec.gov.example.com/filing.htm",
+        "javascript:alert(document.domain)//https://www.sec.gov/",
+        "//www.sec.gov/Archives/filing.htm",
+    ]
+
+    def build_with(self, folder, sec_url):
+        prose = "Export controls affect revenue. Additional context follows."
+        extraction, page = make_extraction(prose_text=prose, values=("120",), prior_values=(), hidden=False)
+        corpus = make_corpus(Path(folder), [
+            make_filing(ACC1, extraction=extraction, page=page, sec_url=sec_url),
+        ])
+        path = Path(folder) / "store.sqlite"
+        with corpus.patched():
+            store.load(corpus.extractions, path, [ACC1])
+        with sqlite3.connect(path) as writable:
+            search.build_passages(writable)
+        db = store.open_store(path)
+        self.addCleanup(db.close)
+        fact = self.fact_item(db)
+        text = search.search_text(db, "Export", ["NVDA"], ["10-K"], k=1)[0]
+        reply = {"sections": [{"kind": "summary", "blocks": [
+            {"type": "claim", "parts": [{"text": "Revenue was "}, {"ref": fact["handle"]}]},
+            {"type": "claim", "parts": [{"text": "It says "}, {"ref": text["handle"]}]},
+        ]}], "not_found": []}
+        entries = [ledger_entry(fact, call_id="call-fact")]
+        text_entry = ledger_entry(text, sequence=2, call_id="call-text")
+        payload = canonical({"v": 1, "call_id": "call-text", "tool": "search_text", "items": [text],
+                             "left_out": None}).decode()
+        text_entry.update(tool="search_text", payload=payload,
+                          payload_sha256=hashlib.sha256(payload.encode()).hexdigest())
+        entries.append(text_entry)
+        return self.build(db, reply, entries)
+
+    def rendered_parts(self, built):
+        return [part["rendered"] for section in built["sections"] for block in section["blocks"]
+                for part in block["parts"] if "rendered" in part]
+
+    def test_an_sec_address_is_carried_to_both_kinds_of_reference(self):
+        url = f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm"
+        with tempfile.TemporaryDirectory() as folder:
+            fact, text = self.rendered_parts(self.build_with(folder, url))
+            self.assertEqual((fact["sec_url"], text["sec_url"]), (url, url))
+            self.assertTrue(text["link"].startswith(url + "#:~:text="))
+
+    def test_no_other_address_reaches_the_record(self):
+        for url in self.OTHER:
+            with self.subTest(url=url), tempfile.TemporaryDirectory() as folder:
+                try:
+                    built = self.build_with(folder, url)
+                except Exception:  # noqa: BLE001 - refusing the filing is one of the two accepted outcomes
+                    continue
+                for rendered in self.rendered_parts(built):
+                    for key in ("sec_url", "link"):
+                        value = rendered.get(key)
+                        if value is not None:
+                            self.assertTrue(value.startswith("https://www.sec.gov/"), (key, value))
+                self.assertNotIn(url, json.dumps(built["sections"]))
+
+
+class MatchedFlagTests(RecordTestCase):
+    """Section 6: `matched` on a ledger entry says whether the receipt check matched it (Q2):
+    whether the provider's response lists that call, completed, with the entry's payload."""
+
+    STATUS = {"kind": "status", "status": "no tag found", "ticker": "NVDA", "metric": "revenue",
+              "span": "year", "period_end": "2015-01-25"}
+
+    def status_entry(self, *, sequence=1, call_id="call-status"):
+        payload = canonical({"v": 1, "call_id": call_id, "tool": "get_facts", "items": [self.STATUS],
+                             "left_out": None}).decode()
+        entry = ledger_entry({"handle": "unused"}, sequence=sequence, call_id=call_id)
+        entry.update(payload=payload, payload_sha256=hashlib.sha256(payload.encode()).hexdigest(), handles=[])
+        return entry
+
+    def matched(self, db, entries, received):
+        reply = {"sections": [], "not_found": [{"reason": "period not covered", "subject": "NVDA"}]}
+        response = provider_response(reply, received)
+        built = self.build(db, reply, entries, response=response)
+        return [entry["matched"] for entry in built["ledger"]]
+
+    def test_a_received_call_that_served_no_handle_is_matched(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            entry = self.status_entry()
+            self.assertEqual(self.matched(db, [entry], [entry]), [True])
+
+    def test_a_call_the_response_does_not_list_is_not_matched_even_with_no_handles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            entry = self.status_entry()
+            self.assertEqual(self.matched(db, [entry], []), [False])
+
+    def test_two_calls_serving_the_same_handle_are_matched_one_by_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            item = self.fact_item(db)
+            first = ledger_entry(item, sequence=1, call_id="call-first")
+            second = ledger_entry(item, sequence=2, call_id="call-second")
+            self.assertEqual(self.matched(db, [first, second], [first, second]), [True, True])
+            self.assertEqual(self.matched(db, [first, second], [first]), [True, False])
+            self.assertEqual(self.matched(db, [first, second], [second]), [False, True])
+
+    def test_a_received_call_recorded_as_an_error_is_not_matched(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            item = self.fact_item(db)
+            entry = dict(ledger_entry(item), disposition="error")
+            self.assertEqual(self.matched(db, [entry], [entry]), [False])
 
 
 if __name__ == "__main__":
