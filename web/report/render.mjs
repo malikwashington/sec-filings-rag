@@ -64,8 +64,16 @@ export function renderReport(record) {
 
   const question = escape(record.question).replaceAll("&#39;", "'");
   const heading = `<h1>${question}</h1><p>Status: ${escape(record.status)}</p>`;
+  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
+    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
+      const served = handles.map(escape).join(", ");
+      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
+      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
+        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
+    }).join("");
+  const lookup = `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
   if (record.status === "failed") {
-    return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p></article>`;
+    return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p>${lookup}</article>`;
   }
 
   const outcome = `<p>Outcome: ${escape(record.outcome)}</p>`;
@@ -91,5 +99,5 @@ export function renderReport(record) {
     ? `<p>Rejected claims: ${record.rejected.length}</p>`
     : "";
 
-  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}</article>`;
+  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
 }
