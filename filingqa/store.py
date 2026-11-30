@@ -1,9 +1,14 @@
 import hashlib
 import json
 import sqlite3
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from filingqa import canonical
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import check_extraction
 
 
 def create_schema(db: sqlite3.Connection) -> None:
@@ -219,3 +224,36 @@ def open_store(path: Path) -> sqlite3.Connection:
 def fingerprint(path: Path) -> str:
     with path.open("rb") as store_file:
         return hashlib.file_digest(store_file, "sha256").hexdigest()
+
+
+class LoadRefused(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _scan_extractions(extractions: Path, allow: Sequence[str]) -> tuple[str, dict[str, bytes]]:
+    if not allow:
+        raise LoadRefused("empty_allowlist")
+
+    allowlisted = set(allow)
+    retained = {}
+    accessions, catalog = check_extraction.expected_accessions()
+    listing = check_extraction.Listing()
+    for accession in accessions:
+        path = extractions / f"{accession}.json"
+        if accession not in catalog or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        listing.add(accession, raw)
+        if accession in allowlisted:
+            retained[accession] = raw
+
+    if allowlisted - retained.keys():
+        raise LoadRefused("not_in_listing")
+    return listing.hexdigest(), retained
+
+
+def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
+    _scan_extractions(extractions, allow)
+    raise NotImplementedError
