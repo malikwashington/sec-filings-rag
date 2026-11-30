@@ -103,6 +103,8 @@ def main(argv=None) -> int:
     selection = load.add_mutually_exclusive_group(required=True)
     selection.add_argument("--allow", nargs="+")
     selection.add_argument("--allow-file", type=Path)
+    selection.add_argument("--tickers", nargs="+")
+    selection.add_argument("--all", action="store_true")
     load.add_argument("--root", type=Path)
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
@@ -150,6 +152,12 @@ def main(argv=None) -> int:
             print(f"no allow file: {args.allow_file}", file=sys.stderr)
             return 1
         except (OSError, UnicodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    elif args.tickers is not None or args.all:
+        try:
+            allow = store.select_accessions(args.tickers)
+        except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
 
