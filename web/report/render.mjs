@@ -20,7 +20,7 @@ export function renderFact(rendered) {
   const period = period_start
     ? `${escape(period_start)} to ${escape(period_end)}`
     : escape(period_end);
-  const locationLabel = location === null
+  const locationLabel = location === null || location === undefined
     ? ""
     : `, block ${escape(location.block)}, row ${escape(location.row)}, position ${escape(location.position)}`;
 
