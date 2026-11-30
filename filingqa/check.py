@@ -83,3 +83,20 @@ def _reference_reason(claim: dict, evidence: dict[str, dict]) -> str | None:
             return "interval_outside_served"
 
     return None
+
+
+_LITERAL_NUMBER = re.compile(
+    r"[0-9]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+    r"nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+    r"hundred|thousand|million|billion|trillion|half|double|triple|percent)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_literal_number(claim: dict) -> bool:
+    return any(
+        _LITERAL_NUMBER.search(part["text"]) is not None
+        for part in claim["parts"]
+        if "text" in part
+    )
