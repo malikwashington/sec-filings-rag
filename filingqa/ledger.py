@@ -175,3 +175,20 @@ class Ledger:
                 """,
                 (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(), call_id),
             )
+
+    def close(self, question_id: str, now: datetime) -> None:
+        closed_at = now.isoformat()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """
+                UPDATE calls
+                SET disposition = 'cancelled', payload_sha256 = NULL, handles = '[]', recorded = ?
+                WHERE question_id = ? AND disposition IS NULL
+                """,
+                (closed_at, question_id),
+            )
+            db.execute(
+                "UPDATE questions SET closed_at = ? WHERE question_id = ? AND closed_at IS NULL",
+                (closed_at, question_id),
+            )
