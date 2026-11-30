@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 from filingqa import canonical
@@ -143,3 +144,67 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
              figure["value"], figure["skip"], figure["period_start"], figure["period_end"],
              canonical(figure["members"]).decode("utf-8")),
         )
+
+
+def rebuild(db: sqlite3.Connection, accession: str) -> dict:
+    references = {}
+    for block, row, position, ordinal in db.execute(
+        """SELECT block, row, position, ordinal FROM figure
+           WHERE accession = ? AND block IS NOT NULL
+           ORDER BY block, row, position, list_position""",
+        (accession,),
+    ):
+        references.setdefault((block, row, position), []).append(ordinal)
+
+    blocks = {}
+    for ordinal, kind, text in db.execute(
+        "SELECT ordinal, kind, text FROM block WHERE accession = ? ORDER BY ordinal",
+        (accession,),
+    ):
+        if kind == "prose":
+            blocks[ordinal] = {
+                "kind": kind, "text": text, "figures": references.get((ordinal, None, None), []),
+            }
+        else:
+            blocks[ordinal] = {"kind": kind, "rows": []}
+
+    rows = {}
+    for block, row in db.execute(
+        "SELECT block, row FROM row WHERE accession = ? ORDER BY block, row",
+        (accession,),
+    ):
+        cells = []
+        rows[block, row] = cells
+        blocks[block]["rows"].append(cells)
+
+    for block, row, position, colspan, rowspan, text in db.execute(
+        """SELECT block, row, position, colspan, rowspan, text FROM cell
+           WHERE accession = ? ORDER BY block, row, position""",
+        (accession,),
+    ):
+        rows[block, row].append({
+            "text": text,
+            "colspan": colspan,
+            "rowspan": rowspan,
+            "figures": references.get((block, row, position), []),
+        })
+
+    figures = []
+    for ordinal, name, unit, visible, value, skip, period_start, period_end, members in db.execute(
+        """SELECT ordinal, name, unit_id, visible, value, skip, period_start, period_end, members
+           FROM figure WHERE accession = ? ORDER BY ordinal""",
+        (accession,),
+    ):
+        figures.append({
+            "ordinal": ordinal,
+            "name": name,
+            "unit": unit,
+            "visible": bool(visible),
+            "value": value,
+            "skip": skip,
+            "period_start": period_start,
+            "period_end": period_end,
+            "members": json.loads(members),
+        })
+
+    return {"blocks": list(blocks.values()), "figures": figures}
