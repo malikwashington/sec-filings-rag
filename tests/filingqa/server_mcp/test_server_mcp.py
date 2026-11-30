@@ -222,7 +222,8 @@ class ListingTests(ServerTestCase):
                 {"query": 1, "tickers": ["NVDA"]},
                 {"query": "export", "tickers": ["NVDA"], "k": 0},
                 {"query": "export", "tickers": ["NVDA"], "k": 11},
-                {"query": "export", "tickers": ["NVDA"], "k": 1.0},
+                # k = 1.0 is not listed: JSON Schema counts it as an integer, so no published
+                # schema can refuse it. tools.call refuses a float k (tests/filingqa/tools).
                 {"query": "export", "tickers": ["NVDA"], "k": True},
             ],
         }
@@ -250,23 +251,40 @@ class CallTests(ServerTestCase):
 
         with mock.patch.object(tools, "call", side_effect=fake_call):
             app = self.build_app(max_chars=5000)
-            checking = False
+            # What the ledger held when the first body bytes of each tools/call response were
+            # sent. It is gathered in the server and asserted in the test below: an assertion
+            # raised inside the server would only be logged there.
+            ledger_when_sent = []
 
             async def audited_app(scope, receive, send):
+                methods = []
+                answered = False
+
+                async def audited_receive():
+                    message = await receive()
+                    if message["type"] == "http.request":
+                        try:
+                            methods.append(json.loads(message.get("body", b"")).get("method"))
+                        except (ValueError, AttributeError):
+                            pass
+                    return message
+
                 async def audited_send(message):
-                    if checking and message["type"] == "http.response.body":
-                        entries = self.ledger.entries("q-1")
-                        self.assertEqual(len(entries), 1)
-                        self.assertEqual(entries[0]["disposition"], "served")
+                    nonlocal answered
+                    if message["type"] == "http.response.body" and "tools/call" in methods and not answered:
+                        answered = True
+                        ledger_when_sent.append(
+                            [entry["disposition"] for entry in self.ledger.entries("q-1")]
+                        )
                     await send(message)
 
-                await app(scope, receive, audited_send)
+                await app(scope, audited_receive, audited_send)
 
             with RunningApp(audited_app) as url:
                 async with mcp_session(url) as session:
-                    checking = True
                     response = await session.call_tool("get_facts", FACT_ARGUMENTS)
-                    checking = False
+
+        self.assertEqual(ledger_when_sent, [["served"]])
 
         self.assertFalse(response.is_error)
         self.assertEqual(len(response.content), 1)

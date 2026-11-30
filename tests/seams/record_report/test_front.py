@@ -78,7 +78,10 @@ class RecordReportFrontTests(unittest.TestCase):
                                                 {"ref": fact_handle}, {"text": "."}]},
                     {"type": "claim", "parts": [{"text": "The company describes its exposure: "},
                                                 {"ref": text_handle}]},
-                    {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion"}]},
+                    # As in the fixture: the typed figure is followed by a reference, so that
+                    # literal_number is the first reason that applies (section 3.10).
+                    {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion "},
+                                                {"ref": fact_handle}]},
                 ]}],
                 "not_found": [{"reason": "period not covered", "subject": "NVDA"}],
             }
@@ -96,6 +99,8 @@ class RecordReportFrontTests(unittest.TestCase):
             )
             expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
             assert_key_structure(self, actual, expected)
+            self.assertEqual([entry["reason"] for entry in actual["rejected"]],
+                             [entry["reason"] for entry in expected["rejected"]])
             self.assertEqual(actual["record_version"], 1)
             self.assertEqual(actual["question_id"], "q-front")
             self.assertEqual(actual["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})

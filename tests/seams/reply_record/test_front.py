@@ -93,8 +93,13 @@ class ProviderResponseFrontTests(unittest.TestCase):
                 }
                 response = standin.ScriptedProvider(script).create_response(request)
             self.assertEqual(set(response), {"output"})
-            self.assertEqual(len(response["output"]), 2)
-            call, message = response["output"]
+            # Items are found by type, never by position: the provider's response begins with
+            # an mcp_list_tools item, and the message is the last item.
+            types = [item["type"] for item in response["output"]]
+            self.assertEqual([kind for kind in types if kind != "mcp_list_tools"], ["mcp_call", "message"])
+            self.assertEqual(types[-1], "message")
+            call = next(item for item in response["output"] if item["type"] == "mcp_call")
+            message = response["output"][-1]
             self.assertEqual(set(call), {
                 "type", "id", "server_label", "status", "name", "arguments", "output", "error",
             })

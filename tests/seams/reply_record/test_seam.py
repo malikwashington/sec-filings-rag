@@ -98,7 +98,11 @@ class ReplyRecordCrossingTests(unittest.TestCase):
             entries = ledger.entries("q-crossing")
             self.assertEqual(len(entries), 1)
             evidence = receipt.served_evidence(response, entries)
-            self.assertEqual(list(evidence), [json.loads(response["output"][0]["output"])["items"][0]["handle"]])
+            # Items are found by type: the provider's response begins with an mcp_list_tools item.
+            calls = [item for item in response["output"] if item["type"] == "mcp_call"]
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(list(evidence), [json.loads(calls[0]["output"])["items"][0]["handle"]])
+            self.assertEqual(response["output"][-1]["type"], "message")
             reply = json.loads(response["output"][-1]["content"][0]["text"])
             checked = check(reply, evidence)
             self.assertTrue(checked["schema_ok"])

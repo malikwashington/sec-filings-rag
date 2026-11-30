@@ -130,13 +130,14 @@ class ArgumentSchemaTests(ToolsTestCase):
         with tempfile.TemporaryDirectory() as folder:
             db = self.loaded(folder, [make_filing(ACC1, prose_text="alpha zero", hidden=False,
                                                    extra_body=paragraphs)])
-            for value in (0, 11, 1.5, "1", True, None):
+            for value in (0, 11, 1.5, 1.0, "1", True, None):
                 with self.subTest(k=value):
                     self.error(db, "search_text", dict(SEARCH_ARGS, k=value), "bad_arguments")
             scope = tools.Scope(("NVDA",), ("10-K",))
             default = tools.call(db, scope, "search_text", SEARCH_ARGS, "default-k")
             self.assertEqual(len(default["items"]), 5)
-            self.assertEqual(default["left_out"]["items"], 2)
+            # k limits how many results are searched for; it is not a cut, so nothing is left out.
+            self.assertIsNone(default["left_out"])
             for value, count in ((1, 1), (10, 7)):
                 with self.subTest(valid_k=value):
                     result = tools.call(db, scope, "search_text", dict(SEARCH_ARGS, k=value), f"k-{value}")

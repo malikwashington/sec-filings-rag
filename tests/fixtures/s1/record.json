@@ -54,7 +54,7 @@
           {"text": "The company describes its exposure: "},
           {"ref": "S-0001045810-26-000021/12@36899-37199"}
         ]},
-        {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion"}]}
+        {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion "}, {"ref": "F-ae489bc72e80a651"}]}
       ]}
     ],
     "not_found": [{"reason": "period not covered", "subject": "NVDA"}]
@@ -99,7 +99,7 @@
     ]}
   ],
   "rejected": [
-    {"section": 0, "block": 2, "reason": "literal_number", "parts": [{"text": "Revenue was 215.9 billion"}]}
+    {"section": 0, "block": 2, "reason": "literal_number", "parts": [{"text": "Revenue was 215.9 billion "}, {"ref": "F-ae489bc72e80a651"}]}
   ],
   "not_found": [
     {"reason": "period not covered", "subject": "NVDA", "wording": "The filings in scope do not cover that period."}

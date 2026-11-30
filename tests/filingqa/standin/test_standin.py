@@ -145,12 +145,20 @@ class ScriptedProviderTests(unittest.TestCase):
             self.assertLess(observed.methods.index("tools/list"), observed.methods.index("tools/call"))
             self.assertEqual([method for method in observed.methods if method == "tools/call"], ["tools/call"] * 2)
             self.assertEqual(set(response), {"output"})
-            self.assertEqual(len(response["output"]), 3)
+            # Items are found by type, never by position: the provider's response begins with
+            # an mcp_list_tools item, and the message is the last item.
+            types = [item["type"] for item in response["output"]]
+            self.assertEqual(types[0], "mcp_list_tools")
+            self.assertEqual(types[-1], "message")
+            self.assertEqual([kind for kind in types if kind != "mcp_list_tools"],
+                             ["mcp_call", "mcp_call", "message"])
+            self.assertLess(types.index("mcp_list_tools"), types.index("mcp_call"))
+            calls = [item for item in response["output"] if item["type"] == "mcp_call"]
             entries = ledger.entries("q-standin")
             self.assertEqual([entry["sequence"] for entry in entries], [1, 2])
             self.assertEqual([entry["tool"] for entry in entries], ["get_facts", "search_text"])
             payloads = []
-            for index, (item, scripted, entry) in enumerate(zip(response["output"][:2], script["calls"], entries)):
+            for index, (item, scripted, entry) in enumerate(zip(calls, script["calls"], entries, strict=True)):
                 with self.subTest(call=index):
                     self.assertEqual(set(item), {
                         "type", "id", "server_label", "status", "name", "arguments", "output", "error",
@@ -176,7 +184,7 @@ class ScriptedProviderTests(unittest.TestCase):
                     self.assertEqual(len(payload["items"]), 1)
                     self.assertEqual(payload["items"][0]["kind"], "evidence")
                     self.assertTrue(payload["items"][0]["handle"])
-            self.assertNotEqual(response["output"][0]["id"], response["output"][1]["id"])
+            self.assertNotEqual(calls[0]["id"], calls[1]["id"])
             expected_reply = {
                 "sections": [{"kind": "summary", "blocks": [
                     {"type": "claim", "parts": [
@@ -188,7 +196,7 @@ class ScriptedProviderTests(unittest.TestCase):
                 ]}],
                 "not_found": [],
             }
-            message = response["output"][2]
+            message = response["output"][-1]
             self.assertEqual(set(message), {"type", "content"})
             self.assertEqual(message["type"], "message")
             self.assertEqual(len(message["content"]), 1)

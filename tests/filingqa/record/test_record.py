@@ -32,7 +32,14 @@ def canonical(value):
 
 
 def provider_request(question="What was revenue?"):
+    """The request as build_record receives it: the caller's copy of the request sent to the
+    provider, with the record's metadata added as top-level keys (the provider never sees them)."""
     return {
+        "model": "stand-in",
+        "instructions_version": "s1-1",
+        "settings": {"max_tool_calls": 8, "max_result_chars": 24000},
+        "submission_id": "submission-record",
+        "key_sha256": hashlib.sha256(RAW_KEY.encode()).hexdigest(),
         "instructions": "Fetch before claiming.",
         "input": question,
         "store": False,
@@ -48,7 +55,7 @@ def provider_request(question="What was revenue?"):
     }
 
 
-def ledger_entry(item, *, sequence=1, call_id="call-record"):
+def ledger_entry(item, *, sequence=1, call_id="call-record", store_sha256="store-fingerprint"):
     payload = canonical({
         "v": 1, "call_id": call_id, "tool": "get_facts", "items": [item], "left_out": None,
     }).decode()
@@ -62,7 +69,7 @@ def ledger_entry(item, *, sequence=1, call_id="call-record"):
         "payload_sha256": hashlib.sha256(canonical(json.loads(payload))).hexdigest(),
         "payload": payload,
         "handles": [item["handle"]],
-        "store_sha256": "store-fingerprint",
+        "store_sha256": store_sha256,
         "admitted": ADMITTED.isoformat().replace("+00:00", "Z"),
         "recorded": NOW.isoformat().replace("+00:00", "Z"),
     }
@@ -170,7 +177,9 @@ class FactRenderingTests(RecordTestCase):
                 ]}],
                 "not_found": [{"reason": "period not covered", "subject": "NVDA"}],
             }
-            entry = ledger_entry(item)
+            # The record's store_sha256 comes from the ledger entries, which carry the
+            # fingerprint of the store that served the call.
+            entry = ledger_entry(item, store_sha256=store.fingerprint(path))
             built = self.build(db, reply, [entry])
             self.assertEqual(set(built), {
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
@@ -179,8 +188,7 @@ class FactRenderingTests(RecordTestCase):
             })
             self.assertEqual(built["record_version"], 1)
             self.assertEqual(built["question_id"], QUESTION_ID)
-            self.assertIsInstance(built["submission_id"], str)
-            self.assertNotEqual(built["submission_id"], "")
+            self.assertEqual(built["submission_id"], "submission-record")
             self.assertEqual(built["question"], "What was revenue?")
             self.assertEqual(built["created"], "2026-11-30T19:00:00Z")
             self.assertEqual(built["status"], "ok")
@@ -189,7 +197,7 @@ class FactRenderingTests(RecordTestCase):
             self.assertEqual(built["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
             self.assertEqual(built["instructions_version"], "s1-1")
             self.assertEqual(built["model"], "stand-in")
-            self.assertEqual(set(built["settings"]), {"max_tool_calls", "max_result_chars"})
+            self.assertEqual(built["settings"], {"max_tool_calls": 8, "max_result_chars": 24000})
             self.assertEqual(built["key_sha256"], hashlib.sha256(RAW_KEY.encode()).hexdigest())
             self.assertEqual(built["store_sha256"], store.fingerprint(path))
             self.assertEqual(built["provider_calls"], 1)
