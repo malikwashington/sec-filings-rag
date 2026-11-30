@@ -96,7 +96,7 @@ def search_text(db, query: str, tickers, forms, k: int = 5, snippet_chars: int =
         while offset > 0 and text[offset - 1].isalnum():
             offset -= 1
         snippet_start = start + offset
-        snippet_end = min(snippet_start + snippet_chars, end)
+        snippet_end = min(snippet_start + snippet_chars, end - (len(text) - len(text.rstrip())))
         items.append({
             "kind": "evidence",
             "handle": f"S-{accession}/{block}@{snippet_start}-{snippet_end}",
