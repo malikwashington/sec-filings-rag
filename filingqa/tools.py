@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from . import facts, search
+from . import canonical, facts, search
 
 
 @dataclass(frozen=True)
@@ -95,4 +95,23 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
     else:
         items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
 
-    return {"items": items, "left_out": None}
+    kept = items[:max(0, max_items)]
+    while True:
+        omitted = len(items) - len(kept)
+        left_out = {"items": omitted, "how": "Narrow the request."} if omitted else None
+        result = {"items": kept, "left_out": left_out}
+        if len(_payload(call_id, tool, result).decode("utf-8")) <= max_chars:
+            return result
+        if not kept:
+            raise ToolError("too_small", "The empty payload exceeds max_chars")
+        kept.pop()
+
+
+def _payload(call_id: str, tool: str, result: dict) -> bytes:
+    return canonical({
+        "v": 1,
+        "call_id": call_id,
+        "tool": tool,
+        "items": result["items"],
+        "left_out": result["left_out"],
+    })
