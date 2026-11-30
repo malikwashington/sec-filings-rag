@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -10,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from filingqa import canonical
+from filingqa import canonical, search
 from filingqa.units import read_units
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -376,70 +377,78 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as temporary:
         store_path = Path(temporary.name)
 
-    with closing(sqlite3.connect(store_path)) as db, db:
-        db.execute("BEGIN")
-        create_schema(db)
-        db.executemany(
-            """INSERT INTO filing (
-                   accession, ticker, form, filed, period_end, is_amendment, sec_url,
-                   page_sha256, extraction_sha256
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            filing_rows,
-        )
-        for accession in sorted(retained):
-            extraction = json.loads(retained[accession])
-            insert_extraction(db, accession, extraction)
-            rebuilt = rebuild(db, accession)
-            reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
-            if reading_sha256 != pins[accession]["reading_sha256"]:
-                raise LoadRefused("digest_mismatch")
-            if rebuilt != extraction:
-                raise LoadRefused("order_mismatch")
-
-        db.executemany(
-            """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            unit_rows,
-        )
-        for accession in sorted(retained):
-            derive_facts(db, accession)
-
-        db.executemany(
-            "INSERT INTO meta (key, value) VALUES (?, ?)",
-            (
-                ("store_version", "1"),
-                ("extractions_sha256", extractions_sha256),
-                ("pins_sha256", pins_sha256),
-                ("created", datetime.now(UTC).isoformat()),
-            ),
-        )
-        rows = {
-            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in (
-                "filing", "block", "row", "cell", "figure", "unit", "fact", "fact_figure",
-                "passage", "passage_fts", "meta",
+    try:
+        with closing(sqlite3.connect(store_path)) as db, db:
+            db.execute("BEGIN")
+            create_schema(db)
+            db.executemany(
+                """INSERT INTO filing (
+                       accession, ticker, form, filed, period_end, is_amendment, sec_url,
+                       page_sha256, extraction_sha256
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                filing_rows,
             )
+            for accession in sorted(retained):
+                extraction = json.loads(retained[accession])
+                insert_extraction(db, accession, extraction)
+                rebuilt = rebuild(db, accession)
+                reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
+                if reading_sha256 != pins[accession]["reading_sha256"]:
+                    raise LoadRefused("digest_mismatch")
+                if rebuilt != extraction:
+                    raise LoadRefused("order_mismatch")
+
+            db.executemany(
+                """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                unit_rows,
+            )
+            for accession in sorted(retained):
+                derive_facts(db, accession)
+
+            search.build_passages(db)
+
+            db.executemany(
+                "INSERT INTO meta (key, value) VALUES (?, ?)",
+                (
+                    ("store_version", "1"),
+                    ("extractions_sha256", extractions_sha256),
+                    ("pins_sha256", pins_sha256),
+                    ("created", datetime.now(UTC).isoformat()),
+                ),
+            )
+            rows = {
+                table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in (
+                    "filing", "block", "row", "cell", "figure", "unit", "fact", "fact_figure",
+                    "passage", "passage_fts", "meta",
+                )
+            }
+            filings_without_figures = [accession for (accession,) in db.execute(
+                """SELECT accession FROM filing
+                   WHERE NOT EXISTS (SELECT 1 FROM figure WHERE figure.accession = filing.accession)
+                   ORDER BY accession"""
+            )]
+            conflicts = db.execute("SELECT COUNT(*) FROM fact WHERE conflict = 1").fetchone()[0]
+
+        units = {accession: {} for accession in retained}
+        for accession, unit_id, _, _, label, _ in unit_rows:
+            units[accession][unit_id] = label
+
+        size = store_path.stat().st_size
+        store_sha256 = fingerprint(store_path)
+        report = {
+            "filings": rows["filing"],
+            "rows": rows,
+            "seconds": time.perf_counter() - started,
+            "bytes": size,
+            "filings_without_figures": filings_without_figures,
+            "units": units,
+            "conflicts": conflicts,
+            "store_sha256": store_sha256,
         }
-        filings_without_figures = [accession for (accession,) in db.execute(
-            """SELECT accession FROM filing
-               WHERE NOT EXISTS (SELECT 1 FROM figure WHERE figure.accession = filing.accession)
-               ORDER BY accession"""
-        )]
-        conflicts = db.execute("SELECT COUNT(*) FROM fact WHERE conflict = 1").fetchone()[0]
-
-    units = {accession: {} for accession in retained}
-    for accession, unit_id, _, _, label, _ in unit_rows:
-        units[accession][unit_id] = label
-
-    size = store_path.stat().st_size
-    store_sha256 = fingerprint(store_path)
-    return {
-        "filings": rows["filing"],
-        "rows": rows,
-        "seconds": time.perf_counter() - started,
-        "bytes": size,
-        "filings_without_figures": filings_without_figures,
-        "units": units,
-        "conflicts": conflicts,
-        "store_sha256": store_sha256,
-    }
+        os.replace(store_path, out)
+    except BaseException:
+        store_path.unlink(missing_ok=True)
+        raise
+    return report
