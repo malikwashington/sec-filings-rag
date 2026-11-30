@@ -109,8 +109,8 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
             (accession, block_ordinal, block["kind"], block.get("text")),
         )
         if block["kind"] == "prose":
-            for ordinal in block["figures"]:
-                locations[ordinal] = (block_ordinal, None, None)
+            for list_position, ordinal in enumerate(block["figures"]):
+                locations[ordinal] = (block_ordinal, None, None, list_position)
             continue
 
         for row_ordinal, row in enumerate(block["rows"]):
@@ -125,18 +125,20 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
                     (accession, block_ordinal, row_ordinal, position,
                      cell["colspan"], cell["rowspan"], cell["text"]),
                 )
-                for ordinal in cell["figures"]:
-                    locations[ordinal] = (block_ordinal, row_ordinal, position)
+                for list_position, ordinal in enumerate(cell["figures"]):
+                    locations[ordinal] = (block_ordinal, row_ordinal, position, list_position)
 
     for figure in extraction["figures"]:
         ordinal = figure["ordinal"]
-        block_ordinal, row_ordinal, position = locations.get(ordinal, (None, None, None))
+        block_ordinal, row_ordinal, position, list_position = locations.get(
+            ordinal, (None, None, None, None)
+        )
         db.execute(
             """INSERT INTO figure (
-                   accession, ordinal, block, row, position, name, unit_id, visible,
+                   accession, ordinal, block, row, position, list_position, name, unit_id, visible,
                    value, skip, period_start, period_end, members
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (accession, ordinal, block_ordinal, row_ordinal, position,
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (accession, ordinal, block_ordinal, row_ordinal, position, list_position,
              figure["name"], figure["unit"], int(figure["visible"]),
              figure["value"], figure["skip"], figure["period_start"], figure["period_end"],
              canonical(figure["members"]).decode("utf-8")),
