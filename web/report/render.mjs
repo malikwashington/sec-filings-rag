@@ -91,9 +91,11 @@ export function renderReport(record) {
   }).join("");
 
   const notFound = record.not_found.length > 0
-    ? `<section><h2>Not found</h2><ul>${record.not_found.map(({ reason, subject }) =>
-      `<li>${escape(subject)}: ${notFoundWordings[reason]}</li>`
-    ).join("")}</ul></section>`
+    ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
+      const { reason, subject, wording } = entry;
+      const fallback = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : reason;
+      return `<li>${escape(subject)}: ${escape(Object.hasOwn(entry, "wording") ? wording : fallback)}</li>`;
+    }).join("")}</ul></section>`
     : "";
   const rejected = record.rejected.length > 0
     ? `<p>Rejected claims: ${record.rejected.length}</p>`
