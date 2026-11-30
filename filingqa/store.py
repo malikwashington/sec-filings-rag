@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from pathlib import Path
 
 from filingqa import canonical
 
@@ -208,3 +209,7 @@ def rebuild(db: sqlite3.Connection, accession: str) -> dict:
         })
 
     return {"blocks": list(blocks.values()), "figures": figures}
+
+
+def open_store(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
