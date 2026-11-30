@@ -176,6 +176,17 @@ class Ledger:
                 (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(), call_id),
             )
 
+    def scope_of(self, key: str) -> Scope:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT scope FROM questions WHERE key_hash = ?", (key_hash,),
+            ).fetchone()
+        if row is None:
+            raise Refused("unknown_key")
+        scope = json.loads(row[0])
+        return Scope(tickers=tuple(scope["tickers"]), forms=tuple(scope["forms"]))
+
     def close(self, question_id: str, now: datetime) -> None:
         closed_at = now.isoformat()
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -192,3 +203,27 @@ class Ledger:
                 "UPDATE questions SET closed_at = ? WHERE question_id = ? AND closed_at IS NULL",
                 (closed_at, question_id),
             )
+
+    def entries(self, question_id: str) -> list[dict]:
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            entries = [
+                dict(row)
+                for row in db.execute(
+                    """
+                    SELECT c.question_id, c.call_id, c.sequence, c.tool, c.arguments,
+                           c.disposition, c.payload_sha256, p.payload, c.handles,
+                           c.store_sha256, c.admitted, c.recorded
+                    FROM calls AS c
+                    LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
+                    WHERE c.question_id = ?
+                    ORDER BY c.sequence
+                    """,
+                    (question_id,),
+                )
+            ]
+        for entry in entries:
+            entry["arguments"] = json.loads(entry["arguments"])
+            if entry["handles"] is not None:
+                entry["handles"] = json.loads(entry["handles"])
+        return entries
