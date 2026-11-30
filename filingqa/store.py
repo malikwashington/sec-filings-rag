@@ -265,21 +265,26 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     started = time.perf_counter()
     extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
-        runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8", newline="")
+        runs = (check_extraction.AUDIT / "runs.jsonl").read_bytes()
     except FileNotFoundError:
         raise LoadRefused("no_passing_run") from None
 
-    for line in reversed(runs.split("\n")):
+    for line in reversed(runs.split(b"\n")):
         try:
-            run = json.loads(line)
-        except json.JSONDecodeError:
+            run = json.loads(line.decode("utf-8"))
+        except ValueError:
             continue
+        if not isinstance(run, dict):
+            continue
+        summary = run.get("summary")
         if (
-            run["status"] == "completed"
-            and run["limit"] is None
-            and run["extractions_sha256"] == extractions_sha256
-            and run["summary"]["met"] is True
-            and run["summary"]["unchecked"] == 0
+            run.get("status") == "completed"
+            and "limit" in run and run["limit"] is None
+            and run.get("extractions_sha256") == extractions_sha256
+            and "pins_sha256" in run
+            and isinstance(summary, dict)
+            and summary.get("met") is True
+            and summary.get("unchecked") == 0
         ):
             break
     else:
