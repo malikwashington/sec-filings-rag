@@ -7,7 +7,7 @@ import sqlite3
 import sys
 import threading
 import time
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -201,7 +201,7 @@ def make_corpus(tmp: Path, filings: list[dict | str]) -> Corpus:
     extractions.mkdir()
     specs = [make_filing(item) if isinstance(item, str) else item for item in filings]
 
-    with sqlite3.connect(catalog) as db:
+    with closing(sqlite3.connect(catalog)) as db, db:
         db.executescript("""
             CREATE TABLE companies (cik INTEGER PRIMARY KEY, name TEXT, tickers TEXT);
             CREATE TABLE filings (
