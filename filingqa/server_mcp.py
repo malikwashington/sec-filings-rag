@@ -1,3 +1,4 @@
+import json
 from contextlib import closing
 from datetime import datetime, timezone
 from hmac import compare_digest
@@ -8,7 +9,25 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from filingqa import canonical, store, tools
-from filingqa.ledger import Ledger
+from filingqa.ledger import Ledger, Refused
+
+
+async def _inspect_post(receive):
+    body = bytearray()
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return False, message
+        body.extend(message.get("body", b""))
+        if not message.get("more_body", False):
+            break
+
+    try:
+        request = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        request = None
+    is_listing = isinstance(request, dict) and request.get("method") == "tools/list"
+    return is_listing, {"type": "http.request", "body": bytes(body)}
 
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
@@ -61,7 +80,15 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         key = context.request.headers["x-request-key"]
         tool = params.name
         arguments = params.arguments if params.arguments is not None else {}
-        call_id, allowance = ledger.admit(key, tool, arguments, clock())
+        try:
+            call_id, allowance = ledger.admit(key, tool, arguments, clock())
+        except Refused as error:
+            if error.reason != "budget_spent":
+                raise
+            return CallToolResult(
+                content=[TextContent(type="text", text='{"v":1,"error":{"code":"budget_spent"}}')],
+                isError=True,
+            )
         with closing(store.open_store(store_path)) as db:
             scope = ledger.scope_of(key)
             try:
@@ -115,11 +142,25 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             key = headers.get(b"x-request-key", b"")
             if not bearer_token or not compare_digest(authorization, expected_authorization):
                 status = 401
-            elif not key or ledger.key_state(key.decode("latin-1"), clock()) not in ("live", "spent"):
-                status = 403
             else:
-                await manager.handle_request(scope, receive, send)
-                return
+                state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
+                if state == "spent" and scope["method"] == "POST":
+                    is_listing, message = await _inspect_post(receive)
+                    if not is_listing:
+                        # The MCP transport still needs the body consumed to identify the method.
+                        async def replay():
+                            nonlocal message
+                            if message is not None:
+                                first, message = message, None
+                                return first
+                            return await receive()
+
+                        await manager.handle_request(scope, replay, send)
+                        return
+                elif state in ("live", "spent"):
+                    await manager.handle_request(scope, receive, send)
+                    return
+                status = 403
 
         await send({"type": "http.response.start", "status": status, "headers": []})
         await send({"type": "http.response.body", "body": b""})
