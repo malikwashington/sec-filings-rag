@@ -93,8 +93,8 @@ export function renderReport(record) {
   const notFound = record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
       const { reason, subject, wording } = entry;
-      const fallback = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : reason;
-      return `<li>${escape(subject)}: ${escape(Object.hasOwn(entry, "wording") ? wording : fallback)}</li>`;
+      const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
+      return `<li>${escape(subject)}: ${escape(message)}</li>`;
     }).join("")}</ul></section>`
     : "";
   const rejected = record.rejected.length > 0
