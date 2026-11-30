@@ -1,0 +1,1 @@
+{"revenue":{"candidates":["us-gaap:Revenues","us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax","us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax","us-gaap:RevenuesNetOfInterestExpense"],"kind":"duration","rule":"first","unit":"USD"}}
