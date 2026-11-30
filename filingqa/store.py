@@ -32,6 +32,35 @@ def use_root(root: Path) -> None:
     check_extraction.PIN_LOG = audit / "pins.jsonl"
 
 
+def select_accessions(tickers: Sequence[str] | None = None) -> list[str]:
+    if tickers is not None and not tickers:
+        raise ValueError("no tickers")
+
+    _, candidates = check_extraction.expected_accessions()
+    if tickers is None:
+        return sorted(candidates)
+
+    requested = set(tickers)
+    matched = set()
+    selected = []
+    with closing(open_store(check_extraction.CATALOG)) as catalog:
+        rows = catalog.execute(
+            """SELECT f.accession, c.tickers
+               FROM filings AS f JOIN companies AS c USING (cik)"""
+        )
+        for accession, company_tickers in rows:
+            if accession in candidates:
+                matches = requested.intersection(company_tickers.split(","))
+                if matches:
+                    selected.append(accession)
+                    matched.update(matches)
+
+    unknown = [ticker for ticker in tickers if ticker not in matched]
+    if unknown:
+        raise ValueError(f"unknown ticker: {', '.join(unknown)}")
+    return sorted(selected)
+
+
 def create_schema(db: sqlite3.Connection) -> None:
     statements = (
         """CREATE TABLE filing (
