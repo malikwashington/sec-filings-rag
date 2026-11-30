@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 
 from filingqa import canonical
@@ -81,4 +82,20 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     metrics = load_metrics(Path(__file__).with_name("resources") / "metrics.json")
     if metric not in metrics:
         raise ValueError(f"unknown metric {metric!r}")
-    return _filing_picks(db, tickers, metrics[metric], span, period_end, forms)
+    definition = metrics[metric]
+    periods = {}
+    for pick in _filing_picks(db, tickers, definition, span, period_end, forms):
+        key = (pick["ticker"], pick["period_end"])
+        periods.setdefault(key, []).append(pick)
+
+    items = []
+    for first, *later in periods.values():
+        original_value = Decimal(first["value"])
+        restated_in = [
+            {key: pick[key] for key in ("accession", "filed", "value")}
+            for pick in later
+            if Decimal(pick["value"]) != original_value
+        ]
+        items.append(dict(first, kind="evidence", metric=metric, rule=definition["rule"],
+                          restated_in=restated_in))
+    return items
