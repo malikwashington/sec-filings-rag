@@ -1,7 +1,9 @@
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 from filingqa import canonical, store
 
@@ -28,6 +30,53 @@ def _serve_mcp(args) -> int:
     return 0
 
 
+def _ask(args) -> int:
+    token = os.environ.get("FILINGQA_TOKEN")
+    if not token:
+        print("FILINGQA_TOKEN is required", file=sys.stderr)
+        return 1
+
+    try:
+        from filingqa import ask, standin
+        from filingqa.ledger import Ledger
+        from filingqa.tools import Scope
+
+        script = json.loads(args.script.read_text(encoding="utf-8"))
+        result = ask.ask(
+            args.question,
+            Scope(("NVDA",), ("10-K",)),
+            args.submission_id if args.submission_id is not None else str(uuid4()),
+            standin.ScriptedProvider(script),
+            args.store,
+            Ledger(args.ledger),
+            args.records,
+            args.mcp_url,
+            token,
+            {
+                "max_tool_calls": 8,
+                "max_result_chars": 24000,
+                "key_ttl_seconds": 300,
+                "model": "stand-in",
+                "instructions_version": "s1-1",
+            },
+        )
+        if result["status"] != "ok":
+            print(result.get("failure") or result["status"], file=sys.stderr)
+            return 1
+        question_id = result["question_id"]
+        report = {
+            "question_id": question_id,
+            "status": result["status"],
+            "outcome": result["outcome"],
+            "record": str(args.records / f"{question_id}.json"),
+        }
+        print(canonical(report).decode("utf-8"))
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -40,6 +89,14 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--ledger", type=Path, required=True)
     serve_mcp.add_argument("--port", type=int, required=True)
     serve_mcp.add_argument("--host", default="127.0.0.1")
+    ask = commands.add_parser("ask")
+    ask.add_argument("--script", type=Path, required=True)
+    ask.add_argument("--question", required=True)
+    ask.add_argument("--store", type=Path, required=True)
+    ask.add_argument("--ledger", type=Path, required=True)
+    ask.add_argument("--records", type=Path, required=True)
+    ask.add_argument("--mcp-url", required=True)
+    ask.add_argument("--submission-id")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -47,6 +104,8 @@ def main(argv=None) -> int:
 
     if args.command == "serve-mcp":
         return _serve_mcp(args)
+    if args.command == "ask":
+        return _ask(args)
 
     try:
         report = store.load(args.extractions, args.out, args.allow)
