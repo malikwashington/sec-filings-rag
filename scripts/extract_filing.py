@@ -4,15 +4,20 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import gzip
 import json
+import multiprocessing
 import os
 import re
+import signal
 import sqlite3
+import stat
 import sys
 import tempfile
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from contextlib import closing
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from decimal import Context as DecimalContext, Decimal, Inexact, InvalidOperation
 from html.parser import HTMLParser
@@ -31,7 +36,8 @@ DOT_FORMATS = {"numdotdecimal", "numcommadot", "numspacedot"}
 COMMA_FORMATS = {"numcommadecimal", "numdotcomma", "numspacecomma"}
 MAX_VALUE_CHARS = 4096
 ACCESSION = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}")
-TEMP_NAME = re.compile(r"\..+\.json\.[a-z0-9_]{8}", re.DOTALL)
+TEMP_NAME = re.compile(rf"\.{ACCESSION.pattern}\.json\.[a-z0-9_]{{8}}")
+LOCK_NAME = ".extract_filing.lock"
 
 
 def span(raw: str) -> int:
@@ -272,7 +278,7 @@ def extract(markup: str) -> dict:
     return parser.result()
 
 
-def write_page(source: Path, target: Path):
+def stage_page(source: Path, target: Path):
     with gzip.open(source, "rt", encoding="utf-8", errors="replace", newline="") as page:
         markup = page.read()
     if not markup or markup.isspace():
@@ -288,9 +294,21 @@ def write_page(source: Path, target: Path):
             temp.flush()
             os.fchmod(temp.fileno(), 0o644)
             os.fsync(temp.fileno())
-        os.replace(temp.name, target)
-    finally:
+    except BaseException:
         Path(temp.name).unlink(missing_ok=True)
+        raise
+    return Path(temp.name)
+
+
+def publish(temp, target):
+    try:
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def write_page(source: Path, target: Path):
+    publish(stage_page(source, target), target)
 
 
 CATALOG_QUERY = """
@@ -308,13 +326,49 @@ def process_page(source, target):
     return None
 
 
-def prepare_output(out, reuse):
-    out.mkdir(parents=True, exist_ok=True)
+def temporary_files(out, reuse):
+    temps = []
     for path in out.iterdir():
-        if TEMP_NAME.fullmatch(path.name) and (path.is_symlink() or path.is_file()):
-            path.unlink()
-    if not reuse and any(out.iterdir()):
-        raise ValueError(f"{out} is non-empty (use --reuse to reuse it)")
+        if path.name == LOCK_NAME:
+            continue
+        if TEMP_NAME.fullmatch(path.name) and path.is_file(follow_symlinks=False):
+            temps.append(path)
+        elif not reuse:
+            raise ValueError(f"{out} is non-empty (use --reuse to reuse it)")
+    return temps
+
+
+@contextmanager
+def output_lock(out, reuse):
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / LOCK_NAME
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        if not reuse:
+            temporary_files(out, reuse)  # Leave a refused directory as we found it.
+        fd = os.open(path, flags | os.O_CREAT, 0o644)
+    with os.fdopen(fd, "r+b", buffering=0) as lock:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"invalid catalog lock file: {path}")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = lock.read(64).decode("ascii", "replace").strip()
+            raise ValueError(f"{out} is locked by another catalog run ({holder or path})") from None
+        temps = temporary_files(out, reuse)
+        previous = lock.read(64)
+        if previous and not re.fullmatch(rb"PID [0-9]+\n", previous):
+            raise ValueError(f"invalid catalog lock file: {path}")
+        lock.seek(0)
+        lock.truncate()
+        lock.write(f"PID {os.getpid()}\n".encode())
+        for temp in temps:
+            temp.unlink()
+        # Keep the inode in place so all contenders flock the same file.
+        yield
 
 
 def fail_page(key, target, reason):
@@ -325,77 +379,134 @@ def fail_page(key, target, reason):
         print(f"{key}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
-def run_pages(rows, args, written):
+def init_worker(attempted):
+    global worker_attempts
+    worker_attempts = attempted
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sys.set_int_max_str_digits(0)
+
+
+def stage_catalog_page(index, root, path, target):
+    worker_attempts[index] = 1
+    return stage_page(root / path, target)
+
+
+def submit_row(pool, index, key, path, args, seen):
+    if not isinstance(key, str) or not ACCESSION.fullmatch(key):
+        print(f"{key}: ValueError: invalid accession", file=sys.stderr)
+        return None
+    if key in seen:
+        print(f"{key}: ValueError: repeated accession", file=sys.stderr)
+        return None
+    seen.add(key)
+    target = args.out / f"{key}.json"
+    if path is None:
+        fail_page(key, target, "ValueError: NULL raw_path")
+        return None
+    # Newly spawned interpreters inherit the mask until their initializer
+    # can ignore terminal SIGINT. The parent handles the whole group.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        return pool.submit(stage_catalog_page, index, args.root, path, target)
+    except BrokenProcessPool:
+        raise
+    except Exception as exc:
+        print(f"{key}: {type(exc).__name__}: {exc} (not attempted)", file=sys.stderr)
+        return None
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
+def finish_page(future, target, written, attempted, index, stop_reason=None):
+    try:
+        publish(future.result(), target)
+    except Exception as exc:
+        if isinstance(exc, BrokenProcessPool) and stop_reason is None:
+            raise
+        reason = stop_reason or f"{type(exc).__name__}: {exc}"
+        if attempted[index]:
+            fail_page(target.stem, target, reason)
+        else:
+            print(f"{target.stem}: {reason} (not attempted)", file=sys.stderr)
+    else:
+        written.add(target.name)
+
+
+def run_pages(rows, args, written, interrupted):
+    workers = args.workers or os.process_cpu_count() or 1
+    attempted = multiprocessing.RawArray("B", len(rows))
     seen = set()
     pending = {}
-    unconfirmed = []
+    index = 0
+    reason = None
+    pool = ProcessPoolExecutor(max_workers=workers, initializer=init_worker, initargs=(attempted,))
+    try:
+        while index < len(rows) or pending:
+            if interrupted():
+                reason = "interrupted"
+                break
+            if index < len(rows) and len(pending) < workers:
+                key, path = rows[index]
+                future = submit_row(pool, index, key, path, args, seen)
+                if future is not None:
+                    pending[future] = index
+                index += 1
+                continue
 
-    # JSON integers representing spans have no digit limit in the contract.
-    with ProcessPoolExecutor(max_workers=args.workers, initializer=sys.set_int_max_str_digits,
-                             initargs=(0,)) as pool:
-        for key, path in rows:
-            if not isinstance(key, str) or not ACCESSION.fullmatch(key):
-                print(f"{key}: ValueError: invalid accession", file=sys.stderr)
-                continue
-            if key in seen:
-                print(f"{key}: ValueError: repeated accession", file=sys.stderr)
-                continue
-            seen.add(key)
-            target = args.out / f"{key}.json"
-            if path is None:
-                fail_page(key, target, "ValueError: NULL raw_path")
-                continue
-            try:
-                future = pool.submit(process_page, args.root / path, target)
-            except Exception as exc:
-                unconfirmed.append((key, target, f"{type(exc).__name__}: {exc}"))
-            else:
-                pending[future] = (key, target)
+            done, _ = wait(pending, timeout=0.1, return_when=FIRST_COMPLETED)
+            for future in done:
+                row = pending[future]
+                target = args.out / f"{rows[row][0]}.json"
+                finish_page(future, target, written, attempted, row)
+                del pending[future]
+    except BrokenProcessPool as exc:
+        reason = f"BrokenProcessPool: {exc}"
+    finally:
+        if reason:
+            pool.kill_workers()
+        else:
+            pool.shutdown()
 
-        for future in as_completed(pending):
-            key, target = pending[future]
-            try:
-                error = future.result()
-            except Exception as exc:
-                unconfirmed.append((key, target, f"{type(exc).__name__}: {exc}"))
-                continue
-            if error:
-                fail_page(key, target, error)
-            else:
-                written.add(target.name)
-
-    # A worker can die between publishing its file and acknowledging success.
-    for key, target, reason in unconfirmed:
-        fail_page(key, target, reason)
+    if reason:
+        for future, row in pending.items():
+            target = args.out / f"{rows[row][0]}.json"
+            finish_page(future, target, written, attempted, row, reason)
+        for key, _ in rows[index:]:
+            print(f"{key}: {reason} (not attempted)", file=sys.stderr)
 
 
 def run_catalog(args):
     selected = 0
     written = set()
     error = False
-    try:
-        with closing(sqlite3.connect(args.catalog.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute(CATALOG_QUERY).fetchall()
-        selected = len(rows)
-        prepare_output(args.out, args.reuse)
-        if rows:
-            run_pages(rows, args, written)
-    except (OSError, ValueError, sqlite3.Error) as exc:
-        print(exc, file=sys.stderr)
-        error = True
-    if args.reuse and args.out.is_dir():
+    interrupted = False
+
+    def stop(signum, frame):
+        nonlocal interrupted
+        interrupted = True
+
+    with ExitStack() as run:
+        previous = signal.signal(signal.SIGINT, stop)
+        run.callback(signal.signal, signal.SIGINT, previous)
         try:
-            for path in sorted(args.out.iterdir()):
-                if path.name.endswith(".json") and path.name not in written:
-                    print(f"not written: {path}", file=sys.stderr)
-                    error = True
-        except OSError as exc:
+            with closing(sqlite3.connect(args.catalog.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                rows = db.execute(CATALOG_QUERY).fetchall()
+            selected = len(rows)
+            run.enter_context(output_lock(args.out, args.reuse))
+            if rows:
+                run_pages(rows, args, written, lambda: interrupted)
+            if args.reuse:
+                for path in sorted(args.out.iterdir()):
+                    if path.name.endswith(".json") and path.name not in written:
+                        print(f"not written: {path}", file=sys.stderr)
+                        error = True
+        except (OSError, ValueError, sqlite3.Error) as exc:
             print(exc, file=sys.stderr)
             error = True
-    failed = selected - len(written)
-    print(json.dumps({"selected": selected, "written": len(written), "failed": failed,
-                      "python": sys.version}))
-    return int(error or failed != 0 or selected == 0)
+        failed = selected - len(written)
+        print(json.dumps({"selected": selected, "written": len(written), "failed": failed,
+                          "python": sys.version}))
+        return 130 if interrupted else int(error or failed != 0 or selected == 0)
 
 
 def main():

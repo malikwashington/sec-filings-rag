@@ -1,13 +1,16 @@
+import errno
 import gzip
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from collections import Counter
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -46,10 +49,15 @@ def figure(value, **changes):
     return expected | changes
 
 
-def publish_then_crash(source, target):
-    filing.write_page(source, target)
-    if source.name == "crash":
+def crash_during_init(attempted):
+    os._exit(7)
+
+
+def stage_then_crash(index, root, path, target):
+    temp = filing.stage_catalog_page(index, root, path, target)
+    if path == "crash":
         os._exit(7)
+    return temp
 
 
 class ExtractionTests(unittest.TestCase):
@@ -402,7 +410,7 @@ class CommandTests(unittest.TestCase):
         result = self.run_command(self.args)
         self.summary(result, 1, 2, 1, 1)
         self.assertRegex(result.stderr, rf"^{bad}: BadGzipFile: .+")
-        self.assertEqual(list(self.out.iterdir()), [self.out / f"{good}.json"])
+        self.assertEqual(set(self.out.iterdir()), {self.out / filing.LOCK_NAME, self.out / f"{good}.json"})
         self.assertEqual(json.loads((self.out / f"{good}.json").read_bytes()), extract("valid"))
         (self.root / "bad").write_bytes(gzip.compress(b"repaired"))
         self.summary(self.run_command(self.args + ["--reuse"]), 0, 2, 2, 0)
@@ -430,17 +438,61 @@ class CommandTests(unittest.TestCase):
             self.assertIn(name, result.stderr)
         self.assertNotIn(target.name, result.stderr)
 
-    def test_cleanup_precedes_refusal(self):
+    def test_refusal_preserves_temporary_file(self):
         key = self.add(1)
         self.out.mkdir(parents=True)
         temp = self.out / f".{key}.json.a1b_2345"
-        temp.touch()
+        temp.write_bytes(b"keep")
         unrelated = self.out / f".{key}.json.backup"
         unrelated.touch()
         result = self.run_command(self.args)
-        self.assertEqual(result.returncode, 1)
+        self.summary(result, 1, 1, 0, 1)
+        self.assertIn("--reuse", result.stderr)
+        self.assertEqual(temp.read_bytes(), b"keep")
+        self.assertEqual(set(self.out.iterdir()), {temp, unrelated})
+
+    def test_cleanup_exact_writer_names_and_file_types(self):
+        key = self.add(1)
+        (self.root / "good").write_bytes(gzip.compress(b"page"))
+        self.out.mkdir(parents=True)
+        prefix = f".{key}.json."
+        valid = self.out / (prefix + "a1b_2345")
+        valid.touch()
+        neighbors = [
+            ".notes.json.abcdefgh", f"{key}.json.abcdefgh", f".{key}.abcdefgh",
+            f".{key}Xjson.abcdefgh", f".{key}.jsonXabcdefgh",
+            prefix + "abcdefg", prefix + "abcdefghi", prefix + "abcdefg!",
+            prefix + "Abcdefgh", prefix + "abcdefgé", prefix + "abcdefg_~",
+        ]
+        for bad in ["000000000-26-000001", "00000000000-26-000001", "0000000000-2-000001",
+                    "0000000000-026-000001", "0000000000-26-00001", "0000000000-26-0000001",
+                    key.replace("-", "_"), "９" + key[1:]]:
+            neighbors.append(f".{bad}.json.abcdefgh")
+        for name in neighbors:
+            (self.out / name).write_bytes(b"keep")
+        directory = self.out / (prefix + "dir_1234")
+        directory.mkdir()
+        link = self.out / (prefix + "ijklmnop")
+        link.symlink_to(self.root / "good")
+        fifo = self.out / (prefix + "qrstuvwx")
+        os.mkfifo(fifo)
+        self.summary(self.run_command(self.args + ["--reuse"]), 0, 1, 1, 0)
+        self.assertFalse(valid.exists())
+        self.assertTrue(directory.is_dir())
+        self.assertTrue(link.is_symlink())
+        self.assertTrue(fifo.is_fifo())
+        for name in neighbors:
+            with self.subTest(name=name):
+                self.assertEqual((self.out / name).read_bytes(), b"keep")
+
+    def test_only_temporary_files_do_not_require_reuse(self):
+        key = self.add(1)
+        (self.root / "good").write_bytes(gzip.compress(b"page"))
+        self.out.mkdir(parents=True)
+        temp = self.out / f".{key}.json.a1b_2345"
+        temp.touch()
+        self.summary(self.run_command(self.args), 0, 1, 1, 0)
         self.assertFalse(temp.exists())
-        self.assertTrue(unrelated.exists())
 
     def test_empty_selection(self):
         self.summary(self.run_command(self.args), 1, 0, 0, 0)
@@ -476,8 +528,35 @@ class CommandTests(unittest.TestCase):
         for key in [first, *invalid]:
             self.assertIn(f"{key}: ValueError: ", result.stderr)
         self.assertEqual(escaped.read_bytes(), b"untouched")
-        self.assertEqual(list(self.out.iterdir()), [self.out / f"{first}.json"])
+        self.assertEqual(set(self.out.iterdir()), {self.out / filing.LOCK_NAME, self.out / f"{first}.json"})
         self.assertEqual(json.loads((self.out / f"{first}.json").read_bytes()), extract("first"))
+
+    def test_submissions_bounded_by_worker_count(self):
+        for i in range(10):
+            self.add(i)
+        (self.root / "good").write_bytes(gzip.compress(b"page"))
+        outstanding = set()
+        high_water = 0
+        submit = filing.ProcessPoolExecutor.submit
+
+        def track_submit(pool, *args):
+            nonlocal high_water
+            future = submit(pool, *args)
+            result = future.result
+            outstanding.add(future)
+            high_water = max(high_water, len(outstanding))
+
+            def consume(*args, **kwargs):
+                outstanding.discard(future)
+                return result(*args, **kwargs)
+
+            future.result = consume
+            return future
+
+        with patch.object(filing.ProcessPoolExecutor, "submit", track_submit), \
+             patch.object(sys, "argv", [str(PROGRAM), *self.args]), redirect_stdout(StringIO()):
+            self.assertEqual(filing.main(), 0)
+        self.assertLessEqual(high_water, 2)
 
     def test_worker_death_accounts_for_entire_selection(self):
         good = self.add(0)
@@ -490,7 +569,7 @@ class CommandTests(unittest.TestCase):
 
         out, err = StringIO(), StringIO()
         args = [str(PROGRAM), *self.args[:-1], "1", "--reuse"]
-        with patch.object(filing, "process_page", publish_then_crash), patch.object(sys, "argv", args), \
+        with patch.object(filing, "stage_catalog_page", stage_then_crash), patch.object(sys, "argv", args), \
              redirect_stdout(out), redirect_stderr(err):
             code = filing.main()
         self.assertEqual(code, 1)
@@ -499,7 +578,123 @@ class CommandTests(unittest.TestCase):
         })
         for key in keys:
             self.assertIn(f"{key}: BrokenProcessPool: ", err.getvalue())
-        self.assertEqual(list(self.out.iterdir()), [self.out / f"{good}.json"])
+        self.assertTrue((self.out / f"{good}.json").is_file())
+        self.assertFalse((self.out / f"{keys[0]}.json").exists())
+        for key in keys[1:]:
+            target = self.out / f"{key}.json"
+            self.assertEqual(target.read_bytes(), b"stale")
+            self.assertIn(f"not written: {target}", err.getvalue())
+
+    def test_worker_death_before_attempt_preserves_submitted_target(self):
+        key = self.add(1)
+        self.out.mkdir(parents=True)
+        target = self.out / f"{key}.json"
+        target.write_bytes(b"prior")
+        out, err = StringIO(), StringIO()
+        with patch.object(filing, "init_worker", crash_during_init), \
+             patch.object(sys, "argv", [str(PROGRAM), *self.args, "--reuse"]), \
+             redirect_stdout(out), redirect_stderr(err):
+            code = filing.main()
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["failed"], 1)
+        self.assertIn(f"{key}: BrokenProcessPool:", err.getvalue())
+        self.assertIn(f"not written: {target}", err.getvalue())
+        self.assertEqual(target.read_bytes(), b"prior")
+
+    @contextmanager
+    def blocked_run(self):
+        fifo = self.root / "slow"
+        os.mkfifo(fifo)
+        proc = subprocess.Popen([sys.executable, PROGRAM, *self.args[:-1], "1", "--reuse"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        try:
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError as exc:
+                    if exc.errno != errno.ENXIO or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.01)
+            try:
+                yield proc, writer
+            finally:
+                os.close(writer)
+                if proc.poll() is None:
+                    proc.wait(timeout=4)
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            fifo.unlink()
+
+    def test_interrupt_counts_and_preserves_unattempted_pages(self):
+        good = self.add(0)
+        slow = self.add(1, "slow")
+        later = [self.add(i) for i in range(2, 10)]
+        (self.root / "good").write_bytes(gzip.compress(b"new"))
+        self.out.mkdir(parents=True)
+        for group in [False, True]:
+            with self.subTest(group=group):
+                for key in [good, slow, *later]:
+                    (self.out / f"{key}.json").write_bytes(b"old")
+                with self.blocked_run() as (proc, _):
+                    (os.killpg if group else os.kill)(proc.pid, signal.SIGINT)
+                    stdout, stderr = proc.communicate(timeout=4)
+                self.summary(subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr),
+                             130, 10, 1, 9)
+                self.assertNotIn("Traceback", stderr)
+                self.assertEqual(json.loads((self.out / f"{good}.json").read_bytes()), extract("new"))
+                self.assertFalse((self.out / f"{slow}.json").exists())
+                for key in later:
+                    self.assertIn(key, stderr)
+                    self.assertEqual((self.out / f"{key}.json").read_bytes(), b"old")
+
+    def test_interrupt_at_atomic_rename_counts_published_target(self):
+        first, second = self.add(1), self.add(2)
+        (self.root / "good").write_bytes(gzip.compress(b"page"))
+        replace = os.replace
+
+        def interrupt_after_replace(source, target):
+            replace(source, target)
+            signal.raise_signal(signal.SIGINT)
+
+        out, err = StringIO(), StringIO()
+        with patch.object(os, "replace", interrupt_after_replace), \
+             patch.object(sys, "argv", [str(PROGRAM), *self.args[:-1], "1"]), \
+             redirect_stdout(out), redirect_stderr(err):
+            code = filing.main()
+        self.assertEqual(code, 130)
+        self.assertEqual(json.loads(out.getvalue()), {
+            "selected": 2, "written": 1, "failed": 1, "python": sys.version,
+        })
+        self.assertEqual(json.loads((self.out / f"{first}.json").read_bytes()), extract("page"))
+        self.assertFalse((self.out / f"{second}.json").exists())
+        self.assertIn(second, err.getvalue())
+
+    def test_concurrent_run_cannot_clean_active_directory(self):
+        key = self.add(1, "slow")
+        with self.blocked_run() as (proc, writer):
+            temp = self.out / f".{key}.json.a1b_2345"
+            temp.write_bytes(b"in progress")
+            # The contender has a readable input so a missing lock fails immediately.
+            other = self.root / "other"
+            other.mkdir()
+            (other / "slow").write_bytes(gzip.compress(b"other"))
+            args = self.args.copy()
+            args[args.index("--root") + 1] = str(other)
+            before = {p.name: p.read_bytes() for p in self.out.iterdir()}
+            result = self.run_command(args + ["--reuse"])
+            self.summary(result, 1, 1, 0, 1)
+            self.assertIn("lock", result.stderr.lower())
+            self.assertIn(str(proc.pid), result.stderr)
+            self.assertEqual({p.name: p.read_bytes() for p in self.out.iterdir()}, before)
+            os.write(writer, gzip.compress(b"first"))
+        self.assertEqual(proc.returncode, 0)
+        self.summary(self.run_command(args + ["--reuse"]), 0, 1, 1, 0)
+        self.assertFalse(temp.exists())
 
     def test_large_span_json_and_unexpected_page_error(self):
         big = self.add(1, "span")
