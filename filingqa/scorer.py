@@ -18,3 +18,14 @@ def keywords(question: str) -> list[str]:
         word for word in search.query_words(question)
         if word not in STOPWORDS and not word.isdigit()
     ]
+
+
+def resolve(db, ticker: str, aliases: dict[str, str]) -> str | None:
+    lookup = "SELECT 1 FROM filing WHERE ticker COLLATE BINARY = ? LIMIT 1"
+    if db.execute(lookup, (ticker,)).fetchone() is not None:
+        return ticker
+
+    alias = aliases.get(ticker)
+    if alias is not None and db.execute(lookup, (alias,)).fetchone() is not None:
+        return alias
+    return None
