@@ -254,7 +254,7 @@ def rebuild(db: sqlite3.Connection, accession: str) -> dict:
     figures = []
     for ordinal, name, unit, visible, value, skip, period_start, period_end, members in db.execute(
         """SELECT ordinal, name, unit_id, visible, value, skip, period_start, period_end, members
-           FROM figure WHERE accession = ? ORDER BY ordinal""",
+           FROM figure WHERE accession = ? ORDER BY rowid""",
         (accession,),
     ):
         figures.append({
