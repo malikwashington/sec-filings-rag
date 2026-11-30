@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from filingqa import facts, store  # noqa: E402
-from tests.support.s1 import ACC1, ACC2, ISO4217, make_corpus, make_filing  # noqa: E402
+from tests.support.s1 import ACC1, ACC2, ISO4217, make_corpus, make_extraction, make_filing  # noqa: E402
 
 REVENUE = {
     "kind": "duration",
@@ -141,11 +141,15 @@ class ChoosingTests(FactsTestCase):
 
     def test_comparatives_are_eligible_and_the_complete_item_is_exact(self):
         with tempfile.TemporaryDirectory() as folder:
-            first = make_filing(
-                ACC1, values=("130497000000",), prior_values=(), hidden=False,
+            # make_filing's period_end is the catalog's period of report only; the figures'
+            # own period is set on the extraction.
+            first_extraction, first_page = make_extraction(
+                values=("130497000000",), prior_values=(), hidden=False,
                 period_start="2024-01-29", period_end="2025-01-26",
-                prior_period_start="2023-01-30", prior_period_end="2024-01-28", filed="2025-02-26",
+                prior_period_start="2023-01-30", prior_period_end="2024-01-28",
             )
+            first = make_filing(ACC1, extraction=first_extraction, page=first_page,
+                                filed="2025-02-26", period_end="2025-01-26")
             second = make_filing(ACC2, values=("215938000000",), prior_values=("130500000000",), hidden=False)
             db = self.loaded(folder, [first, second])
             items = facts.get_facts(db, ["NVDA"], "revenue", "year", "2025-01-26", ["10-K"])

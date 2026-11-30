@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -42,6 +43,13 @@ def running_server(app):
     try:
         if not started.wait(10):
             raise AssertionError("the in-process MCP server did not start")
+        # uvicorn opens its listening socket only after the lifespan startup has completed,
+        # so `servers` exists once `started` is true, not when the application reports startup.
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if time.monotonic() > deadline or not thread.is_alive():
+                raise AssertionError("the in-process MCP server did not bind a port")
+            time.sleep(0.005)
         host, port = server.servers[0].sockets[0].getsockname()[:2]
         yield f"http://{host}:{port}/mcp"
     finally:

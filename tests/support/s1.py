@@ -48,9 +48,14 @@ def _context(context_id, start, end, members=""):
     return f'<xbrli:context id="{context_id}"><xbrli:period>{period}</xbrli:period>{members}</xbrli:context>'
 
 
-def _figure(value, context, unit_id, name):
-    return (f'<ix:nonFraction name="{name}" contextRef="{context}" unitRef="{unit_id}" '
-            f'scale="0">{value}</ix:nonFraction>')
+def _figure(value, context, unit_id, name, scale=0, negative=False):
+    """One inline-XBRL figure. A negative figure is written the way filings write it: the
+    minus is the sign attribute and the page shows the digits in parentheses."""
+    if not negative:
+        return (f'<ix:nonFraction name="{name}" contextRef="{context}" unitRef="{unit_id}" '
+                f'scale="{scale}">{value}</ix:nonFraction>')
+    return (f'(<ix:nonFraction name="{name}" contextRef="{context}" unitRef="{unit_id}" '
+            f'scale="{scale}" sign="-">{value}</ix:nonFraction>)')
 
 
 def make_extraction(
@@ -59,6 +64,8 @@ def make_extraction(
     prior_values=("100",),
     unit_id="usd",
     unit_ids=None,
+    scales=None,
+    negative=False,
     name="us-gaap:Revenues",
     period_start="2025-01-27",
     period_end="2026-01-25",
@@ -70,7 +77,11 @@ def make_extraction(
     hidden=True,
     prose_text=LONG_PROSE,
 ):
-    """Return (extract(page), page), with the extraction made by the real extractor."""
+    """Return (extract(page), page), with the extraction made by the real extractor.
+
+    scales gives the scale attribute of each current-period figure (default 0) and negative
+    writes them with sign="-" inside parentheses, so that a figure's value differs from its
+    cell's text only through the page's own attributes."""
     contexts = "".join([
         _context("current", period_start, period_end),
         _context("prior", prior_period_start, prior_period_end),
@@ -78,7 +89,11 @@ def make_extraction(
     current_units = unit_ids if unit_ids is not None else (unit_id,) * len(values)
     if len(current_units) != len(values):
         raise ValueError("unit_ids and values must have the same length")
-    current = "".join(_figure(v, "current", u, name) for v, u in zip(values, current_units))
+    current_scales = scales if scales is not None else (0,) * len(values)
+    if len(current_scales) != len(values):
+        raise ValueError("scales and values must have the same length")
+    current = "".join(_figure(v, "current", u, name, scale, negative)
+                      for v, u, scale in zip(values, current_units, current_scales))
     prior = "".join(_figure(v, "prior", unit_id, name) for v in prior_values)
     concealed = _figure("7", "current", unit_id, "us-gaap:HiddenFigure") if hidden else ""
     page = f"""<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
@@ -97,6 +112,8 @@ def make_extraction(
 def make_filing(accession=ACC1, *, extraction=None, page=None, ticker="NVDA",
                 registrant="NVIDIA Corporation", form="10-K", filed="2026-02-25",
                 period_end="2026-01-25", is_amendment=0, sec_url=None, **extraction_options):
+    # period_end here is the catalog's period of report. It is not passed to make_extraction:
+    # a test that needs the figures' period moved builds the extraction itself.
     if extraction is None and page is None:
         extraction, page = make_extraction(**extraction_options)
     elif extraction is None or page is None or extraction_options:

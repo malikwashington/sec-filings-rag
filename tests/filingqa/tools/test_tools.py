@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from filingqa import search, store, tools  # noqa: E402
-from tests.support.s1 import ACC1, ACC2, make_corpus, make_filing  # noqa: E402
+from tests.support.s1 import ACC1, ACC2, make_corpus, make_extraction, make_filing  # noqa: E402
 
 AAPL = "0000000001-26-000001"
 FACT_ARGS = {"tickers": ["NVDA"], "metric": "revenue", "span": "year"}
@@ -122,7 +122,11 @@ class ArgumentSchemaTests(ToolsTestCase):
                     self.assertEqual(result, {"items": [], "left_out": None})
 
     def test_search_k_type_bounds_and_default(self):
-        paragraphs = "".join(f"<p>alpha word{index}</p>" for index in range(6))
+        # The extractor starts a new prose block only at a table, so each paragraph follows one
+        # to become a block, and so a passage, of its own.
+        paragraphs = "".join(
+            f"<table><tr><td>break</td></tr></table><p>alpha word{index}</p>" for index in range(6)
+        )
         with tempfile.TemporaryDirectory() as folder:
             db = self.loaded(folder, [make_filing(ACC1, prose_text="alpha zero", hidden=False,
                                                    extra_body=paragraphs)])
@@ -181,10 +185,15 @@ class ErrorOrderAndScopeTests(ToolsTestCase):
 class CapTests(ToolsTestCase):
     def test_max_items_cuts_whole_items_from_the_end_and_reports_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
-            first = make_filing(ACC1, values=("120",), prior_values=("100",), hidden=False,
-                                period_start="2024-01-29", period_end="2025-01-26",
-                                prior_period_start="2023-01-30", prior_period_end="2024-01-28",
-                                filed="2025-02-26")
+            # make_filing's period_end is the catalog's period of report only; the figures'
+            # own period is set on the extraction.
+            first_extraction, first_page = make_extraction(
+                values=("120",), prior_values=("100",), hidden=False,
+                period_start="2024-01-29", period_end="2025-01-26",
+                prior_period_start="2023-01-30", prior_period_end="2024-01-28",
+            )
+            first = make_filing(ACC1, extraction=first_extraction, page=first_page,
+                                filed="2025-02-26", period_end="2025-01-26")
             second = make_filing(ACC2, values=("220",), prior_values=("121",), hidden=False)
             db = self.loaded(folder, [first, second], build=False)
             full = tools.call(db, tools.Scope(("NVDA",), ("10-K",)), "get_facts", FACT_ARGS, "items-full")
@@ -222,10 +231,15 @@ class CapTests(ToolsTestCase):
 
     def test_item_and_character_caps_accumulate_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
-            first = make_filing(ACC1, values=("120",), prior_values=("100",), hidden=False,
-                                period_start="2024-01-29", period_end="2025-01-26",
-                                prior_period_start="2023-01-30", prior_period_end="2024-01-28",
-                                filed="2025-02-26")
+            # make_filing's period_end is the catalog's period of report only; the figures'
+            # own period is set on the extraction.
+            first_extraction, first_page = make_extraction(
+                values=("120",), prior_values=("100",), hidden=False,
+                period_start="2024-01-29", period_end="2025-01-26",
+                prior_period_start="2023-01-30", prior_period_end="2024-01-28",
+            )
+            first = make_filing(ACC1, extraction=first_extraction, page=first_page,
+                                filed="2025-02-26", period_end="2025-01-26")
             second = make_filing(ACC2, values=("220",), prior_values=("121",), hidden=False)
             db = self.loaded(folder, [first, second], build=False)
             scope = tools.Scope(("NVDA",), ("10-K",))

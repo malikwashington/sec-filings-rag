@@ -267,8 +267,10 @@ class LiteralTextTests(unittest.TestCase):
                 self.assertEqual(result["outcome"], "answered")
 
     def test_other_straight_and_curly_apostrophes_are_literal_quotes(self):
+        # The last two put a non-letter beside the apostrophe. It is a non-ASCII digit because
+        # an ASCII digit is rejected as literal_number, which comes first in the order.
         for text in ("'revenue", "revenue'", "’revenue", "revenue’", "a 'word' here",
-                     "a ’word’ here", "rock''n'roll", "a1's", "a’1"):
+                     "a ’word’ here", "rock''n'roll", "a١'s", "a’١"):
             with self.subTest(text=text):
                 self.assert_literal_rejected(text, "literal_quote")
 

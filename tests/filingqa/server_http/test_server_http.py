@@ -23,7 +23,9 @@ def request(app, method, target):
             if not sent_request:
                 sent_request = True
                 return {"type": "http.request", "body": body, "more_body": False}
-            return {"type": "http.disconnect"}
+            # The client stays connected until it has the response, as under a real server:
+            # reporting a disconnect here makes Starlette abandon a file response unsent.
+            await asyncio.Event().wait()
 
         async def send(message):
             messages.append(message)

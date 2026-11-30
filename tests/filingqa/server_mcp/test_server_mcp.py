@@ -86,7 +86,9 @@ async def mcp_session(url, key=KEY):
 async def raw_rpc(url, method, *, token=TOKEN, key=KEY, arguments=None):
     headers = {"Accept": "application/json, text/event-stream"}
     if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
+        # An empty token is sent as the bare scheme: the HTTP client refuses to send a header
+        # value that ends in a space ("Bearer ").
+        headers["Authorization"] = f"Bearer {token}" if token else "Bearer"
     if key is not None:
         headers["X-Request-Key"] = key
     params = {} if arguments is None else {"name": "get_facts", "arguments": arguments}
@@ -318,6 +320,9 @@ class CallTests(ServerTestCase):
             app = self.build_app(max_calls=1, max_chars=6000)
             with RunningApp(app) as url:
                 async with mcp_session(url) as session:
+                    # List while the key is live: the mcp client otherwise lists the tools by
+                    # itself after the first successful call, when listing is already 403.
+                    await session.list_tools()
                     first = await session.call_tool("get_facts", FACT_ARGUMENTS)
                     self.assertFalse(first.is_error)
                     listing = await raw_rpc(url, "tools/list")

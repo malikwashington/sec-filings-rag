@@ -326,8 +326,9 @@ class FactTests(StoreTestCase):
             _, _, _, db = self.make_loaded(folder, [one_filing(
                 prior_values=(), hidden=False, extra_header=context, extra_body=body,
             )])
+            # SQLite orders text by code point, and '"' sorts before ']'.
             self.assertEqual(db.execute("SELECT members FROM fact ORDER BY members").fetchall(),
-                             [("[]",), ('[["test:Axis","test:Member"]]',)])
+                             [('[["test:Axis","test:Member"]]',), ("[]",)])
 
     def test_span_rules_include_every_stated_boundary_and_instants(self):
         end = date(2026, 1, 25)

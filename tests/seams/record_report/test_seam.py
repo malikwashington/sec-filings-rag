@@ -1,4 +1,3 @@
-import asyncio
 import json
 import shutil
 import sqlite3
@@ -6,12 +5,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
@@ -35,61 +33,29 @@ class CountingProvider:
 
 @contextmanager
 def loopback_server(app):
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    """Serve the ASGI application on a loopback port with uvicorn, which runs the lifespan
+    protocol the MCP application needs and keeps one event loop for all requests."""
+    import uvicorn
 
-        def handle_asgi(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            body = self.rfile.read(length)
-            parsed = urlsplit(self.path)
-            messages = []
-            sent_request = False
-
-            async def receive():
-                nonlocal sent_request
-                if not sent_request:
-                    sent_request = True
-                    return {"type": "http.request", "body": body, "more_body": False}
-                return {"type": "http.disconnect"}
-
-            async def send(message):
-                messages.append(message)
-
-            scope = {
-                "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1", "method": self.command, "scheme": "http",
-                "path": unquote(parsed.path), "raw_path": parsed.path.encode("ascii"),
-                "query_string": parsed.query.encode("ascii"),
-                "headers": [(key.lower().encode(), value.encode())
-                            for key, value in self.headers.items()],
-                "client": self.client_address, "server": self.server.server_address,
-            }
-            asyncio.run(app(scope, receive, send))
-            start = next(message for message in messages if message["type"] == "http.response.start")
-            response = b"".join(message.get("body", b"") for message in messages
-                                if message["type"] == "http.response.body")
-            self.send_response(start["status"])
-            for key, value in start["headers"]:
-                self.send_header(key.decode(), value.decode())
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
-
-        do_GET = handle_asgi
-        do_POST = handle_asgi
-
-        def log_message(self, format, *args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="127.0.0.1", port=0, log_level="critical", access_log=False, lifespan="on",
+    ))
+    thread = threading.Thread(target=server.run, name="record-report-crossing", daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/mcp"
+        # uvicorn sets `started` once the lifespan startup is complete and its socket is bound.
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if time.monotonic() > deadline or not thread.is_alive():
+                raise AssertionError("the in-process MCP server did not start")
+            time.sleep(0.005)
+        host, port = server.servers[0].sockets[0].getsockname()[:2]
+        yield f"http://{host}:{port}/mcp"
     finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+        server.should_exit = True
+        thread.join(10)
+        if thread.is_alive():
+            raise AssertionError("the in-process MCP server did not stop")
 
 
 @unittest.skipUnless(NODE, "Node.js is not installed; record/report crossing needs node")

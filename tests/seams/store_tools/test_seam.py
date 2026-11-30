@@ -9,15 +9,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from filingqa import search, store, tools  # noqa: E402
-from tests.support.s1 import ACC1, ACC2, ISO4217, make_corpus, make_filing  # noqa: E402
+from tests.support.s1 import ACC1, ACC2, ISO4217, make_corpus, make_extraction, make_filing  # noqa: E402
 
 
 class StoreToolsCrossingTests(unittest.TestCase):
     def test_actual_store_rows_cross_into_fact_search_payloads_and_handles(self):
         with tempfile.TemporaryDirectory() as folder:
+            # The earlier filing reports the earlier fiscal year. With the same period in both,
+            # section 3.4 would pick the earlier filing's figure for it, not the later one's.
+            early_extraction, early_page = make_extraction(
+                values=("100",), prior_values=(), hidden=False, prose_text="Export controls early.",
+                period_start="2024-01-29", period_end="2025-01-26",
+            )
             specs = [
-                make_filing(ACC1, values=("100",), prior_values=(), hidden=False,
-                            prose_text="Export controls early.", filed="2025-02-26"),
+                make_filing(ACC1, extraction=early_extraction, page=early_page,
+                            filed="2025-02-26", period_end="2025-01-26"),
                 make_filing(ACC2, values=("220",), prior_values=(), hidden=False,
                             prose_text="Export controls latest.", filed="2026-02-25"),
             ]

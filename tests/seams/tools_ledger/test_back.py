@@ -90,7 +90,9 @@ class ToolsLedgerBackTests(unittest.TestCase):
             change(changed)
             cases.append((name, provider_item(canonical(changed)), changed, ledger_entry(changed)))
 
-        for name, item, changed, entries in cases:
+        for name, item, changed, entry in cases:
+            # served_evidence takes the ledger's entries as a sequence (section 3.9).
+            entries = entry if isinstance(entry, list) else [entry]
             with self.subTest(case=name):
                 self.assertEqual(
                     receipt.served_evidence({"output": [item]}, entries), {},

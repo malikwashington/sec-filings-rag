@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from filingqa import facts, receipt, record, search, store  # noqa: E402
 from filingqa.check import check  # noqa: E402
 from filingqa.tools import Scope  # noqa: E402
-from tests.support.s1 import ACC1, make_corpus, make_extraction, make_filing  # noqa: E402
+from tests.support.s1 import ACC1, extract, make_corpus, make_extraction, make_filing  # noqa: E402
 
 NOW = datetime(2026, 11, 30, 19, 0, 0, tzinfo=UTC)
 ADMITTED = NOW - timedelta(milliseconds=400)
@@ -86,20 +86,29 @@ def provider_response(reply, entries):
 
 
 class RecordTestCase(unittest.TestCase):
-    def load_fact(self, folder, *, cell_values=("120",), stored_values=("120",), extra_body="", case_a_location=False):
+    def load_fact(self, folder, *, cell_values=("120",), scales=None, negative=False,
+                  stored_values=("120",), extra_body="", case_a_location=False):
+        """Load one filing whose current-period cell shows cell_values. The figures' values come
+        from the page's own scale and sign attributes; stored_values states what they must be."""
         extraction, page = make_extraction(
-            values=cell_values, prior_values=(), hidden=False, extra_body=extra_body,
+            values=cell_values, scales=scales, negative=negative, prior_values=(), hidden=False,
+            extra_body=extra_body,
         )
         if case_a_location:
-            extraction["blocks"] = [
-                {"kind": "prose", "text": f"Padding block {index}.", "figures": []} for index in range(40)
-            ] + extraction["blocks"]
-            rows = extraction["blocks"][41]["rows"]
-            rows.insert(0, [])
-            rows[3].insert(0, {"text": "Label", "figures": []})
-        self.assertEqual(len(stored_values), len(extraction["figures"]))
-        for figure, value in zip(extraction["figures"], stored_values):
-            figure["value"] = value
+            # Case A's figure sits at block 41, row 3, position 2. Prose blocks are separated
+            # by tables, so twenty prose-and-table pairs before the helper's paragraph make
+            # blocks 0 to 39; one more row and one more leading cell move the figure's cell.
+            padding = "".join(
+                f"<p>Padding block {index}.</p><table><tr><td>Padding table {index}</td></tr></table>"
+                for index in range(20)
+            ).encode()
+            before = page
+            page = page.replace(b"<p>", padding + b"<p>", 1)
+            page = page.replace(b"<tr><td>Revenue</td>", b"<tr></tr><tr><td>Label</td><td>Revenue</td>", 1)
+            self.assertNotEqual(page, before)
+            extraction = extract(page.decode())
+            self.assertEqual(extraction["blocks"][41]["rows"][3][2]["figures"], [0])
+        self.assertEqual([figure["value"] for figure in extraction["figures"]], list(stored_values))
         spec = make_filing(ACC1, extraction=extraction, page=page)
         corpus = make_corpus(Path(folder), [spec])
         path = Path(folder) / "store.sqlite"
@@ -148,7 +157,8 @@ class FactRenderingTests(RecordTestCase):
     def test_case_a_cell_display_and_every_record_root_key(self):
         with tempfile.TemporaryDirectory() as folder:
             db, path = self.load_fact(
-                folder, cell_values=("215,938",), stored_values=("215938000000",), case_a_location=True,
+                folder, cell_values=("215,938",), scales=(6,), stored_values=("215938000000",),
+                case_a_location=True,
             )
             item = self.fact_item(db)
             reply = {
@@ -214,15 +224,20 @@ class FactRenderingTests(RecordTestCase):
 
     def test_cell_scale_units_thousands_millions_billions_and_parentheses(self):
         cases = [
-            ("units", "120", "120", "120"),
-            ("thousands", "120", "120000", "120"),
-            ("millions", "215,938", "215938000000", "215,938"),
-            ("billions", "120", "120000000000", "120"),
-            ("parentheses", "(120)", "-120000", "(120)"),
+            ("units", "120", 0, "120", "120"),
+            ("thousands", "120", 3, "120000", "120"),
+            ("millions", "215,938", 6, "215938000000", "215,938"),
+            ("billions", "120", 9, "120000000000", "120"),
+            # The page shows "(120)": the digits are the figure, tagged sign="-", scale 3.
+            ("parentheses", "120", 3, "-120000", "(120)"),
         ]
-        for scale, cell, value, display in cases:
+        for scale, cell, power, value, display in cases:
             with self.subTest(scale=scale), tempfile.TemporaryDirectory() as folder:
-                db, _ = self.load_fact(folder, cell_values=(cell,), stored_values=(value,))
+                db, _ = self.load_fact(folder, cell_values=(cell,), scales=(power,),
+                                       negative=scale == "parentheses", stored_values=(value,))
+                self.assertEqual(db.execute(
+                    "SELECT text FROM cell WHERE block=1 AND row=2 AND position=1"
+                ).fetchone(), (display,))
                 _, rendered = self.rendered_fact(db)
                 self.assertEqual(rendered["value"], value)
                 self.assertEqual(rendered["unit"], "USD")
@@ -232,10 +247,11 @@ class FactRenderingTests(RecordTestCase):
                 self.assertEqual(rendered["location"], {"block": 1, "row": 2, "position": 1})
 
     def test_lowest_contributing_ordinal_owns_the_cell_and_location(self):
-        extra = '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="0">120</ix:nonFraction>'
+        extra = '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="0">120,000</ix:nonFraction>'
         with tempfile.TemporaryDirectory() as folder:
             db, _ = self.load_fact(
-                folder, cell_values=("120",), stored_values=("120000", "120000"), extra_body=extra,
+                folder, cell_values=("120",), scales=(3,), stored_values=("120000", "120000"),
+                extra_body=extra,
             )
             self.assertEqual(db.execute(
                 "SELECT ordinal FROM fact_figure ORDER BY ordinal"
@@ -249,7 +265,7 @@ class FactRenderingTests(RecordTestCase):
     def test_cell_with_multiple_figures_falls_back_to_tag_display(self):
         with tempfile.TemporaryDirectory() as folder:
             db, _ = self.load_fact(
-                folder, cell_values=("120", "120"), stored_values=("120000", "120000"),
+                folder, cell_values=("120", "120"), scales=(3, 3), stored_values=("120000", "120000"),
             )
             _, rendered = self.rendered_fact(db)
             self.assertEqual(rendered["display"], "120,000")
@@ -259,14 +275,17 @@ class FactRenderingTests(RecordTestCase):
 
     def test_non_matching_cell_and_figure_outside_a_cell_use_tag_display(self):
         cases = [
-            ("non-matching", ("121",), ("120000",), "", {"block": 1, "row": 2, "position": 1}),
-            ("outside cell", (), ("120000",),
-             '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="0">120</ix:nonFraction>',
+            # The cell reads 1,200 and the figure is in hundreds: no allowed multiplier
+            # (1, 1,000, 1,000,000, 1,000,000,000) turns 1,200 into 120,000.
+            ("non-matching", ("1,200",), (2,), ("120000",), "", {"block": 1, "row": 2, "position": 1}),
+            ("outside cell", (), (), ("120000",),
+             '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="3">120</ix:nonFraction>',
              None),
         ]
-        for name, cells, values, extra, location in cases:
+        for name, cells, scales, values, extra, location in cases:
             with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
-                db, _ = self.load_fact(folder, cell_values=cells, stored_values=values, extra_body=extra)
+                db, _ = self.load_fact(folder, cell_values=cells, scales=scales, stored_values=values,
+                                       extra_body=extra)
                 _, rendered = self.rendered_fact(db)
                 self.assertEqual(rendered["display"], "120,000")
                 self.assertEqual(rendered["scale"], "units")

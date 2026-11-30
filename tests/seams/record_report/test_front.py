@@ -83,6 +83,8 @@ class RecordReportFrontTests(unittest.TestCase):
                 "not_found": [{"reason": "period not covered", "subject": "NVDA"}],
             }
             checked = check.check(reply, evidence)
+            # The record's reply is the one received: the response's final message item (3.12).
+            output.append({"type": "message", "content": [{"type": "output_text", "text": json.dumps(reply)}]})
             provider_request = {
                 "instructions": "s1-1", "input": "A figure and an excerpt",
                 "store": False, "model": "stand-in", "instructions_version": "s1-1",
