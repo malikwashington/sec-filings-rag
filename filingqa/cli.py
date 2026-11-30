@@ -101,6 +101,7 @@ def main(argv=None) -> int:
     load.add_argument("--extractions", type=Path, required=True)
     load.add_argument("--out", type=Path, required=True)
     load.add_argument("--allow", nargs="+", required=True)
+    load.add_argument("--root", type=Path)
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
     serve_mcp.add_argument("--ledger", type=Path, required=True)
@@ -129,6 +130,13 @@ def main(argv=None) -> int:
         return _ask(args)
     if args.command == "serve-page":
         return _serve_page(args)
+
+    if args.root is not None:
+        try:
+            store.use_root(args.root)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
 
     try:
         report = store.load(args.extractions, args.out, args.allow)
