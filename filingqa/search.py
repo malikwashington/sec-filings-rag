@@ -77,3 +77,32 @@ def _match_passages(db, words, tickers, forms, k):
         """,
         (match, *tickers, *forms, k),
     ).fetchall()
+
+
+def search_text(db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300) -> list[dict]:
+    words = query_words(query)
+    if not words:
+        return []
+
+    pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
+    items = []
+    for passage_id, accession, block, start, end, text, ticker, form, filed in _match_passages(
+        db, words, tickers, forms, k
+    ):
+        match = pattern.search(text)
+        offset = match.start() if match else 0
+        while offset > 0 and text[offset - 1].isalnum():
+            offset -= 1
+        snippet_start = start + offset
+        snippet_end = min(snippet_start + snippet_chars, end)
+        items.append({
+            "kind": "evidence",
+            "handle": f"S-{accession}/{block}@{snippet_start}-{snippet_end}",
+            "text": text[offset:offset + snippet_end - snippet_start],
+            "ticker": ticker,
+            "accession": accession,
+            "form": form,
+            "filed": filed,
+            "passage_id": passage_id,
+        })
+    return items
