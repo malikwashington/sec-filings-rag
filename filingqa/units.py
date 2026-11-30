@@ -123,7 +123,11 @@ class _UnitParser(HTMLParser):
             denominator = tuple(sorted(
                 element.denominator, key=lambda measure: (measure.namespace, measure.local)
             ))
-            self.units[element.unit_id] = Unit(numerator, denominator, False)
+            first = self.units.get(element.unit_id)
+            if first is None:
+                self.units[element.unit_id] = Unit(numerator, denominator, False)
+            elif not first.conflict and (first.numerator, first.denominator) != (numerator, denominator):
+                self.units[element.unit_id] = Unit(first.numerator, first.denominator, True)
 
 
 def read_units(page: bytes) -> dict[str, Unit]:
