@@ -264,14 +264,15 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     started = time.perf_counter()
     extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
-        runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8")
+        runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8", newline="")
     except FileNotFoundError:
         raise LoadRefused("no_passing_run") from None
 
-    for line in reversed(runs.splitlines()):
-        if not line.strip():
+    for line in reversed(runs.split("\n")):
+        try:
+            run = json.loads(line)
+        except json.JSONDecodeError:
             continue
-        run = json.loads(line)
         if (
             run["status"] == "completed"
             and run["limit"] is None
