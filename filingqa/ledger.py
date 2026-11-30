@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -103,7 +104,7 @@ class Ledger:
                 """
                 SELECT COUNT(*), COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
                     CASE WHEN c.recorded IS NULL THEN c.allowance
-                         WHEN p.payload IS NOT NULL THEN code_points(p.payload)
+                         WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
                          ELSE 0 END
                 ), 0)
                 FROM calls AS c
@@ -129,3 +130,48 @@ class Ledger:
                  now.isoformat()),
             )
         return call_id, allowance
+
+    def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
+               store_sha256: str, now: datetime) -> None:
+        if disposition not in ("served", "error", "refused", "cancelled"):
+            raise ValueError("Invalid disposition")
+
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            call = db.execute(
+                """
+                SELECT c.recorded, q.closed_at
+                FROM calls AS c
+                JOIN questions AS q ON q.question_id = c.question_id
+                WHERE c.call_id = ?
+                """,
+                (call_id,),
+            ).fetchone()
+            if call is None:
+                raise ValueError("Unknown call id")
+            recorded, closed_at = call
+            if closed_at is not None:
+                raise Refused("closed")
+            if recorded is not None:
+                raise ValueError("Call already recorded")
+
+            payload_text = payload.decode()
+            payload_sha256 = hashlib.sha256(payload).hexdigest()
+            handles_json = json.dumps(
+                list(handles), sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            )
+            db.execute(
+                """
+                INSERT INTO payloads (payload_sha256, payload) VALUES (?, ?)
+                ON CONFLICT (payload_sha256) DO NOTHING
+                """,
+                (payload_sha256, payload_text),
+            )
+            db.execute(
+                """
+                UPDATE calls
+                SET disposition = ?, payload_sha256 = ?, handles = ?, store_sha256 = ?, recorded = ?
+                WHERE call_id = ?
+                """,
+                (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(), call_id),
+            )
