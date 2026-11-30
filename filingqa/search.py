@@ -58,12 +58,21 @@ def query_words(query) -> list[str]:
 
 
 def _match_passages(db, words, tickers, forms, k, operator):
-    if not words or not tickers or not forms:
+    if not words:
         return []
 
     match = f" {operator} ".join(f'"{word}"' for word in words)
-    ticker_params = ", ".join("?" for _ in tickers)
-    form_params = ", ".join("?" for _ in forms)
+    conditions = ["passage_fts MATCH ?"]
+    params = [match]
+    for column, values in (("ticker", tickers), ("form", forms)):
+        if values is None:
+            continue
+        if not values:
+            return []
+        placeholders = ", ".join("?" for _ in values)
+        conditions.append(f"f.{column} IN ({placeholders})")
+        params.extend(values)
+
     return db.execute(
         f"""
         SELECT p.passage_id, p.accession, p.block, p.start, p.end,
@@ -71,13 +80,11 @@ def _match_passages(db, words, tickers, forms, k, operator):
         FROM passage_fts
         JOIN passage AS p ON p.passage_id = passage_fts.passage_id
         JOIN filing AS f ON f.accession = p.accession
-        WHERE passage_fts MATCH ?
-          AND f.ticker IN ({ticker_params})
-          AND f.form IN ({form_params})
+        WHERE {" AND ".join(conditions)}
         ORDER BY passage_fts.rank, p.accession, p.block, p.start
         LIMIT ?
         """,
-        (match, *tickers, *forms, k),
+        (*params, k),
     ).fetchall()
 
 
