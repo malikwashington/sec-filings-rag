@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from filingqa import canonical
+from filingqa.units import read_units
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_extraction
@@ -284,12 +285,21 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
         raise LoadRefused("pins_changed")
 
     filing_rows = []
+    unit_rows = []
     with closing(open_store(check_extraction.CATALOG)) as catalog:
         for accession, raw in retained.items():
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
             page_sha256 = hashlib.sha256(page).hexdigest()
             if page_sha256 != pins[accession]["page_sha256"]:
                 raise LoadRefused("page_changed")
+
+            for unit_id, unit in read_units(page).items():
+                numerator = [[measure.namespace, measure.local] for measure in unit.numerator]
+                denominator = [[measure.namespace, measure.local] for measure in unit.denominator]
+                unit_rows.append((
+                    accession, unit_id, canonical(numerator).decode("utf-8"),
+                    canonical(denominator).decode("utf-8"), unit.label(), int(unit.conflict),
+                ))
 
             tickers, form, filed, period_end, is_amendment, sec_url = catalog.execute(
                 """SELECT c.tickers, f.form, f.filing_date, f.period_of_report,
@@ -313,4 +323,9 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                    page_sha256, extraction_sha256
                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             filing_rows,
+        )
+        db.executemany(
+            """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            unit_rows,
         )
