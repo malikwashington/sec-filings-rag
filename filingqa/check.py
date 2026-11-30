@@ -117,3 +117,55 @@ def _has_literal_quote(claim: dict) -> bool:
             ):
                 return True
     return False
+
+
+def check(reply: object, evidence: dict[str, dict]) -> dict:
+    sections = []
+    rejected = []
+    if not validate_reply(reply):
+        return {
+            "schema_ok": False,
+            "sections": sections,
+            "rejected": rejected,
+            "not_found": [],
+            "outcome": None,
+        }
+
+    for section_index, section in enumerate(reply["sections"]):
+        kept = []
+        for block_index, claim in enumerate(section["blocks"]):
+            reason = _reference_reason(claim, evidence)
+            if reason is None:
+                if _has_literal_number(claim):
+                    reason = "literal_number"
+                elif _has_literal_quote(claim):
+                    reason = "literal_quote"
+
+            if reason is None:
+                kept.append(claim)
+            else:
+                rejected.append({
+                    "section": section_index,
+                    "block": block_index,
+                    "reason": reason,
+                    "parts": claim["parts"],
+                })
+
+        if kept:
+            sections.append({"kind": section["kind"], "blocks": kept})
+
+    not_found = reply["not_found"]
+    if not sections:
+        outcome = "not_found"
+    elif rejected or not_found:
+        outcome = "partial"
+    else:
+        outcome = "answered"
+
+    return {
+        "schema_ok": True,
+        "sections": sections,
+        "rejected": rejected,
+        "not_found": not_found,
+        "outcome": outcome,
+    }
