@@ -420,6 +420,13 @@ def catalog_pages() -> list[tuple[str, str]]:
     return rows
 
 
+def expected_accessions() -> tuple[list[str], dict[str, str]]:
+    """The accessions in run_check order and the page path for each catalogued accession."""
+    pins, _ = trusted_pins()
+    catalog = dict(catalog_pages())
+    return sorted(catalog.keys() | pins.keys()), catalog
+
+
 def run_pin(args: argparse.Namespace, now: datetime) -> int:
     if not (args.reason or "").strip():
         print("--pin needs --reason: say why the pinned readings are being written", file=sys.stderr)
