@@ -1,0 +1,91 @@
+{
+ "nvda-20231029.htm.gz": {
+  "tables": 51,
+  "rows": 713,
+  "cells": 6483,
+  "words": 23892,
+  "figures": 968,
+  "figures_without_value": {
+   "nil": 2,
+   "format_unsupported": 1
+  },
+  "blocks": 99,
+  "rowspans": 16,
+  "hidden_figures": 0,
+  "prose_figures": 85
+ },
+ "dis-20251227.htm.gz": {
+  "tables": 75,
+  "rows": 1131,
+  "cells": 7305,
+  "words": 19905,
+  "figures": 1051,
+  "figures_without_value": {
+   "nil": 2,
+   "format_unsupported": 1
+  },
+  "blocks": 144,
+  "rowspans": 36,
+  "hidden_figures": 11,
+  "prose_figures": 74
+ },
+ "wfc-20251231_d2.htm.gz": {
+  "tables": 40,
+  "rows": 256,
+  "cells": 1579,
+  "words": 13453,
+  "figures": 2,
+  "figures_without_value": {
+   "no_context": 2
+  },
+  "blocks": 75,
+  "rowspans": 0,
+  "hidden_figures": 0,
+  "prose_figures": 2
+ },
+ "aig-20221231.htm.gz": {
+  "tables": 618,
+  "rows": 5187,
+  "cells": 61608,
+  "words": 169414,
+  "figures": 9639,
+  "figures_without_value": {
+   "nil": 20,
+   "format_unsupported": 10
+  },
+  "blocks": 1159,
+  "rowspans": 115,
+  "hidden_figures": 0,
+  "prose_figures": 524
+ },
+ "jpm-20230331.htm.gz": {
+  "tables": 264,
+  "rows": 3811,
+  "cells": 38279,
+  "words": 87003,
+  "figures": 5579,
+  "figures_without_value": {
+   "nil": 3,
+   "format_unsupported": 7
+  },
+  "blocks": 504,
+  "rowspans": 196,
+  "hidden_figures": 0,
+  "prose_figures": 279
+ },
+ "ecl-20221231x10k.htm.gz": {
+  "tables": 203,
+  "rows": 2056,
+  "cells": 23286,
+  "words": 66292,
+  "figures": 2667,
+  "figures_without_value": {
+   "nil": 2,
+   "format_unsupported": 21
+  },
+  "blocks": 325,
+  "rowspans": 0,
+  "hidden_figures": 3,
+  "prose_figures": 351
+ }
+}
