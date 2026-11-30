@@ -1,0 +1,46 @@
+name: pinned pages
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pinned-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # setup-uv publishes no moving major tag after v7, so the release is pinned exactly.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.14.8"
+          activate-environment: true # creates .venv and puts its python on PATH
+          enable-cache: false # the job installs nothing, so there is nothing to cache
+
+      # The readings depend on this interpreter's html.parser, so no other version may stand in.
+      - name: Check the Python version
+        run: test "$(python --version)" = "Python 3.14.8"
+
+      - name: Extractor, reader and pins agree on the fixture pages
+        run: python scripts/ci/pinned_pages.py
+
+      - name: Fail if the run changed the repository
+        if: ${{ !cancelled() }}
+        run: |
+          changed="$(git status --porcelain)"
+          if [ -n "$changed" ]; then
+            echo "The run created or modified these files:"
+            echo "$changed"
+            exit 1
+          fi

@@ -1,0 +1,52 @@
+name: one file per commit
+
+# A pull request cannot be filtered by its head branch here, so the job's own condition does it.
+on:
+  push:
+    branches: ["build/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  one-file-per-commit:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'build/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the rule is checked commit by commit
+
+      - name: Each commit changes at most one file outside tests/
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -n "$PR_HEAD" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..$GITHUB_SHA"
+          else
+            # A new branch, or a forced push whose old tip is gone: check everything not on the default branch.
+            range="origin/$DEFAULT_BRANCH..$GITHUB_SHA"
+          fi
+          sh scripts/ci/one_file_per_commit.sh "$range"
+
+      - name: Fail if the run changed the repository
+        if: ${{ !cancelled() }}
+        run: |
+          changed="$(git status --porcelain)"
+          if [ -n "$changed" ]; then
+            echo "The run created or modified these files:"
+            echo "$changed"
+            exit 1
+          fi

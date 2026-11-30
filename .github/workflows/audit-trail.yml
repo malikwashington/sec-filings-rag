@@ -1,0 +1,42 @@
+name: audit trail
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit-trail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # setup-uv publishes no moving major tag after v7, so the release is pinned exactly.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.14.8"
+          activate-environment: true # creates .venv and puts its python on PATH
+          enable-cache: false # the job installs nothing, so there is nothing to cache
+
+      - name: Pin tables are the ones their logs recorded, and every log line is a JSON object
+        run: python scripts/ci/audit_trail.py
+
+      - name: Fail if the run changed the repository
+        if: ${{ !cancelled() }}
+        run: |
+          changed="$(git status --porcelain)"
+          if [ -n "$changed" ]; then
+            echo "The run created or modified these files:"
+            echo "$changed"
+            exit 1
+          fi
