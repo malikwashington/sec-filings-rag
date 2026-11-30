@@ -2,8 +2,10 @@ import hashlib
 import json
 import sqlite3
 import sys
+import time
 from collections.abc import Sequence
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 from filingqa import canonical
@@ -259,6 +261,7 @@ def _scan_extractions(
 
 
 def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
+    started = time.perf_counter()
     extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
         runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8")
@@ -329,3 +332,42 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                VALUES (?, ?, ?, ?, ?, ?)""",
             unit_rows,
         )
+        db.executemany(
+            "INSERT INTO meta (key, value) VALUES (?, ?)",
+            (
+                ("store_version", "1"),
+                ("extractions_sha256", extractions_sha256),
+                ("pins_sha256", pins_sha256),
+                ("created", datetime.now(UTC).isoformat()),
+            ),
+        )
+        rows = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "filing", "block", "row", "cell", "figure", "unit", "fact", "fact_figure",
+                "passage", "passage_fts", "meta",
+            )
+        }
+        filings_without_figures = [accession for (accession,) in db.execute(
+            """SELECT accession FROM filing
+               WHERE NOT EXISTS (SELECT 1 FROM figure WHERE figure.accession = filing.accession)
+               ORDER BY accession"""
+        )]
+        conflicts = db.execute("SELECT COUNT(*) FROM fact WHERE conflict = 1").fetchone()[0]
+
+    units = {accession: {} for accession in retained}
+    for accession, unit_id, _, _, label, _ in unit_rows:
+        units[accession][unit_id] = label
+
+    size = out.stat().st_size
+    store_sha256 = fingerprint(out)
+    return {
+        "filings": rows["filing"],
+        "rows": rows,
+        "seconds": time.perf_counter() - started,
+        "bytes": size,
+        "filings_without_figures": filings_without_figures,
+        "units": units,
+        "conflicts": conflicts,
+        "store_sha256": store_sha256,
+    }
