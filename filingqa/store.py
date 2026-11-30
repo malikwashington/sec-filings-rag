@@ -1,5 +1,7 @@
 import sqlite3
 
+from filingqa import canonical
+
 
 def create_schema(db: sqlite3.Connection) -> None:
     statements = (
@@ -96,3 +98,45 @@ def create_schema(db: sqlite3.Connection) -> None:
     )
     for statement in statements:
         db.execute(statement)
+
+
+def insert_extraction(db, accession: str, extraction: dict) -> None:
+    locations = {}
+    for block_ordinal, block in enumerate(extraction["blocks"]):
+        db.execute(
+            "INSERT INTO block (accession, ordinal, kind, text) VALUES (?, ?, ?, ?)",
+            (accession, block_ordinal, block["kind"], block.get("text")),
+        )
+        if block["kind"] == "prose":
+            for ordinal in block["figures"]:
+                locations[ordinal] = (block_ordinal, None, None)
+            continue
+
+        for row_ordinal, row in enumerate(block["rows"]):
+            db.execute(
+                "INSERT INTO row (accession, block, row) VALUES (?, ?, ?)",
+                (accession, block_ordinal, row_ordinal),
+            )
+            for position, cell in enumerate(row):
+                db.execute(
+                    """INSERT INTO cell (accession, block, row, position, colspan, rowspan, text)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (accession, block_ordinal, row_ordinal, position,
+                     cell["colspan"], cell["rowspan"], cell["text"]),
+                )
+                for ordinal in cell["figures"]:
+                    locations[ordinal] = (block_ordinal, row_ordinal, position)
+
+    for figure in extraction["figures"]:
+        ordinal = figure["ordinal"]
+        block_ordinal, row_ordinal, position = locations.get(ordinal, (None, None, None))
+        db.execute(
+            """INSERT INTO figure (
+                   accession, ordinal, block, row, position, name, unit_id, visible,
+                   value, skip, period_start, period_end, members
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (accession, ordinal, block_ordinal, row_ordinal, position,
+             figure["name"], figure["unit"], int(figure["visible"]),
+             figure["value"], figure["skip"], figure["period_start"], figure["period_end"],
+             canonical(figure["members"]).decode("utf-8")),
+        )
