@@ -87,9 +87,20 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     for pick in _filing_picks(db, tickers, definition, span, period_end, forms):
         key = (pick["ticker"], pick["period_end"])
         periods.setdefault(key, []).append(pick)
+    if period_end is not None:
+        for ticker in tickers:
+            periods.setdefault((ticker, period_end), [])
 
     items = []
-    for first, *later in periods.values():
+    for (ticker, end), picks in sorted(periods.items()):
+        if not picks:
+            items.append({
+                "kind": "status", "status": "no tag found", "ticker": ticker,
+                "metric": metric, "span": span, "period_end": end,
+            })
+            continue
+
+        first, *later = picks
         original_value = Decimal(first["value"])
         restated_in = [
             {key: pick[key] for key in ("accession", "filed", "value")}
