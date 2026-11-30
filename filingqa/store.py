@@ -3,6 +3,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
 from filingqa import canonical
@@ -232,7 +233,9 @@ class LoadRefused(Exception):
         self.reason = reason
 
 
-def _scan_extractions(extractions: Path, allow: Sequence[str]) -> tuple[str, dict[str, bytes]]:
+def _scan_extractions(
+    extractions: Path, allow: Sequence[str]
+) -> tuple[str, dict[str, bytes], dict[str, str]]:
     if not allow:
         raise LoadRefused("empty_allowlist")
 
@@ -251,11 +254,11 @@ def _scan_extractions(extractions: Path, allow: Sequence[str]) -> tuple[str, dic
 
     if allowlisted - retained.keys():
         raise LoadRefused("not_in_listing")
-    return listing.hexdigest(), retained
+    return listing.hexdigest(), retained, catalog
 
 
 def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
-    extractions_sha256, _ = _scan_extractions(extractions, allow)
+    extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
         runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -276,7 +279,38 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     else:
         raise LoadRefused("no_passing_run")
 
-    _, pins_sha256 = check_extraction.trusted_pins()
+    pins, pins_sha256 = check_extraction.trusted_pins()
     if run["pins_sha256"] != pins_sha256:
         raise LoadRefused("pins_changed")
-    raise NotImplementedError
+
+    filing_rows = []
+    with closing(open_store(check_extraction.CATALOG)) as catalog:
+        for accession, raw in retained.items():
+            page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
+            page_sha256 = hashlib.sha256(page).hexdigest()
+            if page_sha256 != pins[accession]["page_sha256"]:
+                raise LoadRefused("page_changed")
+
+            tickers, form, filed, period_end, is_amendment, sec_url = catalog.execute(
+                """SELECT c.tickers, f.form, f.filing_date, f.period_of_report,
+                          f.is_amendment, f.source_url
+                   FROM filings AS f JOIN companies AS c USING (cik)
+                   WHERE f.accession = ?""",
+                (accession,),
+            ).fetchone()
+            ticker = tickers.partition(",")[0]
+            filing_rows.append((
+                accession, ticker, form, filed, period_end, is_amendment, sec_url,
+                page_sha256, hashlib.sha256(raw).hexdigest(),
+            ))
+
+    with closing(sqlite3.connect(out)) as db, db:
+        db.execute("BEGIN")
+        create_schema(db)
+        db.executemany(
+            """INSERT INTO filing (
+                   accession, ticker, form, filed, period_end, is_amendment, sec_url,
+                   page_sha256, extraction_sha256
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            filing_rows,
+        )
