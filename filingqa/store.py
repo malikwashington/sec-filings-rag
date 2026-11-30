@@ -138,6 +138,7 @@ def create_schema(db: sqlite3.Connection) -> None:
             value TEXT,
             conflict INTEGER
         )""",
+        "CREATE INDEX fact_by_name ON fact (name, span, period_end)",
         """CREATE TABLE fact_figure (
             fact_id TEXT NOT NULL,
             ordinal INTEGER NOT NULL,
