@@ -1,11 +1,13 @@
+from contextlib import closing
 from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
 
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from mcp.types import ListToolsResult, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
+from filingqa import store, tools
 from filingqa.ledger import Ledger
 
 
@@ -55,8 +57,25 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ),
         ])
 
+    async def call_tool(context, params):
+        key = context.request.headers["x-request-key"]
+        tool = params.name
+        arguments = params.arguments if params.arguments is not None else {}
+        call_id, allowance = ledger.admit(key, tool, arguments, clock())
+        with closing(store.open_store(store_path)) as db:
+            result = tools.call(
+                db, ledger.scope_of(key), tool, arguments, call_id, max_chars=allowance,
+            )
+        payload = tools.payload(call_id, tool, result)
+        ledger.record(
+            call_id, "served", payload, tools.handles(result),
+            store.fingerprint(store_path), clock(),
+        )
+        return CallToolResult(content=[TextContent(type="text", text=payload.decode("utf-8"))])
+
     manager = StreamableHTTPSessionManager(
-        Server("filingqa", on_list_tools=list_tools), stateless=True, json_response=True,
+        Server("filingqa", on_list_tools=list_tools, on_call_tool=call_tool),
+        stateless=True, json_response=True,
     )
     expected_authorization = f"Bearer {bearer_token}".encode()
 
