@@ -1,3 +1,4 @@
+import re
 from hashlib import sha256
 
 
@@ -48,3 +49,31 @@ def build_passages(db, max_chars: int = 1500) -> int:
     finally:
         db.execute("RELEASE build_passages")
     return made
+
+
+def query_words(query) -> list[str]:
+    return list(dict.fromkeys(word.lower() for word in re.findall(r"[^\W_]+", query)))
+
+
+def _match_passages(db, words, tickers, forms, k):
+    if not words or not tickers or not forms:
+        return []
+
+    match = " AND ".join(f'"{word}"' for word in words)
+    ticker_params = ", ".join("?" for _ in tickers)
+    form_params = ", ".join("?" for _ in forms)
+    return db.execute(
+        f"""
+        SELECT p.passage_id, p.accession, p.block, p.start, p.end,
+               passage_fts.text, f.ticker, f.form, f.filed
+        FROM passage_fts
+        JOIN passage AS p ON p.passage_id = passage_fts.passage_id
+        JOIN filing AS f ON f.accession = p.accession
+        WHERE passage_fts MATCH ?
+          AND f.ticker IN ({ticker_params})
+          AND f.form IN ({form_params})
+        ORDER BY passage_fts.rank, p.accession, p.block, p.start
+        LIMIT ?
+        """,
+        (match, *tickers, *forms, k),
+    ).fetchall()
