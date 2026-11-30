@@ -1,8 +1,9 @@
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
+from threading import Lock
 
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -32,6 +33,31 @@ async def _inspect_post(receive):
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
               clock=lambda: datetime.now(timezone.utc)):
+    fingerprint_lock = Lock()
+    cached_fingerprint = None
+
+    def store_stamp():
+        stat = store_path.stat()
+        return stat.st_size, stat.st_mtime_ns, stat.st_ino
+
+    @contextmanager
+    def open_fingerprinted_store():
+        nonlocal cached_fingerprint
+        while True:
+            stamp = store_stamp()
+            with closing(store.open_store(store_path)) as db:
+                with fingerprint_lock:
+                    if cached_fingerprint is None or cached_fingerprint[0] != stamp:
+                        digest = store.fingerprint(store_path)
+                    else:
+                        digest = cached_fingerprint[1]
+                    # A replacement during setup can leave SQLite and the path on different files.
+                    if store_stamp() != stamp:
+                        continue
+                    cached_fingerprint = (stamp, digest)
+                yield db, digest
+                return
+
     async def list_tools(_context, _params):
         tickers = {
             "type": "array",
@@ -89,7 +115,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 content=[TextContent(type="text", text='{"v":1,"error":{"code":"budget_spent"}}')],
                 isError=True,
             )
-        with closing(store.open_store(store_path)) as db:
+        with open_fingerprinted_store() as (db, store_sha256):
             scope = ledger.scope_of(key)
             try:
                 result = tools.call(
@@ -102,7 +128,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     "error": {"code": error.code, "message": error.message},
                 })
                 ledger.record(
-                    call_id, "error", payload, [], store.fingerprint(store_path), clock(),
+                    call_id, "error", payload, [], store_sha256, clock(),
                 )
                 return CallToolResult(
                     content=[TextContent(type="text", text=payload.decode("utf-8"))],
@@ -111,7 +137,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         payload = tools.payload(call_id, tool, result)
         ledger.record(
             call_id, "served", payload, tools.handles(result),
-            store.fingerprint(store_path), clock(),
+            store_sha256, clock(),
         )
         return CallToolResult(content=[TextContent(type="text", text=payload.decode("utf-8"))])
 
