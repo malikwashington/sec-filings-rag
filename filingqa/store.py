@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -213,3 +214,8 @@ def rebuild(db: sqlite3.Connection, accession: str) -> dict:
 
 def open_store(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)
+
+
+def fingerprint(path: Path) -> str:
+    with path.open("rb") as store_file:
+        return hashlib.file_digest(store_file, "sha256").hexdigest()
