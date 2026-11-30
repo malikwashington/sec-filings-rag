@@ -86,7 +86,8 @@ def render_text(db, item, start=None, end=None) -> dict:
     quote = block_text[start:end]
     words = quote.split()
     parts = (quote,) if len(words) <= 8 else (" ".join(words[:4]), " ".join(words[-4:]))
-    fragment = ",".join(url_quote(part, safe="") for part in parts)
+    # URL quoting leaves hyphens intact, but text fragments use them for prefix and suffix syntax.
+    fragment = ",".join(url_quote(part, safe="").replace("-", "%2D") for part in parts)
     return {
         "kind": "text",
         "quote": quote,
