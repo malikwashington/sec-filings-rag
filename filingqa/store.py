@@ -45,6 +45,7 @@ def create_schema(db: sqlite3.Connection) -> None:
             block INTEGER,
             row INTEGER,
             position INTEGER,
+            list_position INTEGER,
             name TEXT,
             unit_id TEXT,
             visible INTEGER,
