@@ -8,6 +8,11 @@ from uuid import uuid4
 from filingqa import canonical, store
 
 
+def _load_progress(done: int, total: int, accession: str) -> None:
+    if done % 100 == 0 or done == total:
+        print(f"loaded {done}/{total}", file=sys.stderr, flush=True)
+
+
 def _serve_mcp(args) -> int:
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
@@ -106,6 +111,7 @@ def main(argv=None) -> int:
     selection.add_argument("--tickers", nargs="+")
     selection.add_argument("--all", action="store_true")
     load.add_argument("--root", type=Path)
+    load.add_argument("--progress", action="store_true")
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
     serve_mcp.add_argument("--ledger", type=Path, required=True)
@@ -162,7 +168,10 @@ def main(argv=None) -> int:
             return 1
 
     try:
-        report = store.load(args.extractions, args.out, allow)
+        if args.progress:
+            report = store.load(args.extractions, args.out, allow, progress=_load_progress)
+        else:
+            report = store.load(args.extractions, args.out, allow)
     except store.LoadRefused as exc:
         print(exc.reason, file=sys.stderr)
         return 1
