@@ -156,3 +156,53 @@ def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
         filing_hit=filing_hit,
         filing_chance=filing_chance,
     )
+
+
+def score_case(db, case: dict, ks=(5, 10), aliases=None) -> dict:
+    question = case["question"]
+    query = " ".join(keywords(question))
+    limit = max(ks)
+    aliases = {} if aliases is None else aliases
+    pairs = []
+    for ticker, phrases in case["expect"].items():
+        store_ticker = resolve(db, ticker, aliases)
+        first_rank = chance = None
+        if store_ticker is not None:
+            results = search.search_text(
+                db, query, tickers=[store_ticker], forms=None, k=limit, mode="any"
+            )
+            passages = db.execute(
+                """SELECT passage.passage_id, block.text, passage.start, passage.end
+                FROM passage
+                JOIN filing ON filing.accession = passage.accession
+                JOIN block ON block.accession = passage.accession AND block.ordinal = passage.block
+                WHERE filing.ticker = ?""",
+                (store_ticker,),
+            )
+            folded_phrases = [phrase.casefold() for phrase in phrases]
+            matching = set()
+            total = 0
+            for passage_id, text, start, end in passages:
+                total += 1
+                passage_text = text[start:end].casefold()
+                if any(phrase in passage_text for phrase in folded_phrases):
+                    matching.add(passage_id)
+            share = len(matching) / total if total else 0.0
+            chance = {str(k): 1 - (1 - share) ** k for k in ks}
+            first_rank = next(
+                (rank for rank, item in enumerate(results, start=1) if item["passage_id"] in matching),
+                None,
+            )
+        pairs.append({
+            "ticker": ticker,
+            "store_ticker": store_ticker,
+            "hit": {str(k): first_rank is not None and first_rank <= k for k in ks},
+            "chance": chance,
+            "first_rank": first_rank,
+        })
+
+    return {
+        "question": question,
+        "pairs": pairs,
+        "hit": {str(k): all(pair["hit"][str(k)] for pair in pairs) for k in ks},
+    }
