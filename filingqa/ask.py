@@ -127,7 +127,9 @@ def ask(
     settings: dict,
     now=lambda: datetime.now(timezone.utc),
 ) -> dict:
-    ledger.reserve_submission(submission_id, question, scope, now())
+    if not ledger.reserve_submission(submission_id, question, scope, now()):
+        stored = ledger.stored_record(submission_id)
+        return {"status": "pending"} if stored is None else stored
     question_id = "q-" + secrets.token_hex(6)
     key = secrets.token_hex(32)
     ledger.open_question(
