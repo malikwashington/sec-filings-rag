@@ -255,5 +255,28 @@ def _scan_extractions(extractions: Path, allow: Sequence[str]) -> tuple[str, dic
 
 
 def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
-    _scan_extractions(extractions, allow)
+    extractions_sha256, _ = _scan_extractions(extractions, allow)
+    try:
+        runs = (check_extraction.AUDIT / "runs.jsonl").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise LoadRefused("no_passing_run") from None
+
+    for line in reversed(runs.splitlines()):
+        if not line.strip():
+            continue
+        run = json.loads(line)
+        if (
+            run["status"] == "completed"
+            and run["limit"] is None
+            and run["extractions_sha256"] == extractions_sha256
+            and run["summary"]["met"] is True
+            and run["summary"]["unchecked"] == 0
+        ):
+            break
+    else:
+        raise LoadRefused("no_passing_run")
+
+    _, pins_sha256 = check_extraction.trusted_pins()
+    if run["pins_sha256"] != pins_sha256:
+        raise LoadRefused("pins_changed")
     raise NotImplementedError
