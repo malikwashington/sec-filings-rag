@@ -100,3 +100,20 @@ def _has_literal_number(claim: dict) -> bool:
         for part in claim["parts"]
         if "text" in part
     )
+
+
+def _has_literal_quote(claim: dict) -> bool:
+    for part in claim["parts"]:
+        if "text" not in part:
+            continue
+        text = part["text"]
+        for index, character in enumerate(text):
+            if character in '"“”‘':
+                return True
+            if character in "'’" and not (
+                0 < index < len(text) - 1
+                and text[index - 1].isalpha()
+                and text[index + 1].isalpha()
+            ):
+                return True
+    return False
