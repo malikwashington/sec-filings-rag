@@ -348,7 +348,10 @@ def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int) -
     pinned rows of the filings checked. `unchecked` is how many filings the run
     should have covered and did not; any at all means the run did not pass."""
     checked = [pins[a] for a in results if a in pins]
-    total = lambda key: sum(row[key] for row in checked)
+
+    def total(key):
+        return sum(row[key] for row in checked)
+
     without_value: dict[str, int] = {}
     for row in checked:
         for reason, n in row["figures_without_value"].items():
