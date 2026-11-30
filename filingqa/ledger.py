@@ -4,8 +4,15 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from filingqa.tools import Scope
+
+
+class Refused(Exception):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 class Ledger:
@@ -70,3 +77,55 @@ class Ledger:
             )
             if cursor.rowcount == 0:
                 raise ValueError("Question id or key already exists")
+
+    def admit(self, key: str, tool: str, arguments: dict, now: datetime) -> tuple[str, int]:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            question = db.execute(
+                """
+                SELECT question_id, max_calls, max_chars, expires_at, closed_at
+                FROM questions WHERE key_hash = ?
+                """,
+                (key_hash,),
+            ).fetchone()
+            if question is None:
+                raise Refused("unknown_key")
+            question_id, max_calls, max_chars, expires_at, closed_at = question
+            if closed_at is not None:
+                raise Refused("closed")
+            if now >= datetime.fromisoformat(expires_at):
+                raise Refused("expired")
+
+            # SQLite's length() stops at an embedded NUL in text.
+            db.create_function("code_points", 1, len)
+            slots_used, last_sequence, chars_used = db.execute(
+                """
+                SELECT COUNT(*), COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
+                    CASE WHEN c.recorded IS NULL THEN c.allowance
+                         WHEN p.payload IS NOT NULL THEN code_points(p.payload)
+                         ELSE 0 END
+                ), 0)
+                FROM calls AS c
+                LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
+                WHERE c.question_id = ?
+                """,
+                (question_id,),
+            ).fetchone()
+            allowance = min(6000, max_chars - chars_used)
+            if slots_used >= max_calls or allowance <= 0:
+                raise Refused("budget_spent")
+
+            call_id = uuid4().hex
+            arguments_json = json.dumps(
+                arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            )
+            db.execute(
+                """
+                INSERT INTO calls (call_id, question_id, sequence, tool, arguments, allowance, admitted)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (call_id, question_id, last_sequence + 1, tool, arguments_json, allowance,
+                 now.isoformat()),
+            )
+        return call_id, allowance
