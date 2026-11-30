@@ -1,5 +1,10 @@
+import json
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote as url_quote
+
+from filingqa.tools import Scope
 
 
 def render_fact(db, item) -> dict:
@@ -99,4 +104,107 @@ def render_text(db, item, start=None, end=None) -> dict:
         "start": start,
         "end": end,
         "link": sec_url + "#:~:text=" + fragment,
+    }
+
+
+def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
+                 provider_response: dict | None, status: str, failure: str | None,
+                 entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
+                 db, now: datetime) -> dict:
+    wording = {
+        "no evidence served": "No evidence was found for this.",
+        "company not in corpus": "That company is not in the filings available.",
+        "period not covered": "The filings in scope do not cover that period.",
+        "metric not available": "That measure is not available from these filings.",
+    }
+    ledger_fields = (
+        "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256",
+        "handles", "admitted", "recorded",
+    )
+    ledger = [
+        {
+            **{field: entry[field] for field in ledger_fields},
+            "matched": entry["disposition"] == "served"
+            and all(handle in evidence for handle in entry["handles"]),
+        }
+        for entry in sorted(entries, key=lambda entry: entry["sequence"])
+    ]
+    recorded = [datetime.fromisoformat(entry["recorded"]) for entry in entries if entry["recorded"]]
+    seconds = 0.0
+    if recorded:
+        admitted = min(datetime.fromisoformat(entry["admitted"]) for entry in entries)
+        seconds = (max(recorded) - admitted).total_seconds()
+
+    response = provider_response or {}
+    reply = None
+    reply_text = [
+        content["text"]
+        for item in response.get("output", [])
+        if isinstance(item, dict) and item.get("type") == "message"
+        for content in item.get("content", [])
+        if isinstance(content, dict) and content.get("type") == "output_text"
+        and isinstance(content.get("text"), str)
+    ]
+    if reply_text:
+        try:
+            reply = json.loads("".join(reply_text))
+        except (ValueError, RecursionError):
+            pass
+
+    sections = []
+    rejected = []
+    not_found = []
+    outcome = None
+    if status != "failed" and checked is not None:
+        for section in checked["sections"]:
+            blocks = []
+            for block in section["blocks"]:
+                parts = []
+                for part in block["parts"]:
+                    rendered_part = dict(part)
+                    if "ref" in part:
+                        handle = part["ref"]
+                        item = evidence[handle]
+                        if handle.startswith("F-"):
+                            rendered_part["rendered"] = render_fact(db, item)
+                        else:
+                            rendered_part["rendered"] = render_text(
+                                db, item, part.get("start"), part.get("end"),
+                            )
+                    parts.append(rendered_part)
+                blocks.append({**block, "parts": parts})
+            sections.append({**section, "blocks": blocks})
+        rejected = checked["rejected"]
+        not_found = [
+            {**item, "wording": wording[item["reason"]]} for item in checked["not_found"]
+        ]
+        outcome = checked["outcome"]
+
+    question_entry = entries[0] if entries else {}
+    return {
+        "record_version": 1,
+        "question_id": question_id,
+        "submission_id": provider_request.get("submission_id"),
+        "question": question,
+        "created": now.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "status": status,
+        "failure": failure,
+        "outcome": outcome,
+        "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "instructions_version": provider_request.get("instructions_version"),
+        "model": provider_request.get("model"),
+        "settings": provider_request.get("settings"),
+        "key_sha256": question_entry.get("key_sha256", question_entry.get("key_hash")),
+        "store_sha256": next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None),
+        "provider_calls": (
+            provider_request.get("provider_calls", 1)
+            if provider_response is not None or status == "failed" else 0
+        ),
+        "seconds": seconds,
+        "tokens": response.get("usage"),
+        "ledger": ledger,
+        "reply": reply,
+        "sections": sections,
+        "rejected": rejected,
+        "not_found": not_found,
     }
