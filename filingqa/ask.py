@@ -1,5 +1,69 @@
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Protocol
 
+from .ledger import Ledger
+from .tools import Scope
+
+
+DEFAULT_INSTRUCTIONS = (
+    "Fetch evidence before making claims. Never write a figure or a quotation. "
+    "Cite evidence by handle and say what was not found."
+)
+
+
+def _object_schema(**properties: dict) -> dict:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+DEFAULT_REPLY_SCHEMA = _object_schema(
+    sections={
+        "type": "array",
+        "items": _object_schema(
+            kind={"type": "string", "enum": ["summary", "figures", "discussion", "comparison"]},
+            blocks={
+                "type": "array",
+                "items": _object_schema(
+                    type={"type": "string", "enum": ["claim"]},
+                    parts={
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "anyOf": [
+                                _object_schema(text={"type": "string", "minLength": 1}),
+                                _object_schema(ref={"type": "string", "minLength": 1}),
+                                _object_schema(
+                                    ref={"type": "string", "pattern": "^S-"},
+                                    start={"type": "integer"},
+                                    end={"type": "integer"},
+                                ),
+                            ],
+                        },
+                    },
+                ),
+            },
+        ),
+    },
+    not_found={
+        "type": "array",
+        "items": _object_schema(
+            reason={
+                "type": "string",
+                "enum": [
+                    "no evidence served", "company not in corpus",
+                    "period not covered", "metric not available",
+                ],
+            },
+            subject={"type": "string", "pattern": r"^(?:[A-Z][A-Z0-9.-]{0,9}|[0-9]{10}-[0-9]{2}-[0-9]{6})$"},
+        ),
+    },
+)
 
 class Provider(Protocol):
     def create_response(self, request: dict) -> dict: ...
@@ -44,3 +108,51 @@ def build_request(
     if model is not None:
         request["model"] = model
     return request
+
+
+def ask(
+    question: str,
+    scope: Scope,
+    submission_id: str,
+    provider: Provider,
+    store_path: Path,
+    ledger: Ledger,
+    records: Path,
+    mcp_url: str,
+    bearer_token: str,
+    settings: dict,
+    now=lambda: datetime.now(timezone.utc),
+) -> dict:
+    ledger.reserve_submission(submission_id, question, scope, now())
+    question_id = "q-" + secrets.token_hex(6)
+    key = secrets.token_hex(32)
+    ledger.open_question(
+        question_id,
+        key,
+        scope,
+        settings.get("max_tool_calls", 8),
+        settings.get("max_result_chars", 24000),
+        settings.get("key_ttl_seconds", 300),
+        now(),
+    )
+    try:
+        request = build_request(
+            question,
+            settings.get("instructions", DEFAULT_INSTRUCTIONS),
+            mcp_url,
+            bearer_token,
+            key,
+            ["get_facts", "search_text"],
+            settings.get("reply_schema", DEFAULT_REPLY_SCHEMA),
+            model=settings.get("model"),
+        )
+        try:
+            provider.create_response(request)
+        except Exception:
+            return {
+                "question_id": question_id, "provider_calls": 1,
+                "status": "failed", "failure": "provider_error",
+            }
+    finally:
+        ledger.close(question_id, now())
+    return {"question_id": question_id, "provider_calls": 1, "status": "ok"}
