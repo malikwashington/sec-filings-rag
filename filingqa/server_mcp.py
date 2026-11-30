@@ -7,7 +7,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from filingqa import store, tools
+from filingqa import canonical, store, tools
 from filingqa.ledger import Ledger
 
 
@@ -63,9 +63,24 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         arguments = params.arguments if params.arguments is not None else {}
         call_id, allowance = ledger.admit(key, tool, arguments, clock())
         with closing(store.open_store(store_path)) as db:
-            result = tools.call(
-                db, ledger.scope_of(key), tool, arguments, call_id, max_chars=allowance,
-            )
+            scope = ledger.scope_of(key)
+            try:
+                result = tools.call(
+                    db, scope, tool, arguments, call_id, max_chars=allowance,
+                )
+            except tools.ToolError as error:
+                payload = canonical({
+                    "v": 1,
+                    "call_id": call_id,
+                    "error": {"code": error.code, "message": error.message},
+                })
+                ledger.record(
+                    call_id, "error", payload, [], store.fingerprint(store_path), clock(),
+                )
+                return CallToolResult(
+                    content=[TextContent(type="text", text=payload.decode("utf-8"))],
+                    isError=True,
+                )
         payload = tools.payload(call_id, tool, result)
         ledger.record(
             call_id, "served", payload, tools.handles(result),
