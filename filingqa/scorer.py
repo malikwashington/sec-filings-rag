@@ -1,3 +1,5 @@
+from math import prod
+
 from . import search
 
 
@@ -53,3 +55,57 @@ def expected_filings(db, ticker: str, period: str) -> list[str] | None:
         {"ticker": ticker},
     )
     return [accession for accession, _ in rows] or None
+
+
+def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
+    row = {key: question[key] for key in ("id", "category", "period")}
+    if row["category"] == "control":
+        return dict(row, status="skipped", skip_reason="control")
+    if not question["companies"]:
+        return dict(row, status="skipped", skip_reason="no_company")
+
+    aliases = {} if aliases is None else aliases
+    resolved = []
+    missing = []
+    for ticker in question["companies"]:
+        store_ticker = resolve(db, ticker, aliases)
+        if store_ticker is None:
+            missing.append(ticker)
+        else:
+            resolved.append(store_ticker)
+    if not resolved:
+        return dict(row, status="skipped", skip_reason="company_not_in_store")
+
+    words = keywords(question["question"])
+    query = " ".join(words)
+    limit = max(ks)
+    all_results = search.search_text(db, query, tickers=None, forms=None, k=limit, mode="all")
+    any_results = search.search_text(db, query, tickers=None, forms=None, k=limit, mode="any")
+    fields = ("ticker", "accession", "form", "filed", "passage_id")
+    unscoped = [
+        {"rank": rank, **{field: item[field] for field in fields}}
+        for rank, item in enumerate(any_results, start=1)
+    ]
+
+    counts = dict(db.execute(
+        """SELECT filing.ticker, COUNT(*)
+        FROM passage JOIN filing USING (accession)
+        GROUP BY filing.ticker"""
+    ))
+    total = sum(counts.values())
+    shares = [counts.get(ticker, 0) / total if total else 0.0 for ticker in resolved]
+    return dict(
+        row,
+        status="scored",
+        skip_reason=None,
+        words=words,
+        query=query,
+        all_words_results=len(all_results),
+        missing=missing,
+        unscoped=unscoped,
+        company_hit={
+            str(k): set(resolved).issubset(item["ticker"] for item in unscoped[:k])
+            for k in ks
+        },
+        company_chance={str(k): prod(1 - (1 - share) ** k for share in shares) for k in ks},
+    )
