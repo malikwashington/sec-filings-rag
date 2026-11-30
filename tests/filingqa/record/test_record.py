@@ -1,0 +1,421 @@
+import hashlib
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from filingqa import facts, receipt, record, search, store  # noqa: E402
+from filingqa.check import check  # noqa: E402
+from filingqa.tools import Scope  # noqa: E402
+from tests.support.s1 import ACC1, make_corpus, make_extraction, make_filing  # noqa: E402
+
+NOW = datetime(2026, 11, 30, 19, 0, 0, tzinfo=UTC)
+ADMITTED = NOW - timedelta(milliseconds=400)
+RAW_KEY = "test-request-key-that-must-never-be-written"
+QUESTION_ID = "q-record"
+SCOPE = Scope(("NVDA",), ("10-K",))
+WORDING = {
+    "no evidence served": "No evidence was found for this.",
+    "company not in corpus": "That company is not in the filings available.",
+    "period not covered": "The filings in scope do not cover that period.",
+    "metric not available": "That measure is not available from these filings.",
+}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def provider_request(question="What was revenue?"):
+    return {
+        "instructions": "Fetch before claiming.",
+        "input": question,
+        "store": False,
+        "tools": [{
+            "type": "mcp",
+            "server_label": "filingqa",
+            "server_url": "http://127.0.0.1:8765/mcp",
+            "headers": {"Authorization": "Bearer test-token", "X-Request-Key": RAW_KEY},
+            "allowed_tools": ["get_facts", "search_text"],
+            "require_approval": "never",
+        }],
+        "text": {"format": {"type": "json_schema", "strict": True, "schema": {"type": "object"}}},
+    }
+
+
+def ledger_entry(item, *, sequence=1, call_id="call-record"):
+    payload = canonical({
+        "v": 1, "call_id": call_id, "tool": "get_facts", "items": [item], "left_out": None,
+    }).decode()
+    return {
+        "question_id": QUESTION_ID,
+        "call_id": call_id,
+        "sequence": sequence,
+        "tool": "get_facts",
+        "arguments": {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"},
+        "disposition": "served",
+        "payload_sha256": hashlib.sha256(canonical(json.loads(payload))).hexdigest(),
+        "payload": payload,
+        "handles": [item["handle"]],
+        "store_sha256": "store-fingerprint",
+        "admitted": ADMITTED.isoformat().replace("+00:00", "Z"),
+        "recorded": NOW.isoformat().replace("+00:00", "Z"),
+    }
+
+
+def provider_response(reply, entries):
+    calls = [{
+        "type": "mcp_call",
+        "id": f"provider-call-{entry['sequence']}",
+        "server_label": "filingqa",
+        "status": "completed",
+        "name": entry["tool"],
+        "arguments": json.dumps(entry["arguments"]),
+        "output": entry["payload"],
+        "error": None,
+    } for entry in entries]
+    return {"output": calls + [{
+        "type": "message",
+        "content": [{"type": "output_text", "text": json.dumps(reply)}],
+    }]}
+
+
+class RecordTestCase(unittest.TestCase):
+    def load_fact(self, folder, *, cell_values=("120",), stored_values=("120",), extra_body="", case_a_location=False):
+        extraction, page = make_extraction(
+            values=cell_values, prior_values=(), hidden=False, extra_body=extra_body,
+        )
+        if case_a_location:
+            extraction["blocks"] = [
+                {"kind": "prose", "text": f"Padding block {index}.", "figures": []} for index in range(40)
+            ] + extraction["blocks"]
+            rows = extraction["blocks"][41]["rows"]
+            rows.insert(0, [])
+            rows[3].insert(0, {"text": "Label", "figures": []})
+        self.assertEqual(len(stored_values), len(extraction["figures"]))
+        for figure, value in zip(extraction["figures"], stored_values):
+            figure["value"] = value
+        spec = make_filing(ACC1, extraction=extraction, page=page)
+        corpus = make_corpus(Path(folder), [spec])
+        path = Path(folder) / "store.sqlite"
+        with corpus.patched():
+            store.load(corpus.extractions, path, [ACC1])
+        db = store.open_store(path)
+        self.addCleanup(db.close)
+        return db, path
+
+    def fact_item(self, db):
+        items = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["kind"], "evidence")
+        return items[0]
+
+    def build(self, db, reply, entries, *, response=None, evidence=None, checked=None,
+              status="ok", failure=None, question_id=QUESTION_ID):
+        if response is None:
+            response = provider_response(reply, entries)
+        if evidence is None:
+            evidence = receipt.served_evidence(response, entries)
+        if checked is None:
+            checked = check(reply, evidence)
+        return record.build_record(
+            "What was revenue?", question_id, SCOPE, provider_request(), response,
+            status, failure, entries, evidence, checked, db, NOW,
+        )
+
+    def build_fact_record(self, db, item):
+        reply = {
+            "sections": [{"kind": "summary", "blocks": [
+                {"type": "claim", "parts": [{"text": "Revenue was "}, {"ref": item["handle"]}, {"text": "."}]},
+            ]}],
+            "not_found": [],
+        }
+        entry = ledger_entry(item)
+        return self.build(db, reply, [entry])
+
+    def rendered_fact(self, db):
+        item = self.fact_item(db)
+        built = self.build_fact_record(db, item)
+        return built, built["sections"][0]["blocks"][0]["parts"][1]["rendered"]
+
+
+class FactRenderingTests(RecordTestCase):
+    def test_case_a_cell_display_and_every_record_root_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, path = self.load_fact(
+                folder, cell_values=("215,938",), stored_values=("215938000000",), case_a_location=True,
+            )
+            item = self.fact_item(db)
+            reply = {
+                "sections": [{"kind": "summary", "blocks": [
+                    {"type": "claim", "parts": [
+                        {"text": "Revenue for the fiscal year was "}, {"ref": item["handle"]}, {"text": "."},
+                    ]},
+                    {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion"}]},
+                ]}],
+                "not_found": [{"reason": "period not covered", "subject": "NVDA"}],
+            }
+            entry = ledger_entry(item)
+            built = self.build(db, reply, [entry])
+            self.assertEqual(set(built), {
+                "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
+                "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+                "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
+            })
+            self.assertEqual(built["record_version"], 1)
+            self.assertEqual(built["question_id"], QUESTION_ID)
+            self.assertIsInstance(built["submission_id"], str)
+            self.assertNotEqual(built["submission_id"], "")
+            self.assertEqual(built["question"], "What was revenue?")
+            self.assertEqual(built["created"], "2026-11-30T19:00:00Z")
+            self.assertEqual(built["status"], "ok")
+            self.assertIsNone(built["failure"])
+            self.assertEqual(built["outcome"], "partial")
+            self.assertEqual(built["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
+            self.assertEqual(built["instructions_version"], "s1-1")
+            self.assertEqual(built["model"], "stand-in")
+            self.assertEqual(set(built["settings"]), {"max_tool_calls", "max_result_chars"})
+            self.assertEqual(built["key_sha256"], hashlib.sha256(RAW_KEY.encode()).hexdigest())
+            self.assertEqual(built["store_sha256"], store.fingerprint(path))
+            self.assertEqual(built["provider_calls"], 1)
+            self.assertIsInstance(built["seconds"], (int, float))
+            self.assertGreaterEqual(built["seconds"], 0)
+            self.assertIsNone(built["tokens"])
+            self.assertEqual(built["reply"], reply)
+            self.assertEqual(built["rejected"], [{
+                "section": 0, "block": 1, "reason": "no_reference",
+                "parts": [{"text": "Revenue was 215.9 billion"}],
+            }])
+            self.assertEqual(built["not_found"], [{
+                "reason": "period not covered", "subject": "NVDA",
+                "wording": "The filings in scope do not cover that period.",
+            }])
+            self.assertEqual(set(built["ledger"][0]), {
+                "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256", "handles",
+                "matched", "admitted", "recorded",
+            })
+            self.assertEqual(built["ledger"][0]["call_id"], "call-record")
+            self.assertEqual(built["ledger"][0]["sequence"], 1)
+            self.assertIs(built["ledger"][0]["matched"], True)
+            rendered = built["sections"][0]["blocks"][0]["parts"][1]["rendered"]
+            self.assertEqual(rendered, {
+                "kind": "fact", "value": "215938000000", "unit": "USD", "scale": "millions",
+                "display": "215,938", "display_source": "cell", "company": "NVDA", "metric": "revenue",
+                "period_start": "2025-01-27", "period_end": "2026-01-25", "accession": ACC1,
+                "filed": "2026-02-25",
+                "sec_url": f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm",
+                "location": {"block": 41, "row": 3, "position": 2},
+            })
+
+    def test_cell_scale_units_thousands_millions_billions_and_parentheses(self):
+        cases = [
+            ("units", "120", "120", "120"),
+            ("thousands", "120", "120000", "120"),
+            ("millions", "215,938", "215938000000", "215,938"),
+            ("billions", "120", "120000000000", "120"),
+            ("parentheses", "(120)", "-120000", "(120)"),
+        ]
+        for scale, cell, value, display in cases:
+            with self.subTest(scale=scale), tempfile.TemporaryDirectory() as folder:
+                db, _ = self.load_fact(folder, cell_values=(cell,), stored_values=(value,))
+                _, rendered = self.rendered_fact(db)
+                self.assertEqual(rendered["value"], value)
+                self.assertEqual(rendered["unit"], "USD")
+                self.assertEqual(rendered["scale"], "thousands" if scale == "parentheses" else scale)
+                self.assertEqual(rendered["display"], display)
+                self.assertEqual(rendered["display_source"], "cell")
+                self.assertEqual(rendered["location"], {"block": 1, "row": 2, "position": 1})
+
+    def test_lowest_contributing_ordinal_owns_the_cell_and_location(self):
+        extra = '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="0">120</ix:nonFraction>'
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(
+                folder, cell_values=("120",), stored_values=("120000", "120000"), extra_body=extra,
+            )
+            self.assertEqual(db.execute(
+                "SELECT ordinal FROM fact_figure ORDER BY ordinal"
+            ).fetchall(), [(0,), (1,)])
+            _, rendered = self.rendered_fact(db)
+            self.assertEqual(rendered["display"], "120")
+            self.assertEqual(rendered["scale"], "thousands")
+            self.assertEqual(rendered["display_source"], "cell")
+            self.assertEqual(rendered["location"], {"block": 1, "row": 2, "position": 1})
+
+    def test_cell_with_multiple_figures_falls_back_to_tag_display(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(
+                folder, cell_values=("120", "120"), stored_values=("120000", "120000"),
+            )
+            _, rendered = self.rendered_fact(db)
+            self.assertEqual(rendered["display"], "120,000")
+            self.assertEqual(rendered["scale"], "units")
+            self.assertEqual(rendered["display_source"], "tag")
+            self.assertEqual(rendered["location"], {"block": 1, "row": 2, "position": 1})
+
+    def test_non_matching_cell_and_figure_outside_a_cell_use_tag_display(self):
+        cases = [
+            ("non-matching", ("121",), ("120000",), "", {"block": 1, "row": 2, "position": 1}),
+            ("outside cell", (), ("120000",),
+             '<ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd" scale="0">120</ix:nonFraction>',
+             None),
+        ]
+        for name, cells, values, extra, location in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
+                db, _ = self.load_fact(folder, cell_values=cells, stored_values=values, extra_body=extra)
+                _, rendered = self.rendered_fact(db)
+                self.assertEqual(rendered["display"], "120,000")
+                self.assertEqual(rendered["scale"], "units")
+                self.assertEqual(rendered["display_source"], "tag")
+                self.assertEqual(rendered["location"], location)
+
+
+class TextRenderingTests(RecordTestCase):
+    def test_quote_context_location_and_text_fragment_for_bare_and_narrowed_references(self):
+        prose = "Export controls affect revenue. Additional context follows."
+        with tempfile.TemporaryDirectory() as folder:
+            extraction, page = make_extraction(prose_text=prose, values=("120",), prior_values=(), hidden=False)
+            corpus = make_corpus(Path(folder), [make_filing(ACC1, extraction=extraction, page=page)])
+            path = Path(folder) / "store.sqlite"
+            with corpus.patched():
+                store.load(corpus.extractions, path, [ACC1])
+            writable = sqlite3.connect(path)
+            search.build_passages(writable)
+            writable.commit()
+            writable.close()
+            db = store.open_store(path)
+            self.addCleanup(db.close)
+            item = search.search_text(
+                db, "Export", ["NVDA"], ["10-K"], k=1, snippet_chars=len("Export controls affect revenue."),
+            )[0]
+            handle = item["handle"]
+            self.assertTrue(handle.startswith(f"S-{ACC1}/0@0-"))
+            reply = {
+                "sections": [{"kind": "discussion", "blocks": [
+                    {"type": "claim", "parts": [{"text": "Whole: "}, {"ref": handle}]},
+                    {"type": "claim", "parts": [{"text": "Narrowed: "}, {"ref": handle, "start": 0, "end": 6}]},
+                ]}],
+                "not_found": [],
+            }
+            entry = ledger_entry(item)
+            entry["tool"] = "search_text"
+            entry["arguments"] = {"query": "Export", "tickers": ["NVDA"], "k": 1}
+            payload = canonical({
+                "v": 1, "call_id": entry["call_id"], "tool": "search_text", "items": [item], "left_out": None,
+            }).decode()
+            entry["payload"] = payload
+            entry["payload_sha256"] = hashlib.sha256(canonical(json.loads(payload))).hexdigest()
+            built = self.build(db, reply, [entry])
+            rendered_parts = [built["sections"][0]["blocks"][index]["parts"][1]["rendered"] for index in (0, 1)]
+            block_text = db.execute("SELECT text FROM block WHERE ordinal=0").fetchone()[0]
+            passage = db.execute("SELECT start, end FROM passage WHERE accession=?", (ACC1,)).fetchone()
+            context = block_text[passage[0]:passage[1]]
+            for rendered, start, end in zip(rendered_parts, (0, 0), (31, 6)):
+                self.assertEqual(set(rendered), {
+                    "kind", "quote", "context", "accession", "filed", "sec_url", "block", "start", "end", "link",
+                })
+                self.assertEqual(rendered["kind"], "text")
+                self.assertEqual(rendered["quote"], block_text[start:end])
+                self.assertEqual(rendered["context"], context)
+                self.assertEqual(rendered["accession"], ACC1)
+                self.assertEqual(rendered["filed"], "2026-02-25")
+                self.assertEqual(rendered["block"], 0)
+                self.assertEqual(rendered["start"], start)
+                self.assertEqual(rendered["end"], end)
+                self.assertTrue(rendered["sec_url"].startswith("https://www.sec.gov/"))
+                self.assertTrue(rendered["link"].startswith("https://www.sec.gov/"))
+                self.assertTrue(rendered["link"].startswith(rendered["sec_url"] + "#:~:text="))
+                fragment = unquote(rendered["link"].split("#:~:text=", 1)[1])
+                words = rendered["quote"].split()
+                self.assertIn(words[0], fragment)
+                self.assertIn(words[-1], fragment)
+            self.assertEqual(rendered_parts[0]["quote"], "Export controls affect revenue.")
+            self.assertEqual(rendered_parts[1]["quote"], "Export")
+
+
+class LedgerWordingAndFailureTests(RecordTestCase):
+    def test_fixed_wording_for_every_not_found_reason(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            missing = [{"reason": reason, "subject": "NVDA"} for reason in WORDING]
+            built = self.build(db, {"sections": [], "not_found": missing}, [])
+            self.assertEqual(built["outcome"], "not_found")
+            self.assertEqual(built["not_found"], [
+                {"reason": reason, "subject": "NVDA", "wording": WORDING[reason]} for reason in WORDING
+            ])
+
+    def test_unmatched_ledger_entry_is_false(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            item = self.fact_item(db)
+            entry = ledger_entry(item)
+            response = provider_response({"sections": [], "not_found": []}, [])
+            built = self.build(
+                db, {"sections": [], "not_found": []}, [entry], response=response, evidence={},
+            )
+            self.assertEqual(len(built["ledger"]), 1)
+            self.assertIs(built["ledger"][0]["matched"], False)
+
+    def test_failed_status_discards_all_answer_content_and_outcome(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            item = self.fact_item(db)
+            reply = {
+                "sections": [{"kind": "summary", "blocks": [
+                    {"type": "claim", "parts": [{"ref": item["handle"]}]},
+                ]}],
+                "not_found": [{"reason": "period not covered", "subject": "NVDA"}],
+            }
+            entry = ledger_entry(item)
+            evidence = {item["handle"]: item}
+            checked = check(reply, evidence)
+            built = self.build(
+                db, reply, [entry], evidence=evidence, checked=checked,
+                status="failed", failure="schema_mismatch",
+            )
+            self.assertEqual(built["status"], "failed")
+            self.assertEqual(built["failure"], "schema_mismatch")
+            self.assertEqual(built["sections"], [])
+            self.assertEqual(built["rejected"], [])
+            self.assertEqual(built["not_found"], [])
+            self.assertIsNone(built["outcome"])
+
+    def test_raw_key_is_nowhere_in_the_written_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db, _ = self.load_fact(folder)
+            built = self.build(db, {"sections": [], "not_found": []}, [])
+            records = Path(folder) / "records"
+            records.mkdir()
+            output = record.write_record(built, records)
+            raw = output.read_bytes()
+            self.assertNotIn(RAW_KEY.encode(), raw)
+            self.assertNotIn(b"Bearer test-token", raw)
+            self.assertIn(hashlib.sha256(RAW_KEY.encode()).hexdigest().encode(), raw)
+
+
+class WriteRecordTests(unittest.TestCase):
+    def test_path_and_exact_canonical_utf8_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            value = {
+                "question_id": "q-write",
+                "question": "Café ☃",
+                "nested": {"é": "✓", "a": [1, 2]},
+            }
+            records = Path(folder) / "records"
+            records.mkdir()
+            output = record.write_record(value, records)
+            self.assertEqual(output, Path(folder) / "records" / "q-write.json")
+            expected = json.dumps(
+                value, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+            self.assertEqual(output.read_bytes(), expected)
+            self.assertNotIn(b"\\u00e9", output.read_bytes())
+            self.assertEqual(json.loads(output.read_bytes()), value)
+
+
+if __name__ == "__main__":
+    unittest.main()
