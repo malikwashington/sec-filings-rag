@@ -57,11 +57,11 @@ def query_words(query) -> list[str]:
     return list(dict.fromkeys(word.lower() for word in re.findall(r"[^\W_]+", query)))
 
 
-def _match_passages(db, words, tickers, forms, k):
+def _match_passages(db, words, tickers, forms, k, operator):
     if not words or not tickers or not forms:
         return []
 
-    match = " AND ".join(f'"{word}"' for word in words)
+    match = f" {operator} ".join(f'"{word}"' for word in words)
     ticker_params = ", ".join("?" for _ in tickers)
     form_params = ", ".join("?" for _ in forms)
     return db.execute(
@@ -81,15 +81,21 @@ def _match_passages(db, words, tickers, forms, k):
     ).fetchall()
 
 
-def search_text(db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300) -> list[dict]:
+def search_text(
+    db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all"
+) -> list[dict]:
+    if mode not in ("all", "any"):
+        raise ValueError(f"unknown mode: {mode}")
+
     words = query_words(query)
     if not words:
         return []
 
+    operator = "AND" if mode == "all" else "OR"
     pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
     items = []
     for passage_id, accession, block, start, end, text, ticker, form, filed in _match_passages(
-        db, words, tickers, forms, k
+        db, words, tickers, forms, k, operator
     ):
         match = pattern.search(text)
         offset = match.start() if match else 0
