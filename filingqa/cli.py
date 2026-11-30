@@ -1,11 +1,13 @@
 import argparse
 import json
 import os
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from filingqa import canonical, store
+from filingqa import canonical, search, store
 
 
 def _load_progress(done: int, total: int, accession: str) -> None:
@@ -99,6 +101,32 @@ def _serve_page(args) -> int:
     return 0
 
 
+def _search(args) -> int:
+    path = Path(args.store)
+    if not path.is_file():
+        print(f"no store: {args.store}", file=sys.stderr)
+        return 1
+
+    try:
+        with closing(store.open_store(path)) as db:
+            items = search.search_text(
+                db, args.query, args.tickers, args.forms,
+                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode,
+            )
+    except sqlite3.Error as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    report = {
+        "query": args.query,
+        "words": search.query_words(args.query),
+        "mode": args.mode,
+        "items": items,
+    }
+    print(canonical(report).decode("utf-8"))
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -129,6 +157,14 @@ def main(argv=None) -> int:
     serve_page.add_argument("--records", type=Path, required=True)
     serve_page.add_argument("--port", type=int, required=True)
     serve_page.add_argument("--web", type=Path, default=Path(__file__).resolve().parents[1] / "web")
+    search_command = commands.add_parser("search")
+    search_command.add_argument("--store", required=True)
+    search_command.add_argument("--query", required=True)
+    search_command.add_argument("--tickers", nargs="+")
+    search_command.add_argument("--forms", nargs="+")
+    search_command.add_argument("--k", type=int, default=5, metavar="1..50")
+    search_command.add_argument("--mode", choices=("all", "any"), default="all")
+    search_command.add_argument("--snippet-chars", type=int, default=300)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -140,6 +176,11 @@ def main(argv=None) -> int:
         return _ask(args)
     if args.command == "serve-page":
         return _serve_page(args)
+    if args.command == "search":
+        if not 1 <= args.k <= 50:
+            print("--k must be between 1 and 50", file=sys.stderr)
+            return 1
+        return _search(args)
 
     if args.root is not None:
         try:
