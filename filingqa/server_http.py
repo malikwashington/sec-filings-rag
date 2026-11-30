@@ -66,7 +66,7 @@ def build_app(records: Path, web: Path) -> Starlette:
             if not path.is_relative_to(records_root) or not path.is_file():
                 raise HTTPException(404)
             body = path.read_text(encoding="utf-8")
-        except (FileNotFoundError, NotADirectoryError):
+        except (OSError, ValueError):
             raise HTTPException(404) from None
         return json_response(json.loads(body))
 
