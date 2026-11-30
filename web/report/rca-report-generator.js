@@ -110,7 +110,7 @@ function cssFor(t) {
 body{font-family:${f.body};background:${c.pageBg};color:${c.text};font-size:14px}
 nav{background:${c.primary};color:${c.navText};padding:10px 24px;position:sticky;top:0;z-index:200;display:flex;align-items:center;flex-wrap:wrap}
 nav .logo{font-weight:700;font-size:15px;color:${c.navText};margin-right:24px;white-space:nowrap;display:inline-flex;align-items:center}
-nav .logo svg{height:20px;width:auto;margin-right:12px}
+nav .logo svg{height:${t.brand.logoHeight || '20px'};width:auto;margin-right:18px}
 nav a{color:${c.navLink};text-decoration:none;margin-right:18px;font-size:12px;white-space:nowrap;padding:4px 0}
 nav a:hover{text-decoration:underline}
 .container{max-width:1200px;margin:24px auto;padding:0 16px}
