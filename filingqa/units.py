@@ -19,3 +19,10 @@ class Unit:
             denominator = "*".join(measure.local for measure in self.denominator)
             return f"{numerator}/{denominator}"
         return numerator
+
+    def is_usd(self) -> bool:
+        return (
+            not self.conflict
+            and not self.denominator
+            and self.numerator == (Measure("http://www.xbrl.org/2003/iso4217", "USD"),)
+        )
