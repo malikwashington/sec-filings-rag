@@ -26,7 +26,7 @@ def copy_fixtures(data: Path, out: Path) -> None:
                 "AND form IN ('10-K', '10-Q') AND lower(filename) LIKE '%.htm%'",
                 (accession,),
             ).fetchall()
-            raw = ROOT / page["raw_path"]
+            raw = data.resolve().parent / page["raw_path"]
             destination = out / "pages" / accession / raw.name
             pages[accession, page["filename"]] = os.path.relpath(destination, ROOT)
             extraction = Path("extractions") / "run3" / f"{accession}.json"
