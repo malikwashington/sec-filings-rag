@@ -453,6 +453,17 @@ def run_pin(args: argparse.Namespace, now: datetime) -> int:
     return 0
 
 
+class Listing:
+    def __init__(self) -> None:
+        self._digest = hashlib.sha256()
+
+    def add(self, accession: str, raw: bytes) -> None:
+        self._digest.update(accession.encode() + b"\0" + hashlib.sha256(raw).digest())
+
+    def hexdigest(self) -> str:
+        return self._digest.hexdigest()
+
+
 def run_check(args: argparse.Namespace, now: datetime) -> int:
     folder = new_run_folder(now)
     entry = {"run": folder.name, "started": now.isoformat(timespec="seconds"), **commit_state(),
