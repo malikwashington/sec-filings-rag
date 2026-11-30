@@ -54,6 +54,10 @@ class _Element:
     unit_id: str | None
     measures: list[Measure] = field(default_factory=list)
     measure_text: list[str] | None = None
+    denominator: list[Measure] = field(default_factory=list)
+    divided: bool = False
+    divide_owner: "_Element | None" = None
+    is_divide_side: bool = False
 
 
 class _UnitParser(HTMLParser):
@@ -80,8 +84,19 @@ class _UnitParser(HTMLParser):
         if in_header and (namespace, local) == (_INSTANCE, "unit"):
             unit_id = dict(attrs).get("id")
         element = _Element(tag, namespaces, in_header, unit_id)
-        if parent and parent.unit_id and (namespace, local) == (_INSTANCE, "measure"):
-            element.measure_text = []
+        if parent and namespace == _INSTANCE:
+            if local == "divide" and parent.unit_id:
+                parent.divided = True
+                parent.measures.clear()
+                element.divide_owner = parent
+            elif parent.divide_owner and local in {"unitnumerator", "unitdenominator"}:
+                element.is_divide_side = True
+                owner = parent.divide_owner
+                element.measures = owner.measures if local == "unitnumerator" else owner.denominator
+            elif local == "measure" and (
+                parent.is_divide_side or (parent.unit_id and not parent.divided)
+            ):
+                element.measure_text = []
         self.elements.append(element)
 
     def handle_data(self, data: str) -> None:
@@ -101,11 +116,14 @@ class _UnitParser(HTMLParser):
             if name:
                 namespace, local = _expand(name, element.namespaces)
                 self.elements[-1].measures.append(Measure(namespace, local))
-        if element.unit_id and element.measures:
+        if element.unit_id and (element.measures or element.divided):
             numerator = tuple(sorted(
                 element.measures, key=lambda measure: (measure.namespace, measure.local)
             ))
-            self.units[element.unit_id] = Unit(numerator, (), False)
+            denominator = tuple(sorted(
+                element.denominator, key=lambda measure: (measure.namespace, measure.local)
+            ))
+            self.units[element.unit_id] = Unit(numerator, denominator, False)
 
 
 def read_units(page: bytes) -> dict[str, Unit]:
