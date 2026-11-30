@@ -115,3 +115,7 @@ def payload(call_id: str, tool: str, result: dict) -> bytes:
         "items": result["items"],
         "left_out": result["left_out"],
     })
+
+
+def handles(result: dict) -> list[str]:
+    return [item["handle"] for item in result["items"] if item["kind"] == "evidence"]
