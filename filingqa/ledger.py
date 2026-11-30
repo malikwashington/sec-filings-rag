@@ -89,18 +89,21 @@ class Ledger:
             db.execute("BEGIN")
             question = db.execute(
                 """
-                SELECT question_id, max_calls, max_chars, expires_at, closed_at
-                FROM questions WHERE key_hash = ?
+                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at,
+                       EXISTS (SELECT 1 FROM spent_questions WHERE question_id = q.question_id)
+                FROM questions AS q WHERE q.key_hash = ?
                 """,
                 (key_hash,),
             ).fetchone()
             if question is None:
                 return "unknown"
-            question_id, max_calls, max_chars, expires_at, closed_at = question
+            question_id, max_calls, max_chars, expires_at, closed_at, spent = question
             if closed_at is not None:
                 return "closed"
             if now >= datetime.fromisoformat(expires_at):
                 return "expired"
+            if spent:
+                return "spent"
 
             # SQLite's length() stops at an embedded NUL in text.
             db.create_function("code_points", 1, len)
@@ -127,18 +130,21 @@ class Ledger:
             db.execute("BEGIN IMMEDIATE")
             question = db.execute(
                 """
-                SELECT question_id, max_calls, max_chars, expires_at, closed_at
-                FROM questions WHERE key_hash = ?
+                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at,
+                       EXISTS (SELECT 1 FROM spent_questions WHERE question_id = q.question_id)
+                FROM questions AS q WHERE q.key_hash = ?
                 """,
                 (key_hash,),
             ).fetchone()
             if question is None:
                 raise Refused("unknown_key")
-            question_id, max_calls, max_chars, expires_at, closed_at = question
+            question_id, max_calls, max_chars, expires_at, closed_at, spent = question
             if closed_at is not None:
                 raise Refused("closed")
             if now >= datetime.fromisoformat(expires_at):
                 raise Refused("expired")
+            if spent:
+                raise Refused("budget_spent")
 
             # SQLite's length() stops at an embedded NUL in text.
             db.create_function("code_points", 1, len)
