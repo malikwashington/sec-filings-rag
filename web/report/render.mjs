@@ -45,6 +45,13 @@ const sectionHeadings = {
   comparison: "Comparison",
 };
 
+const notFoundWordings = {
+  "no evidence served": "No evidence was found for this.",
+  "company not in corpus": "That company is not in the filings available.",
+  "period not covered": "The filings in scope do not cover that period.",
+  "metric not available": "That measure is not available from these filings.",
+};
+
 export function renderReport(record) {
   if (record === null || typeof record !== "object") {
     return '<p class="error">Invalid report record.</p>';
@@ -55,6 +62,13 @@ export function renderReport(record) {
     return `<p class="error">Unsupported record_version: ${escape(version)}</p>`;
   }
 
+  const question = escape(record.question).replaceAll("&#39;", "'");
+  const heading = `<h1>${question}</h1><p>Status: ${escape(record.status)}</p>`;
+  if (record.status === "failed") {
+    return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p></article>`;
+  }
+
+  const outcome = `<p>Outcome: ${escape(record.outcome)}</p>`;
   const sections = record.sections.map(({ kind, blocks }) => {
     const claims = blocks.map(({ parts }) => {
       const content = parts.map(({ text, rendered }) => {
@@ -68,5 +82,14 @@ export function renderReport(record) {
     return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
   }).join("");
 
-  return `<article class="report">${sections}</article>`;
+  const notFound = record.not_found.length > 0
+    ? `<section><h2>Not found</h2><ul>${record.not_found.map(({ reason, subject }) =>
+      `<li>${escape(subject)}: ${notFoundWordings[reason]}</li>`
+    ).join("")}</ul></section>`
+    : "";
+  const rejected = record.rejected.length > 0
+    ? `<p>Rejected claims: ${record.rejected.length}</p>`
+    : "";
+
+  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}</article>`;
 }
