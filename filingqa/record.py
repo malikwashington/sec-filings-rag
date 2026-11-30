@@ -131,11 +131,39 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256",
         "handles", "admitted", "recorded",
     )
+    response = provider_response if isinstance(provider_response, dict) else {}
+    output = response.get("output")
+    if not isinstance(output, list):
+        output = []
+    received = set()
+    for item in output:
+        if (
+            not isinstance(item, dict)
+            or item.get("type") != "mcp_call"
+            or item.get("status") != "completed"
+            or item.get("error", False) is not None
+        ):
+            continue
+        raw = item.get("output")
+        if not isinstance(raw, str):
+            continue
+        try:
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                continue
+            version = payload.get("v")
+            call_id = payload.get("call_id")
+            if type(version) is not int or version != 1 or not isinstance(call_id, str):
+                continue
+            received.add((call_id, hashlib.sha256(canonical(payload)).hexdigest()))
+        except (ValueError, RecursionError):
+            continue
+
     ledger = [
         {
             **{field: entry[field] for field in ledger_fields},
             "matched": entry["disposition"] == "served"
-            and all(handle in evidence for handle in entry["handles"]),
+            and (entry["call_id"], entry["payload_sha256"]) in received,
         }
         for entry in sorted(entries, key=lambda entry: entry["sequence"])
     ]
@@ -145,10 +173,9 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         admitted = min(datetime.fromisoformat(entry["admitted"]) for entry in entries)
         seconds = (max(recorded) - admitted).total_seconds()
 
-    response = provider_response if isinstance(provider_response, dict) else {}
     reply = None
     message = next(
-        (item for item in reversed(response.get("output", []))
+        (item for item in reversed(output)
          if isinstance(item, dict) and item.get("type") == "message"),
         {},
     )
