@@ -8,15 +8,14 @@ class Provider(Protocol):
 def build_request(
     question: str,
     instructions: str,
-    model: str,
     mcp_url: str,
     bearer_token: str,
     key: str,
     allowed_tools: list[str],
     reply_schema: dict,
+    model: str | None = None,
 ) -> dict:
-    return {
-        "model": model,
+    request = {
         "instructions": instructions,
         "input": question,
         "store": False,
@@ -42,3 +41,6 @@ def build_request(
             }
         },
     }
+    if model is not None:
+        request["model"] = model
+    return request
