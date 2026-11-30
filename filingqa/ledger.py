@@ -83,6 +83,44 @@ class Ledger:
             if cursor.rowcount == 0:
                 raise ValueError("Question id or key already exists")
 
+    def key_state(self, key: str, now: datetime) -> str:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("BEGIN")
+            question = db.execute(
+                """
+                SELECT question_id, max_calls, max_chars, expires_at, closed_at
+                FROM questions WHERE key_hash = ?
+                """,
+                (key_hash,),
+            ).fetchone()
+            if question is None:
+                return "unknown"
+            question_id, max_calls, max_chars, expires_at, closed_at = question
+            if closed_at is not None:
+                return "closed"
+            if now >= datetime.fromisoformat(expires_at):
+                return "expired"
+
+            # SQLite's length() stops at an embedded NUL in text.
+            db.create_function("code_points", 1, len)
+            slots_used, chars_used = db.execute(
+                """
+                SELECT COUNT(*), COALESCE(SUM(
+                    CASE WHEN c.recorded IS NULL THEN c.allowance
+                         WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
+                         ELSE 0 END
+                ), 0)
+                FROM calls AS c
+                LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
+                WHERE c.question_id = ?
+                """,
+                (question_id,),
+            ).fetchone()
+        if slots_used >= max_calls or chars_used >= max_chars:
+            return "spent"
+        return "live"
+
     def admit(self, key: str, tool: str, arguments: dict, now: datetime) -> tuple[str, int]:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         with closing(sqlite3.connect(self.path)) as db, db:
