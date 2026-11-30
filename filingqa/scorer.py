@@ -206,3 +206,46 @@ def score_case(db, case: dict, ks=(5, 10), aliases=None) -> dict:
         "pairs": pairs,
         "hit": {str(k): all(pair["hit"][str(k)] for pair in pairs) for k in ks},
     }
+
+
+def score_gold(db, entry: dict, ks=(5, 10), aliases=None) -> dict:
+    intervals = entry["gold"]
+    if not intervals:
+        raise ValueError(f"no gold interval: {entry['id']}")
+
+    aliases = {} if aliases is None else aliases
+    tickers = []
+    for ticker in entry["tickers"]:
+        store_ticker = resolve(db, ticker, aliases)
+        if store_ticker is not None:
+            tickers.append(store_ticker)
+
+    query = " ".join(keywords(entry["question"]))
+    results = search.search_text(db, query, tickers=tickers, forms=None, k=max(ks), mode="any")
+    # The evidence handle carries snippet offsets. Use the stored passage bounds.
+    passages = [
+        db.execute(
+            "SELECT accession, block, start, end FROM passage WHERE passage_id = ?",
+            (item["passage_id"],),
+        ).fetchone()
+        for item in results
+    ]
+
+    found = {}
+    for k in ks:
+        top_passages = passages[:k]
+        found[str(k)] = sum(
+            any(
+                accession == interval["accession"]
+                and block == interval["block"]
+                and max(start, interval["start"]) < min(end, interval["end"])
+                for accession, block, start, end in top_passages
+            )
+            for interval in intervals
+        )
+    return {
+        "id": entry["id"],
+        "gold": len(intervals),
+        "found": found,
+        "hit": {k: count >= 1 for k, count in found.items()},
+    }
