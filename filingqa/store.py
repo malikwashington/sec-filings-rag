@@ -5,7 +5,7 @@ import sqlite3
 import sys
 import time
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -355,7 +355,10 @@ def _scan_extractions(
     return listing.hexdigest(), retained, catalog
 
 
-def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
+def load(
+    extractions: Path, out: Path, allow: Sequence[str],
+    progress: Callable[[int, int, str], None] | None = None,
+) -> dict:
     started = time.perf_counter()
     extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
@@ -392,6 +395,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     unit_rows = []
     accessions = tuple(retained)
     sorted_accessions = sorted(accessions)
+    total = len(sorted_accessions)
     with closing(open_store(check_extraction.CATALOG)) as catalog:
         for accession in accessions:
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
@@ -434,7 +438,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 filing_rows,
             )
-            for accession in sorted_accessions:
+            for done, accession in enumerate(sorted_accessions, start=1):
                 extraction = json.loads(zlib.decompress(retained[accession][1]))
                 insert_extraction(db, accession, extraction)
                 rebuilt = rebuild(db, accession)
@@ -444,6 +448,8 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                 if rebuilt != extraction:
                     raise LoadRefused("order_mismatch")
                 del retained[accession]
+                if progress is not None:
+                    progress(done, total, accession)
 
             db.executemany(
                 """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
