@@ -31,10 +31,15 @@ def copy_fixtures(data: Path, out: Path) -> None:
                 (accession,),
             ).fetchall()
             raw = data.resolve().parent / page["raw_path"]
-            destination = out / "pages" / accession / raw.name
+            destination = out / "pages" / raw.name
             pages[accession, page["filename"]] = destination.relative_to(out).as_posix()
-            extraction = Path("extractions") / "run3" / f"{accession}.json"
-            copies.extend(((raw, destination), (data / extraction, out / extraction)))
+            extraction = f"{accession}.json"
+            copies.extend(
+                (
+                    (raw, destination),
+                    (data / "extractions" / "run3" / extraction, out / "extractions" / extraction),
+                )
+            )
 
         out.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=out) as staging:
@@ -82,7 +87,7 @@ def check_fixtures(out: Path) -> None:
         if check_extraction.run_pin(pin_args, datetime.now(UTC)) != 0:
             raise SystemExit("S1 fixture pinning failed")
 
-        check_args = argparse.Namespace(extractions=out / "extractions" / "run3", limit=None)
+        check_args = argparse.Namespace(extractions=out / "extractions", limit=None)
         if check_extraction.run_check(check_args, datetime.now(UTC)) != 0:
             raise SystemExit("S1 fixture extraction check failed")
 
@@ -99,7 +104,7 @@ def write_manifest(out: Path) -> None:
     manifest = out / "MANIFEST.json"
     files = {}
     for path in out.rglob("*"):
-        if path == manifest or not path.is_file():
+        if path in (manifest, out / "record.json") or not path.is_file():
             continue
         with path.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
