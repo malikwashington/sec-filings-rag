@@ -1,3 +1,6 @@
+import re
+
+
 def validate_reply(reply: object) -> bool:
     if not isinstance(reply, dict) or reply.keys() != {"sections", "not_found"}:
         return False
@@ -53,7 +56,10 @@ def validate_reply(reply: object) -> bool:
             "metric not available",
         ):
             return False
-        if not isinstance(entry["subject"], str) or not entry["subject"]:
+        subject = entry["subject"]
+        if not isinstance(subject, str) or not re.fullmatch(
+            r"[A-Z][A-Z0-9.-]{0,9}|[0-9]{10}-[0-9]{2}-[0-9]{6}", subject
+        ):
             return False
 
     return True
