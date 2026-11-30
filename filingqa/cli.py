@@ -100,7 +100,9 @@ def main(argv=None) -> int:
     load = commands.add_parser("load")
     load.add_argument("--extractions", type=Path, required=True)
     load.add_argument("--out", type=Path, required=True)
-    load.add_argument("--allow", nargs="+", required=True)
+    selection = load.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--allow", nargs="+")
+    selection.add_argument("--allow-file", type=Path)
     load.add_argument("--root", type=Path)
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
@@ -138,8 +140,21 @@ def main(argv=None) -> int:
             print(str(exc), file=sys.stderr)
             return 1
 
+    allow = args.allow
+    if args.allow_file is not None:
+        try:
+            with args.allow_file.open(encoding="utf-8") as source:
+                lines = (line.strip() for line in source)
+                allow = list(dict.fromkeys(line for line in lines if line and not line.startswith("#")))
+        except FileNotFoundError:
+            print(f"no allow file: {args.allow_file}", file=sys.stderr)
+            return 1
+        except (OSError, UnicodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
     try:
-        report = store.load(args.extractions, args.out, args.allow)
+        report = store.load(args.extractions, args.out, allow)
     except store.LoadRefused as exc:
         print(exc.reason, file=sys.stderr)
         return 1
