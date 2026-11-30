@@ -53,6 +53,25 @@ const notFoundWordings = {
 };
 
 export function renderReport(record) {
+  const malformed = '<p class="error">Malformed report record.</p>';
+  try {
+    if (record?.record_version === 1 && (
+      !Array.isArray(record.sections)
+      || !Array.isArray(record.ledger)
+      || !Array.isArray(record.rejected)
+      || !Array.isArray(record.not_found)
+      || record.sections.some((section) => !Array.isArray(section?.blocks)
+        || section.blocks.some((claim) => !Array.isArray(claim?.parts)))
+    )) {
+      return malformed;
+    }
+    return renderRecord(record);
+  } catch {
+    return malformed;
+  }
+}
+
+function renderRecord(record) {
   if (record === null || typeof record !== "object") {
     return '<p class="error">Invalid report record.</p>';
   }
