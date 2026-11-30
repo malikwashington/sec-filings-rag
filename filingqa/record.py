@@ -1,9 +1,13 @@
 import json
+import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import quote as url_quote
 
+from filingqa import canonical
 from filingqa.tools import Scope
 
 
@@ -209,3 +213,18 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "rejected": rejected,
         "not_found": not_found,
     }
+
+
+def write_record(record: dict, folder: Path) -> Path:
+    path = folder / f"{record['question_id']}.json"
+    data = canonical(record)
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = NamedTemporaryFile(dir=folder, delete=False)
+    temporary_path = Path(temporary.name)
+    try:
+        with temporary:
+            temporary.write(data)
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    return path
