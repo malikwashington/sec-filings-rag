@@ -122,6 +122,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("tests/fixtures/s1"), help="fixture directory")
     args = parser.parse_args()
     out = args.out.resolve()
+    for name in ("extractions", "pages", "check_extraction"):
+        try:
+            shutil.rmtree(out / name)
+        except FileNotFoundError:
+            pass
+    for name in ("catalog.sqlite", "page_readings.jsonl", "pins.jsonl", "MANIFEST.json"):
+        (out / name).unlink(missing_ok=True)
+
     copy_fixtures(args.data, out)
     check_fixtures(out)
     write_manifest(out)
