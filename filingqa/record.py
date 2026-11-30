@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from collections.abc import Sequence
@@ -186,6 +187,15 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         ]
         outcome = checked["outcome"]
 
+    key_sha256 = provider_request.get("key_sha256")
+    if "key_sha256" not in provider_request:
+        for tool in provider_request.get("tools", []):
+            if tool.get("type") == "mcp":
+                raw_key = tool.get("headers", {}).get("X-Request-Key")
+                if raw_key is not None:
+                    key_sha256 = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+                    break
+
     return {
         "record_version": 1,
         "question_id": question_id,
@@ -199,7 +209,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "instructions_version": provider_request.get("instructions_version"),
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
-        "key_sha256": provider_request.get("key_sha256"),
+        "key_sha256": key_sha256,
         "store_sha256": next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None),
         "provider_calls": (
             provider_request.get("provider_calls", 1)
