@@ -77,6 +77,23 @@ def _ask(args) -> int:
     return 0
 
 
+def _serve_page(args) -> int:
+    host = "127.0.0.1"
+    try:
+        import uvicorn
+
+        from filingqa import server_http
+
+        app = server_http.build_app(args.records, args.web)
+        report = {"serving": "page", "host": host, "port": args.port}
+        print(canonical(report).decode("utf-8"), flush=True)
+        uvicorn.run(app, host=host, port=args.port, access_log=False)
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -97,6 +114,10 @@ def main(argv=None) -> int:
     ask.add_argument("--records", type=Path, required=True)
     ask.add_argument("--mcp-url", required=True)
     ask.add_argument("--submission-id")
+    serve_page = commands.add_parser("serve-page")
+    serve_page.add_argument("--records", type=Path, required=True)
+    serve_page.add_argument("--port", type=int, required=True)
+    serve_page.add_argument("--web", type=Path, default=Path(__file__).resolve().parents[1] / "web")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -106,6 +127,8 @@ def main(argv=None) -> int:
         return _serve_mcp(args)
     if args.command == "ask":
         return _ask(args)
+    if args.command == "serve-page":
+        return _serve_page(args)
 
     try:
         report = store.load(args.extractions, args.out, args.allow)
