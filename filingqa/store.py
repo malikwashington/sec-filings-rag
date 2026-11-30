@@ -1,0 +1,98 @@
+import sqlite3
+
+
+def create_schema(db: sqlite3.Connection) -> None:
+    statements = (
+        """CREATE TABLE filing (
+            accession TEXT NOT NULL PRIMARY KEY,
+            ticker TEXT,
+            form TEXT,
+            filed TEXT,
+            period_end TEXT,
+            is_amendment INTEGER,
+            sec_url TEXT,
+            page_sha256 TEXT,
+            extraction_sha256 TEXT
+        )""",
+        """CREATE TABLE block (
+            accession TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('prose', 'table')),
+            text TEXT,
+            PRIMARY KEY (accession, ordinal)
+        )""",
+        """CREATE TABLE row (
+            accession TEXT NOT NULL,
+            block INTEGER NOT NULL,
+            row INTEGER NOT NULL,
+            PRIMARY KEY (accession, block, row)
+        )""",
+        """CREATE TABLE cell (
+            accession TEXT NOT NULL,
+            block INTEGER NOT NULL,
+            row INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            colspan INTEGER,
+            rowspan INTEGER,
+            text TEXT,
+            PRIMARY KEY (accession, block, row, position)
+        )""",
+        """CREATE TABLE figure (
+            accession TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            block INTEGER,
+            row INTEGER,
+            position INTEGER,
+            name TEXT,
+            unit_id TEXT,
+            visible INTEGER,
+            value TEXT,
+            skip TEXT,
+            period_start TEXT,
+            period_end TEXT,
+            members TEXT,
+            PRIMARY KEY (accession, ordinal)
+        )""",
+        """CREATE TABLE unit (
+            accession TEXT NOT NULL,
+            unit_id TEXT NOT NULL,
+            numerator TEXT,
+            denominator TEXT,
+            label TEXT,
+            conflict INTEGER,
+            PRIMARY KEY (accession, unit_id)
+        )""",
+        """CREATE TABLE fact (
+            fact_id TEXT NOT NULL PRIMARY KEY,
+            accession TEXT NOT NULL,
+            name TEXT,
+            numerator TEXT,
+            denominator TEXT,
+            unit_label TEXT,
+            period_start TEXT,
+            period_end TEXT,
+            span TEXT,
+            members TEXT,
+            value TEXT,
+            conflict INTEGER
+        )""",
+        """CREATE TABLE fact_figure (
+            fact_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            PRIMARY KEY (fact_id, ordinal)
+        )""",
+        """CREATE TABLE passage (
+            passage_id TEXT NOT NULL PRIMARY KEY,
+            accession TEXT NOT NULL,
+            block INTEGER NOT NULL,
+            start INTEGER NOT NULL,
+            end INTEGER NOT NULL
+        )""",
+        """CREATE VIRTUAL TABLE passage_fts USING fts5(passage_id UNINDEXED, text)""",
+        """CREATE TABLE meta (
+            key TEXT NOT NULL PRIMARY KEY,
+            value TEXT
+        )""",
+    )
+    for statement in statements:
+        db.execute(statement)
