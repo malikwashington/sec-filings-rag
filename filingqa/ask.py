@@ -1,7 +1,7 @@
 import hashlib
 import json
 import secrets
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -162,9 +162,12 @@ def ask(
         ledger.close(question_id, now())
 
     entries = ledger.entries(question_id)
-    evidence = {}
+    if ledger.spent(question_id):
+        failure = "budget_spent"
+
+    evidence = receipt.served_evidence(response, entries) if response is not None else {}
     checked = None
-    if response is not None:
+    if failure is None:
         message = next(
             (item for item in reversed(response.get("output", [])) if item.get("type") == "message"),
             {},
@@ -179,13 +182,9 @@ def ask(
                 reply = json.loads(reply_text)
             except (ValueError, RecursionError):
                 pass
-        evidence = receipt.served_evidence(response, entries)
         checked = check.check(reply, evidence)
         if not checked["schema_ok"]:
             failure = "schema_mismatch"
-
-    if ledger.spent(question_id):
-        failure = "budget_spent"
 
     record_request = dict(
         request,
@@ -207,7 +206,9 @@ def ask(
         submission_id=submission_id,
         key_sha256=hashlib.sha256(key.encode()).hexdigest(),
     )
-    with closing(store.open_store(store_path)) as db:
+    # Failed records have no kept references to resolve against the store.
+    store_context = nullcontext() if failure else closing(store.open_store(store_path))
+    with store_context as db:
         result = record.build_record(
             question, question_id, scope, record_request, response,
             "failed" if failure else "ok", failure, entries, evidence, checked, db, now(),
