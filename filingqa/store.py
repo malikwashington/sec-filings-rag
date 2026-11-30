@@ -164,7 +164,8 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
 def derive_facts(db, accession: str) -> None:
     groups = {}
     for ordinal, name, members, numerator, denominator, start, end, label, value in db.execute(
-        """SELECT f.ordinal, f.name, f.members, u.numerator, u.denominator,
+        """SELECT f.ordinal, f.name, CAST(f.members AS TEXT),
+                  CAST(u.numerator AS TEXT), CAST(u.denominator AS TEXT),
                   f.period_start, f.period_end, u.label, f.value
            FROM figure AS f JOIN unit AS u USING (accession, unit_id)
            WHERE f.accession = ? AND f.value IS NOT NULL AND f.period_end IS NOT NULL
