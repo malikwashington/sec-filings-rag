@@ -437,18 +437,17 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
 
         size = store_path.stat().st_size
         store_sha256 = fingerprint(store_path)
-        report = {
-            "filings": rows["filing"],
-            "rows": rows,
-            "seconds": time.perf_counter() - started,
-            "bytes": size,
-            "filings_without_figures": filings_without_figures,
-            "units": units,
-            "conflicts": conflicts,
-            "store_sha256": store_sha256,
-        }
         os.replace(store_path, out)
     except BaseException:
         store_path.unlink(missing_ok=True)
         raise
-    return report
+    return {
+        "filings": rows["filing"],
+        "rows": rows,
+        "seconds": time.perf_counter() - started,
+        "bytes": size,
+        "filings_without_figures": filings_without_figures,
+        "units": units,
+        "conflicts": conflicts,
+        "store_sha256": store_sha256,
+    }
