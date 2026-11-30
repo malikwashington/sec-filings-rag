@@ -1,4 +1,5 @@
 from decimal import Decimal, InvalidOperation
+from urllib.parse import quote as url_quote
 
 
 def render_fact(db, item) -> dict:
@@ -59,4 +60,42 @@ def render_fact(db, item) -> dict:
         "filed": item["filed"],
         "sec_url": sec_url,
         "location": {"block": block, "row": row, "position": position} if position is not None else None,
+    }
+
+
+def render_text(db, item, start=None, end=None) -> dict:
+    accession, location = item["handle"][2:].split("/")
+    block_number, interval = location.split("@")
+    block = int(block_number)
+    served_start, served_end = map(int, interval.split("-"))
+    start = served_start if start is None else start
+    end = served_end if end is None else end
+
+    block_text, passage_start, passage_end, filed, sec_url = db.execute(
+        """
+        SELECT block.text, passage.start, passage.end, filing.filed, filing.sec_url
+        FROM passage
+        JOIN block ON block.accession = passage.accession AND block.ordinal = passage.block
+        JOIN filing ON filing.accession = passage.accession
+        WHERE passage.accession = ? AND passage.block = ?
+          AND passage.start <= ? AND ? < passage.end
+        """,
+        (accession, block, start, start),
+    ).fetchone()
+
+    quote = block_text[start:end]
+    words = quote.split()
+    parts = (quote,) if len(words) <= 8 else (" ".join(words[:4]), " ".join(words[-4:]))
+    fragment = ",".join(url_quote(part, safe="") for part in parts)
+    return {
+        "kind": "text",
+        "quote": quote,
+        "context": block_text[passage_start:passage_end],
+        "accession": accession,
+        "filed": filed,
+        "sec_url": sec_url,
+        "block": block,
+        "start": start,
+        "end": end,
+        "link": sec_url + "#:~:text=" + fragment,
     }
