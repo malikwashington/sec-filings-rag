@@ -5,7 +5,8 @@ import sys
 import time
 from collections.abc import Sequence
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -155,6 +156,53 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
              figure["name"], figure["unit"], int(figure["visible"]),
              figure["value"], figure["skip"], figure["period_start"], figure["period_end"],
              canonical(figure["members"]).decode("utf-8")),
+        )
+
+
+def derive_facts(db, accession: str) -> None:
+    groups = {}
+    for ordinal, name, members, numerator, denominator, start, end, label, value in db.execute(
+        """SELECT f.ordinal, f.name, f.members, u.numerator, u.denominator,
+                  f.period_start, f.period_end, u.label, f.value
+           FROM figure AS f JOIN unit AS u USING (accession, unit_id)
+           WHERE f.accession = ? AND f.value IS NOT NULL AND f.period_end IS NOT NULL
+             AND u.conflict = 0
+           ORDER BY f.ordinal""",
+        (accession,),
+    ):
+        key = (name, members, numerator, denominator, start, end)
+        groups.setdefault(key, []).append((ordinal, label, value))
+
+    for (name, members, numerator, denominator, start, end), figures in groups.items():
+        identity = [
+            accession, name, json.loads(members),
+            [json.loads(numerator), json.loads(denominator)], start, end,
+        ]
+        fact_id = "F-" + hashlib.sha256(canonical(identity)).hexdigest()[:16]
+        if start is None:
+            span = "instant"
+        else:
+            days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+            if 80 <= days <= 100:
+                span = "quarter"
+            elif 350 <= days <= 380:
+                span = "year"
+            else:
+                span = "other"
+
+        _, label, value = figures[0]
+        first_value = Decimal(value)
+        conflict = any(Decimal(other_value) != first_value for _, _, other_value in figures[1:])
+        db.execute(
+            """INSERT INTO fact (fact_id, accession, name, numerator, denominator, unit_label,
+                                 period_start, period_end, span, members, value, conflict)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (fact_id, accession, name, numerator, denominator, label,
+             start, end, span, members, None if conflict else value, int(conflict)),
+        )
+        db.executemany(
+            "INSERT INTO fact_figure (fact_id, ordinal) VALUES (?, ?)",
+            ((fact_id, ordinal) for ordinal, _, _ in figures),
         )
 
 
@@ -346,6 +394,9 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                VALUES (?, ?, ?, ?, ?, ?)""",
             unit_rows,
         )
+        for accession in sorted(retained):
+            derive_facts(db, accession)
+
         db.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
             (
