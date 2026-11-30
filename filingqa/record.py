@@ -135,19 +135,21 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         admitted = min(datetime.fromisoformat(entry["admitted"]) for entry in entries)
         seconds = (max(recorded) - admitted).total_seconds()
 
-    response = provider_response or {}
+    response = provider_response if isinstance(provider_response, dict) else {}
     reply = None
-    reply_text = [
-        content["text"]
-        for item in response.get("output", [])
-        if isinstance(item, dict) and item.get("type") == "message"
-        for content in item.get("content", [])
-        if isinstance(content, dict) and content.get("type") == "output_text"
-        and isinstance(content.get("text"), str)
-    ]
-    if reply_text:
+    message = next(
+        (item for item in reversed(response.get("output", []))
+         if isinstance(item, dict) and item.get("type") == "message"),
+        {},
+    )
+    reply_text = next(
+        (content.get("text") for content in message.get("content", [])
+         if isinstance(content, dict) and content.get("type") == "output_text"),
+        None,
+    )
+    if isinstance(reply_text, str):
         try:
-            reply = json.loads("".join(reply_text))
+            reply = json.loads(reply_text)
         except (ValueError, RecursionError):
             pass
 
@@ -180,7 +182,6 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         ]
         outcome = checked["outcome"]
 
-    question_entry = entries[0] if entries else {}
     return {
         "record_version": 1,
         "question_id": question_id,
@@ -194,7 +195,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "instructions_version": provider_request.get("instructions_version"),
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
-        "key_sha256": question_entry.get("key_sha256", question_entry.get("key_hash")),
+        "key_sha256": provider_request.get("key_sha256"),
         "store_sha256": next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None),
         "provider_calls": (
             provider_request.get("provider_calls", 1)
