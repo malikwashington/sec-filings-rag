@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 import time
+import zlib
 from collections.abc import Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime
@@ -332,7 +333,7 @@ class LoadRefused(Exception):
 
 def _scan_extractions(
     extractions: Path, allow: Sequence[str]
-) -> tuple[str, dict[str, bytes], dict[str, str]]:
+) -> tuple[str, dict[str, tuple[str, bytes]], dict[str, str]]:
     if not allow:
         raise LoadRefused("empty_allowlist")
 
@@ -347,7 +348,7 @@ def _scan_extractions(
         raw = path.read_bytes()
         listing.add(accession, raw)
         if accession in allowlisted:
-            retained[accession] = raw
+            retained[accession] = (hashlib.sha256(raw).hexdigest(), zlib.compress(raw, 1))
 
     if allowlisted - retained.keys():
         raise LoadRefused("not_in_listing")
@@ -389,8 +390,10 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
 
     filing_rows = []
     unit_rows = []
+    accessions = tuple(retained)
+    sorted_accessions = sorted(accessions)
     with closing(open_store(check_extraction.CATALOG)) as catalog:
-        for accession, raw in retained.items():
+        for accession in accessions:
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
             page_sha256 = hashlib.sha256(page).hexdigest()
             if page_sha256 != pins[accession]["page_sha256"]:
@@ -414,7 +417,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
             ticker = tickers.partition(",")[0]
             filing_rows.append((
                 accession, ticker, form, filed, period_end, is_amendment, sec_url,
-                page_sha256, hashlib.sha256(raw).hexdigest(),
+                page_sha256, retained[accession][0],
             ))
 
     with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as temporary:
@@ -431,8 +434,8 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 filing_rows,
             )
-            for accession in sorted(retained):
-                extraction = json.loads(retained[accession])
+            for accession in sorted_accessions:
+                extraction = json.loads(zlib.decompress(retained[accession][1]))
                 insert_extraction(db, accession, extraction)
                 rebuilt = rebuild(db, accession)
                 reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
@@ -440,13 +443,14 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                     raise LoadRefused("digest_mismatch")
                 if rebuilt != extraction:
                     raise LoadRefused("order_mismatch")
+                del retained[accession]
 
             db.executemany(
                 """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
                    VALUES (?, ?, ?, ?, ?, ?)""",
                 unit_rows,
             )
-            for accession in sorted(retained):
+            for accession in sorted_accessions:
                 derive_facts(db, accession)
 
             search.build_passages(db)
@@ -474,7 +478,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
             )]
             conflicts = db.execute("SELECT COUNT(*) FROM fact WHERE conflict = 1").fetchone()[0]
 
-        units = {accession: {} for accession in retained}
+        units = {accession: {} for accession in accessions}
         for accession, unit_id, _, _, label, _ in unit_rows:
             units[accession][unit_id] = label
 
