@@ -19,6 +19,19 @@ import check_extraction
 import page_truth
 
 
+def use_root(root: Path) -> None:
+    catalog = root / "data" / "catalog.sqlite"
+    if not catalog.is_file():
+        raise ValueError(f"no catalog under {root}")
+
+    audit = root / "audit"
+    check_extraction.ROOT = root
+    check_extraction.CATALOG = catalog
+    check_extraction.AUDIT = audit / "check_extraction"
+    check_extraction.PINS = audit / "page_readings.jsonl"
+    check_extraction.PIN_LOG = audit / "pins.jsonl"
+
+
 def create_schema(db: sqlite3.Connection) -> None:
     statements = (
         """CREATE TABLE filing (
