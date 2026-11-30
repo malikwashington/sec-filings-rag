@@ -104,15 +104,18 @@ const assertThemeValues = (theme) => {
 
 function cssFor(t) {
   const c = t.colors, k = t.code, f = t.fonts;
+  const hf = f.heading || f.body;
   const tone = (name) => t.tones[name];
   return `*{box-sizing:border-box;margin:0;padding:0}
 body{font-family:${f.body};background:${c.pageBg};color:${c.text};font-size:14px}
 nav{background:${c.primary};color:${c.navText};padding:10px 24px;position:sticky;top:0;z-index:200;display:flex;align-items:center;flex-wrap:wrap}
-nav .logo{font-weight:700;font-size:15px;color:${c.navText};margin-right:24px;white-space:nowrap}
+nav .logo{font-weight:700;font-size:15px;color:${c.navText};margin-right:24px;white-space:nowrap;display:inline-flex;align-items:center}
+nav .logo svg{height:20px;width:auto;margin-right:12px}
 nav a{color:${c.navLink};text-decoration:none;margin-right:18px;font-size:12px;white-space:nowrap;padding:4px 0}
 nav a:hover{text-decoration:underline}
 .container{max-width:1200px;margin:24px auto;padding:0 16px}
 .section{background:${c.surface};margin-bottom:24px;padding:28px 32px;border-radius:8px;box-shadow:0 2px 10px ${c.shadow}}
+h1,h2,h3{font-family:${hf}}
 h1{color:${c.primary};font-size:22px;margin-bottom:6px}
 h2{color:${c.primary};font-size:17px;border-bottom:2px solid ${c.accent};padding-bottom:8px;margin-bottom:18px}
 h3{color:${c.primaryDark};font-size:14px;margin:18px 0 8px}
@@ -590,8 +593,10 @@ function buildNav(theme, toolName, present, custom) {
     ...NAV_LABELS.filter(([id]) => present.has(id)),
     ...custom.map(s => [s.id, s.heading])
   ].map(([id, label]) => `<a href="#${esc(id)}">${esc(label)}</a>`);
-  const logo = [theme.brand.name, toolName, '—', theme.brand.reportLabel].filter(Boolean).join(' ');
-  return `<nav>\n  <span class="logo">${esc(logo)}</span>\n  ${links.join('\n  ')}\n</nav>`;
+  // brand.logoSvg is inline SVG from the theme file (trusted, like the rest of the theme); it replaces the name.
+  const mark = typeof theme.brand.logoSvg === 'string' && theme.brand.logoSvg.trim().startsWith('<svg') ? theme.brand.logoSvg : '';
+  const logo = [mark ? '' : theme.brand.name, toolName, '—', theme.brand.reportLabel].filter(Boolean).join(' ');
+  return `<nav>\n  <span class="logo">${mark}${esc(logo)}</span>\n  ${links.join('\n  ')}\n</nav>`;
 }
 
 // ---------------------------------------------------------------------------
