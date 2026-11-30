@@ -72,7 +72,7 @@ def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
         if store_ticker is None:
             missing.append(ticker)
         else:
-            resolved.append(store_ticker)
+            resolved.append((ticker, store_ticker))
     if not resolved:
         return dict(row, status="skipped", skip_reason="company_not_in_store")
 
@@ -81,9 +81,9 @@ def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
     limit = max(ks)
     all_results = search.search_text(db, query, tickers=None, forms=None, k=limit, mode="all")
     any_results = search.search_text(db, query, tickers=None, forms=None, k=limit, mode="any")
-    fields = ("ticker", "accession", "form", "filed", "passage_id")
+    fields = ("accession", "form", "filed", "passage_id")
     unscoped = [
-        {"rank": rank, **{field: item[field] for field in fields}}
+        {"rank": rank, "ticker": item["ticker"], **{field: item[field] for field in fields}}
         for rank, item in enumerate(any_results, start=1)
     ]
 
@@ -93,7 +93,51 @@ def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
         GROUP BY filing.ticker"""
     ))
     total = sum(counts.values())
-    shares = [counts.get(ticker, 0) / total if total else 0.0 for ticker in resolved]
+    store_tickers = [store_ticker for _, store_ticker in resolved]
+    shares = [counts.get(ticker, 0) / total if total else 0.0 for ticker in store_tickers]
+
+    companies = []
+    for ticker, store_ticker in resolved:
+        expected = expected_filings(db, store_ticker, row["period"])
+        scoped = search.search_text(db, query, tickers=[store_ticker], forms=None, k=limit, mode="any")
+        results = [
+            {"rank": rank, **{field: item[field] for field in fields}}
+            for rank, item in enumerate(scoped, start=1)
+        ]
+        filing_hit = filing_chance = None
+        if expected is not None:
+            expected_accessions = set(expected)
+            passage_counts = db.execute(
+                """SELECT passage.accession, COUNT(*)
+                FROM passage JOIN filing USING (accession)
+                WHERE filing.ticker = ?
+                GROUP BY passage.accession""",
+                (store_ticker,),
+            )
+            expected_count = sum(
+                count for accession, count in passage_counts if accession in expected_accessions
+            )
+            company_count = counts.get(store_ticker, 0)
+            share = expected_count / company_count if company_count else 0.0
+            filing_hit = {
+                str(k): any(item["accession"] in expected_accessions for item in results[:k])
+                for k in ks
+            }
+            filing_chance = {str(k): 1 - (1 - share) ** k for k in ks}
+        companies.append({
+            "ticker": ticker,
+            "store_ticker": store_ticker,
+            "expected_filings": expected,
+            "results": results,
+            "filing_hit": filing_hit,
+            "filing_chance": filing_chance,
+        })
+
+    filing_hit = filing_chance = None
+    if all(company["expected_filings"] is not None for company in companies):
+        filing_hit = {str(k): all(company["filing_hit"][str(k)] for company in companies) for k in ks}
+        filing_chance = {str(k): prod(company["filing_chance"][str(k)] for company in companies) for k in ks}
+
     return dict(
         row,
         status="scored",
@@ -104,8 +148,11 @@ def score_question(db, question: dict, ks=(5, 10), aliases=None) -> dict:
         missing=missing,
         unscoped=unscoped,
         company_hit={
-            str(k): set(resolved).issubset(item["ticker"] for item in unscoped[:k])
+            str(k): set(store_tickers).issubset(item["ticker"] for item in unscoped[:k])
             for k in ks
         },
         company_chance={str(k): prod(1 - (1 - share) ** k for share in shares) for k in ks},
+        companies=companies,
+        filing_hit=filing_hit,
+        filing_chance=filing_chance,
     )
