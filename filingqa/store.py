@@ -393,6 +393,8 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
             reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
             if reading_sha256 != pins[accession]["reading_sha256"]:
                 raise LoadRefused("digest_mismatch")
+            if rebuilt != extraction:
+                raise LoadRefused("order_mismatch")
 
         db.executemany(
             """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
