@@ -1,7 +1,7 @@
 import hashlib
 import json
 import secrets
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -206,9 +206,7 @@ def ask(
         submission_id=submission_id,
         key_sha256=hashlib.sha256(key.encode()).hexdigest(),
     )
-    # Failed records have no kept references to resolve against the store.
-    store_context = nullcontext() if failure else closing(store.open_store(store_path))
-    with store_context as db:
+    with closing(store.open_store(store_path)) as db:
         result = record.build_record(
             question, question_id, scope, record_request, response,
             "failed" if failure else "ok", failure, entries, evidence, checked, db, now(),
