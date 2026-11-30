@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -15,3 +16,54 @@ class ToolError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+def validate(tool: str, arguments: object) -> dict:
+    if tool == "get_facts":
+        required = {"tickers", "metric", "span"}
+        optional = "period_end"
+    elif tool == "search_text":
+        required = {"query", "tickers"}
+        optional = "k"
+    else:
+        raise ToolError("unknown_tool", f"Unknown tool {tool!r}")
+
+    if not isinstance(arguments, dict):
+        raise ToolError("bad_arguments", "Arguments must be a dict")
+    if not required <= arguments.keys() <= required | {optional}:
+        raise ToolError("bad_arguments", f"Missing or unexpected arguments for {tool}")
+
+    tickers = arguments["tickers"]
+    if (
+        not isinstance(tickers, list)
+        or not 1 <= len(tickers) <= 20
+        or not all(isinstance(ticker, str) for ticker in tickers)
+    ):
+        raise ToolError("bad_arguments", "tickers must be a list of 1 to 20 strings")
+
+    if tool == "get_facts":
+        if not isinstance(arguments["metric"], str):
+            raise ToolError("bad_arguments", "metric must be a string")
+        span = arguments["span"]
+        if not isinstance(span, str) or span not in ("year", "quarter"):
+            raise ToolError("bad_arguments", "span must be year or quarter")
+        period_end = arguments.get("period_end")
+        if period_end is not None:
+            message = "period_end must be a real date in YYYY-MM-DD format or None"
+            if not isinstance(period_end, str):
+                raise ToolError("bad_arguments", message)
+            try:
+                parsed = date.fromisoformat(period_end)
+            except ValueError:
+                raise ToolError("bad_arguments", message) from None
+            if parsed.isoformat() != period_end:
+                raise ToolError("bad_arguments", message)
+        return {**arguments, "period_end": period_end}
+
+    query = arguments["query"]
+    if not isinstance(query, str) or not 1 <= len(query) <= 200:
+        raise ToolError("bad_arguments", "query must be a string of 1 to 200 characters")
+    k = arguments.get("k", 5)
+    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= 10:
+        raise ToolError("bad_arguments", "k must be an integer from 1 to 10")
+    return {**arguments, "k": k}
