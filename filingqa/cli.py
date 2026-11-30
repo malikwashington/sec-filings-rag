@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -117,6 +118,14 @@ def _search(args) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
+    if args.text:
+        if not items:
+            print("no results")
+        for rank, item in enumerate(items, start=1):
+            snippet = re.sub(r"\s+", " ", item["text"])
+            print(rank, item["ticker"], item["form"], item["filed"], item["handle"], snippet, sep="\t")
+        return 0
+
     report = {
         "query": args.query,
         "words": search.query_words(args.query),
@@ -165,6 +174,7 @@ def main(argv=None) -> int:
     search_command.add_argument("--k", type=int, default=5, metavar="1..50")
     search_command.add_argument("--mode", choices=("all", "any"), default="all")
     search_command.add_argument("--snippet-chars", type=int, default=300)
+    search_command.add_argument("--text", action="store_true")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
