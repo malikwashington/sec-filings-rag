@@ -71,6 +71,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -420,9 +421,14 @@ def catalog_pages() -> list[tuple[str, str]]:
     return rows
 
 
+_run_pins: ContextVar[dict[str, dict] | None] = ContextVar("_run_pins", default=None)
+
+
 def expected_accessions() -> tuple[list[str], dict[str, str]]:
     """The accessions in run_check order and the page path for each catalogued accession."""
-    pins, _ = trusted_pins()
+    pins = _run_pins.get()
+    if pins is None:
+        pins, _ = trusted_pins()
     catalog = dict(catalog_pages())
     return sorted(catalog.keys() | pins.keys()), catalog
 
@@ -477,7 +483,7 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
              "extractions": str(args.extractions), "limit": args.limit, "status": "crashed"}
     results: dict[str, dict] = {}
     logged = 0
-    listing = hashlib.sha256()      # over each extraction file's name and bytes, so the run names what it judged
+    listing = Listing()
     try:
         try:
             pins, entry["pins_sha256"] = trusted_pins()
@@ -485,8 +491,9 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
             entry.update(status="refused", error=str(refusal))
             print(f"refused: {refusal}", file=sys.stderr)
             return 1
-        catalog = dict(catalog_pages())
-        expected = sorted(catalog.keys() | pins.keys())
+        # Use the same pin snapshot for visit order, verdicts, and the audit digest.
+        with _run_pins.set(pins):
+            expected, catalog = expected_accessions()
         with (folder / "failures.jsonl").open("w", encoding="utf-8") as failures:
             for accession in expected[:args.limit]:
                 path = args.extractions / f"{accession}.json"
@@ -496,7 +503,7 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
                     result = failed("absent", "no extraction file")
                 else:
                     raw = path.read_bytes()
-                    listing.update(accession.encode() + b"\0" + hashlib.sha256(raw).digest())
+                    listing.add(accession, raw)
                     try:
                         extraction: object = json.loads(raw.decode("utf-8"))
                     except BAD_INPUT as error:      # not JSON, not UTF-8, a number too long, nesting too deep
