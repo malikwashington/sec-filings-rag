@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from uuid import uuid4
 
 from mcp import ClientSession
@@ -7,6 +8,25 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from filingqa import canonical
+
+
+def _substitute_handles(value, calls: list[dict]):
+    if isinstance(value, dict):
+        return {key: _substitute_handles(item, calls) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_substitute_handles(item, calls) for item in value]
+    if isinstance(value, str):
+        match = re.fullmatch(r"\$handle:(-?[0-9]+):(-?[0-9]+)", value)
+        if match:
+            call_index, item_index = map(int, match.groups())
+            if call_index < 0 or item_index < 0:
+                raise ValueError(f"Invalid handle reference {value}")
+            try:
+                payload = json.loads(calls[call_index]["output"])
+                return payload["items"][item_index]["handle"]
+            except (IndexError, KeyError, TypeError) as exc:
+                raise ValueError(f"Invalid handle reference {value}") from exc
+    return value
 
 
 class ScriptedProvider:
@@ -18,9 +38,11 @@ class ScriptedProvider:
         self.calls += 1
         tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
         output = asyncio.run(self._run_calls(tool))
+        calls = [item for item in output if item["type"] == "mcp_call"]
+        reply = _substitute_handles(self.script["reply"], calls)
         output.append({
             "type": "message",
-            "content": [{"type": "output_text", "text": json.dumps(self.script["reply"])}],
+            "content": [{"type": "output_text", "text": canonical(reply).decode("utf-8")}],
         })
         return {"output": output}
 
