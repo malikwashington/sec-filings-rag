@@ -12,6 +12,10 @@ from filingqa import canonical
 from filingqa.tools import Scope
 
 
+def _sec_url(url: str | None) -> str | None:
+    return url if url and url.startswith("https://www.sec.gov/") else None
+
+
 def render_fact(db, item) -> dict:
     accession = item["accession"]
     company, sec_url, block, row, position, cell_text, figure_count = db.execute(
@@ -68,7 +72,7 @@ def render_fact(db, item) -> dict:
         "period_end": item["period_end"],
         "accession": accession,
         "filed": item["filed"],
-        "sec_url": sec_url,
+        "sec_url": _sec_url(sec_url),
         "location": {"block": block, "row": row, "position": position} if position is not None else None,
     }
 
@@ -93,6 +97,7 @@ def render_text(db, item, start=None, end=None) -> dict:
         (accession, block, start, start),
     ).fetchone()
 
+    sec_url = _sec_url(sec_url)
     quote = block_text[start:end]
     words = quote.split()
     parts = (quote,) if len(words) <= 8 else (" ".join(words[:4]), " ".join(words[-4:]))
@@ -108,7 +113,7 @@ def render_text(db, item, start=None, end=None) -> dict:
         "block": block,
         "start": start,
         "end": end,
-        "link": sec_url + "#:~:text=" + fragment,
+        "link": sec_url + "#:~:text=" + fragment if sec_url is not None else None,
     }
 
 
