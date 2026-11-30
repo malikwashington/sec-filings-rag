@@ -1,8 +1,12 @@
+import hashlib
+import json
 import secrets
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
+from . import check, receipt, record, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -135,6 +139,8 @@ def ask(
         settings.get("key_ttl_seconds", 300),
         now(),
     )
+    response = None
+    failure = None
     try:
         request = build_request(
             question,
@@ -147,12 +153,63 @@ def ask(
             model=settings.get("model"),
         )
         try:
-            provider.create_response(request)
+            response = provider.create_response(request)
         except Exception:
-            return {
-                "question_id": question_id, "provider_calls": 1,
-                "status": "failed", "failure": "provider_error",
-            }
+            failure = "provider_error"
     finally:
         ledger.close(question_id, now())
-    return {"question_id": question_id, "provider_calls": 1, "status": "ok"}
+
+    entries = ledger.entries(question_id)
+    evidence = {}
+    checked = None
+    if response is not None:
+        message = next(
+            (item for item in reversed(response.get("output", [])) if item.get("type") == "message"),
+            {},
+        )
+        reply_text = next(
+            (part.get("text") for part in message.get("content", []) if part.get("type") == "output_text"),
+            None,
+        )
+        reply = None
+        if isinstance(reply_text, str):
+            try:
+                reply = json.loads(reply_text)
+            except (ValueError, RecursionError):
+                pass
+        evidence = receipt.served_evidence(response, entries)
+        checked = check.check(reply, evidence)
+        if not checked["schema_ok"]:
+            failure = "schema_mismatch"
+
+    if ledger.spent(question_id):
+        failure = "budget_spent"
+
+    record_request = dict(
+        request,
+        tools=[
+            {
+                **tool,
+                "headers": {
+                    name: value for name, value in tool["headers"].items()
+                    if name != "X-Request-Key"
+                },
+            }
+            for tool in request["tools"]
+        ],
+        instructions_version=settings.get("instructions_version"),
+        settings={
+            "max_tool_calls": settings.get("max_tool_calls", 8),
+            "max_result_chars": settings.get("max_result_chars", 24000),
+        },
+        submission_id=submission_id,
+        key_sha256=hashlib.sha256(key.encode()).hexdigest(),
+    )
+    with closing(store.open_store(store_path)) as db:
+        result = record.build_record(
+            question, question_id, scope, record_request, response,
+            "failed" if failure else "ok", failure, entries, evidence, checked, db, now(),
+        )
+    record.write_record(result, records)
+    ledger.store_record(submission_id, result)
+    return result
