@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from filingqa import canonical
 from filingqa.units import read_units
@@ -318,7 +319,10 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                 page_sha256, hashlib.sha256(raw).hexdigest(),
             ))
 
-    with closing(sqlite3.connect(out)) as db, db:
+    with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as temporary:
+        store_path = Path(temporary.name)
+
+    with closing(sqlite3.connect(store_path)) as db, db:
         db.execute("BEGIN")
         create_schema(db)
         db.executemany(
@@ -328,6 +332,10 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             filing_rows,
         )
+        for accession in sorted(retained):
+            extraction = json.loads(retained[accession])
+            insert_extraction(db, accession, extraction)
+
         db.executemany(
             """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -360,8 +368,8 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     for accession, unit_id, _, _, label, _ in unit_rows:
         units[accession][unit_id] = label
 
-    size = out.stat().st_size
-    store_sha256 = fingerprint(out)
+    size = store_path.stat().st_size
+    store_sha256 = fingerprint(store_path)
     return {
         "filings": rows["filing"],
         "rows": rows,
