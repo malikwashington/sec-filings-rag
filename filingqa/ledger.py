@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+from filingqa import canonical
 from filingqa.tools import Scope
 
 
@@ -53,6 +54,9 @@ class Ledger:
                 CREATE TABLE IF NOT EXISTS submissions (
                     submission_id TEXT PRIMARY KEY NOT NULL,
                     record TEXT
+                );
+                CREATE TABLE IF NOT EXISTS spent_questions (
+                    question_id TEXT PRIMARY KEY NOT NULL
                 );
                 COMMIT;
             """)
@@ -115,6 +119,8 @@ class Ledger:
             ).fetchone()
             allowance = min(6000, max_chars - chars_used)
             if slots_used >= max_calls or allowance <= 0:
+                self._mark_spent(db, question_id)
+                db.commit()
                 raise Refused("budget_spent")
 
             call_id = uuid4().hex
@@ -227,3 +233,50 @@ class Ledger:
             if entry["handles"] is not None:
                 entry["handles"] = json.loads(entry["handles"])
         return entries
+
+    def reserve_submission(self, submission_id: str, question: str, scope: Scope,
+                           now: datetime) -> bool:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            cursor = db.execute(
+                """
+                INSERT INTO submissions (submission_id) VALUES (?)
+                ON CONFLICT (submission_id) DO NOTHING
+                """,
+                (submission_id,),
+            )
+            return cursor.rowcount == 1
+
+    def store_record(self, submission_id: str, record: dict) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "UPDATE submissions SET record = ? WHERE submission_id = ?",
+                (canonical(record).decode(), submission_id),
+            )
+
+    def stored_record(self, submission_id: str) -> dict | None:
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT record FROM submissions WHERE submission_id = ?", (submission_id,),
+            ).fetchone()
+        return json.loads(row[0]) if row is not None and row[0] is not None else None
+
+    def spent(self, question_id: str) -> bool:
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT 1 FROM spent_questions WHERE question_id = ?", (question_id,),
+            ).fetchone()
+        return row is not None
+
+    def mark_spent(self, question_id: str) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            self._mark_spent(db, question_id)
+
+    @staticmethod
+    def _mark_spent(db: sqlite3.Connection, question_id: str) -> None:
+        db.execute(
+            """
+            INSERT INTO spent_questions (question_id) VALUES (?)
+            ON CONFLICT (question_id) DO NOTHING
+            """,
+            (question_id,),
+        )
