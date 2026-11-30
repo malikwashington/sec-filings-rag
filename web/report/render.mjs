@@ -38,6 +38,13 @@ export function renderText(rendered) {
     + `<details><summary>Surrounding passage</summary>${escape(context)}</details>`;
 }
 
+const sectionHeadings = {
+  summary: "Summary",
+  figures: "Figures",
+  discussion: "Discussion",
+  comparison: "Comparison",
+};
+
 export function renderReport(record) {
   if (record === null || typeof record !== "object") {
     return '<p class="error">Invalid report record.</p>';
@@ -48,5 +55,18 @@ export function renderReport(record) {
     return `<p class="error">Unsupported record_version: ${escape(version)}</p>`;
   }
 
-  return '<article class="report"></article>';
+  const sections = record.sections.map(({ kind, blocks }) => {
+    const claims = blocks.map(({ parts }) => {
+      const content = parts.map(({ text, rendered }) => {
+        if (text !== undefined) {
+          return escape(text);
+        }
+        return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
+      }).join("");
+      return `<p>${content}</p>`;
+    }).join("");
+    return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
+  }).join("");
+
+  return `<article class="report">${sections}</article>`;
 }
