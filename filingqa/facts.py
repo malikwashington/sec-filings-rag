@@ -18,6 +18,8 @@ def load_metrics(path: Path) -> dict:
                 raise ValueError(f"metric {name!r} is missing {field}")
         if metric["kind"] not in ("duration", "instant"):
             raise ValueError(f"metric {name!r} has invalid kind")
+        if not isinstance(metric["unit"], str) or not metric["unit"]:
+            raise ValueError(f"metric {name!r} unit must be a non-empty string")
         if metric["rule"] not in ("first", "largest"):
             raise ValueError(f"metric {name!r} has invalid rule")
 
