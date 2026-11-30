@@ -15,6 +15,7 @@ from filingqa.units import read_units
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_extraction
+import page_truth
 
 
 def create_schema(db: sqlite3.Connection) -> None:
@@ -388,6 +389,10 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
         for accession in sorted(retained):
             extraction = json.loads(retained[accession])
             insert_extraction(db, accession, extraction)
+            rebuilt = rebuild(db, accession)
+            reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
+            if reading_sha256 != pins[accession]["reading_sha256"]:
+                raise LoadRefused("digest_mismatch")
 
         db.executemany(
             """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
