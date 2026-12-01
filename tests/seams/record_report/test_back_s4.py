@@ -1,5 +1,6 @@
 """S4 record_report back: the real JavaScript consumers read a calculated record."""
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -65,7 +66,8 @@ process.stdout.write(JSON.stringify({{plain: renderReport(record), body: renderB
         result = json.loads(completed.stdout)
         self.assertIn("computed by us", result["plain"])
         self.assertIn("USD (computed by us", result["plain"])
-        self.assertIn("printed as \"Operating income\"", result["plain"])
+        visible_body = unescape(re.sub(r"<[^>]+>", "", result["body"]))
+        self.assertIn('printed as "Operating income"', visible_body)
         self.assertIn("14,592,000,000", result["body"])
         self.assertIn("Computed figures are our arithmetic on the filing's tagged figures. "
                       "They are not the company's own adjusted measures.", unescape(result["body"]))
