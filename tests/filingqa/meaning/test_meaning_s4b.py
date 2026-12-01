@@ -965,6 +965,51 @@ class PrintedPlacesTests(StoreCase):
         self.assertEqual(self.db.total_changes, before)
 
 
+class SparseCellPositionTests(StoreCase):
+    @classmethod
+    def specs(cls):
+        return [filing(ACC_ONE, "AAA", [NOTE, table(
+            ["", "Prior year", ("", 2), "Current year"],
+            ["Widgets", "", "", "", fig("test:Single", "10")],
+            ["Widgets", "", "", "", fig("test:Missing", "20")],
+            ["Widgets", "", "", "", (fig("test:Prior", "30"), 2),
+             "", "", (fig("test:Current", "40"), 2)],
+        )])]
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with sqlite3.connect(cls.path) as writable:
+            # Keep the loader's stored positions while removing the padding cells.
+            writable.execute("DELETE FROM cell WHERE row > 0 AND text = ''")
+            writable.execute("DELETE FROM cell WHERE row = 2 AND position = 4")
+        writable.close()
+
+    def test_printed_place_uses_the_stored_position(self):
+        places = self.meaning.printed_places(self.db, self.fact("test:Single"))
+        self.assertEqual([(p["row_label"], p["row"], p["position"]) for p in places],
+                         [("Widgets", 1, 4)])
+
+    def test_check_accepts_the_sparse_rows_label(self):
+        self.assert_passes(self.check({"label": WIDGETS}, "test:Single"), "Widgets")
+
+    def test_figure_without_its_cell_has_no_printed_label(self):
+        fact_id = self.fact("test:Missing")
+        with self.subTest("printed_places"):
+            self.assertEqual(self.meaning.printed_places(self.db, fact_id), [])
+        with self.subTest("check"):
+            self.assert_refused(self.meaning.check(self.db, {"label": WIDGETS}, fact_id),
+                                "no printed label")
+
+    def test_two_figures_each_use_their_own_cell(self):
+        for tag, position, heading in (("test:Prior", 4, "Prior year"),
+                                       ("test:Current", 7, "Current year")):
+            with self.subTest(position=position):
+                places = self.meaning.printed_places(self.db, self.fact(tag))
+                self.assertEqual([(p["row"], p["position"], p["column_headings"]) for p in places],
+                                 [(3, position, [heading])])
+
+
 # --------------------------------------------------------------------------------------------
 # ME3: the statement a table belongs to
 # --------------------------------------------------------------------------------------------
