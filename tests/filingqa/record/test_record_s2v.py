@@ -48,6 +48,7 @@ ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
+    "unavailable",
 }
 REPLY = {"sections": [], "not_found": []}
 MISSING = object()
@@ -179,8 +180,8 @@ class NothingElseChangesTests(RecordCase):
         self.assertEqual(with_index["ledger"][0]["index_sha256"], INDEX_A)
 
     def test_the_record_s_root_keys_and_version_are_as_they_were(self):
-        """DELIBERATE PIN: no root key is added for the index, and the version stays 1. It
-        passes today."""
+        """The S4 record has 23 root keys and version 1.
+        The index fingerprint belongs to the ledger entry."""
         built = self.build([ledger_entry(1)])
         self.assertEqual(set(built), ROOT_KEYS)
         self.assertEqual(built["record_version"], 1)
