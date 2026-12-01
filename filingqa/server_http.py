@@ -1,5 +1,8 @@
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from stat import S_ISREG
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -7,10 +10,50 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
+from filingqa import canonical, store
 
-def build_app(records: Path, web: Path) -> Starlette:
+
+def _read_companies(path: Path) -> dict:
+    with closing(store.open_store(path)) as db:
+        db.execute("BEGIN")
+        tables = {name for (name,) in db.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('filing', 'company')"
+        )}
+        if "filing" not in tables:
+            raise sqlite3.OperationalError("missing filing table")
+        named = "company" in tables
+        names = dict(db.execute("SELECT ticker, MIN(name) FROM company GROUP BY ticker")) if named else {}
+        companies = {}
+        for ticker, form, count, first, last in db.execute(
+            """SELECT ticker, form, COUNT(*), MIN(filed), MAX(filed)
+               FROM filing GROUP BY ticker, form ORDER BY ticker"""
+        ):
+            entry = companies.get(ticker)
+            if entry is None:
+                entry = companies[ticker] = {
+                    "ticker": ticker, "name": names.get(ticker, ticker), "forms": {},
+                    "first_filed": first, "last_filed": last,
+                }
+            form = form.removesuffix("/A")
+            entry["forms"][form] = entry["forms"].get(form, 0) + count
+            entry["first_filed"] = min(entry["first_filed"], first)
+            entry["last_filed"] = max(entry["last_filed"], last)
+    return {"companies": list(companies.values()), "named": named}
+
+
+def _store_stamp(path: Path) -> tuple[int, int, int]:
+    info = path.stat()
+    if not S_ISREG(info.st_mode):
+        raise OSError("store path is not a regular file")
+    return info.st_size, info.st_mtime_ns, info.st_ino
+
+
+def build_app(records: Path, web: Path, asker=None, store_path=None, options=None) -> Starlette:
     root = web.resolve()
     records_root = records.resolve()
+    if store_path is not None:
+        store_path = Path(store_path)
+    companies_cache = None
     media_types = {
         ".html": "text/html",
         ".js": "text/javascript",
@@ -33,9 +76,33 @@ def build_app(records: Path, web: Path) -> Starlette:
             raise HTTPException(404)
         return FileResponse(target, media_type=media_types.get(relative.suffix.lower()))
 
-    def json_response(value: object) -> Response:
-        body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        return Response(body.encode("utf-8"), media_type="application/json")
+    def json_response(value: object, status_code: int = 200) -> Response:
+        return Response(canonical(value), status_code=status_code, media_type="application/json")
+
+    def company_list() -> dict | None:
+        nonlocal companies_cache
+        if store_path is None:
+            return None
+        try:
+            stamp = _store_stamp(store_path)
+            if companies_cache is not None and companies_cache[0] == stamp:
+                return companies_cache[1]
+            companies_cache = None
+            value = _read_companies(store_path)
+            if _store_stamp(store_path) == stamp:
+                companies_cache = (stamp, value)
+            return value
+        except (OSError, sqlite3.Error, ValueError):
+            companies_cache = None
+            return None
+
+    async def list_companies(request: Request) -> Response:
+        if request.method != "GET":
+            raise HTTPException(405, headers={"Allow": "GET"})
+        value = company_list()
+        if value is None:
+            return json_response({"error": "no_store", "message": "The filing store is unavailable."}, 503)
+        return json_response(value)
 
     async def list_records(request: Request) -> Response:
         if request.method != "GET":
@@ -71,6 +138,7 @@ def build_app(records: Path, web: Path) -> Starlette:
         return json_response(json.loads(body))
 
     app = Starlette(routes=[
+        Route("/api/companies", list_companies, methods=["GET"]),
         Route("/api/records", list_records, methods=["GET"]),
         Route("/api/record/{id:path}", get_record, methods=["GET"]),
         Route("/{path:path}", serve_file, methods=["GET"]),
