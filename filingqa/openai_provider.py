@@ -43,6 +43,44 @@ def post_json(
         return response.status, data
 
 
+def normalise(body: dict, price: dict | None = None) -> dict:
+    if not isinstance(body, dict):
+        raise ProviderError("not_json")
+    if body.get("error") is not None:
+        raise ProviderError("error")
+    if body.get("status") not in (None, "completed"):
+        raise ProviderError("incomplete")
+    output = body.get("output")
+    if not isinstance(output, list):
+        raise ProviderError("no_output")
+
+    items = [item for item in output if isinstance(item, dict)]
+    if any(item.get("type") == "mcp_list_tools" and item.get("error") is not None for item in items):
+        raise ProviderError("tools_unreachable")
+    if any(item.get("type") == "mcp_approval_request" for item in items):
+        raise ProviderError("approval_requested")
+    last_message = next((item for item in reversed(items) if item.get("type") == "message"), {})
+    content = last_message.get("content")
+    if isinstance(content, list):
+        part_types = [part.get("type") for part in content if isinstance(part, dict)]
+        if "refusal" in part_types and "output_text" not in part_types:
+            raise ProviderError("refusal")
+
+    normalised_output = output.copy()
+    for index, item in enumerate(output):
+        if not isinstance(item, dict) or item.get("type") != "mcp_call":
+            continue
+        if "error" in item and item.get("status") is not None:
+            continue
+        call = item.copy()
+        call.setdefault("error", None)
+        if call.get("status") is None:
+            completed = call["error"] is None and isinstance(call.get("output"), str)
+            call["status"] = "completed" if completed else "failed"
+        normalised_output[index] = call
+    return {"output": normalised_output, "usage": usage_and_cost(body.get("usage"), price)}
+
+
 def usage_and_cost(usage: object, price: dict | None) -> dict | None:
     if not isinstance(usage, dict):
         return None
