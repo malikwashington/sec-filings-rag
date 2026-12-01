@@ -279,6 +279,16 @@ class Ledger:
         scope = json.loads(row[0])
         return Scope(tickers=tuple(scope["tickers"]), forms=tuple(scope["forms"]))
 
+    def question_of(self, key: str) -> str:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT question_id FROM questions WHERE key_hash = ?", (key_hash,),
+            ).fetchone()
+        if row is None:
+            raise Refused("unknown_key")
+        return row[0]
+
     def close(self, question_id: str, now: datetime) -> None:
         closed_at = now.isoformat()
         with closing(sqlite3.connect(self.path)) as db, db:
