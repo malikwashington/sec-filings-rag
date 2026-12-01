@@ -1,12 +1,13 @@
 import hashlib
 import json
 from collections import Counter
-from contextlib import closing
+from contextlib import ExitStack, closing
 from importlib.resources import files
 from itertools import combinations
 from math import prod
 from pathlib import Path
 
+from . import index as vector_index
 from . import search, store
 
 
@@ -231,20 +232,26 @@ def score_case(db, case: dict, ks=(5, 10), aliases=None) -> dict:
     }
 
 
-def score_gold(db, entry: dict, ks=(5, 10), aliases=None, options=None) -> dict:
+def score_gold(db, entry: dict, ks=(5, 10), aliases=None, options=None,
+               index=None, embedder=None) -> dict:
     search_options = {"mode": "any"}
     if options is not None:
         unknown = options.keys() - {"mode", "drop_names", "collapse", "period"}
         if unknown:
             raise ValueError(f"unknown option: {min(unknown)}")
         mode = options.get("mode", "any")
-        if mode in ("vector", "hybrid"):
-            raise ValueError("variant needs an index")
         search_options.update(
             mode=mode,
             drop_names=options.get("drop_names", False),
             collapse=options.get("collapse", "none"),
         )
+
+    use_vectors = search_options["mode"] in ("vector", "hybrid")
+    if use_vectors:
+        if index is None:
+            raise ValueError("variant needs an index")
+        if embedder is None:
+            raise ValueError("an index needs an embedder")
 
     intervals = entry["gold"]
     if not intervals:
@@ -262,6 +269,8 @@ def score_gold(db, entry: dict, ks=(5, 10), aliases=None, options=None) -> dict:
     if options is not None:
         period = search.read_period(question)
         search_options["period"] = period if options.get("period") else None
+    if use_vectors:
+        search_options.update(index=index, embedder=embedder, vector_query=question)
     results = search.search_text(db, query, tickers=tickers, forms=None, k=max(ks), **search_options)
     # The evidence handle carries snippet offsets. Use the stored passage bounds.
     passages = [
@@ -459,9 +468,10 @@ def _run_gold(db, entries, ks, aliases):
     return dict(_gold_measures(scored, ks), gold_no_answer=len(entries) - len(scored))
 
 
-def _run_variant(db, entries, ks, aliases, options):
+def _run_variant(db, entries, ks, aliases, options, index, embedder):
     scored = [
-        (entry, score_gold(db, entry, ks=ks, aliases=aliases, options=options))
+        (entry, score_gold(db, entry, ks=ks, aliases=aliases, options=options,
+                           index=index, embedder=embedder))
         for entry in entries if entry["gold"]
     ]
     repeat_k = min(5, max(ks))
@@ -507,6 +517,8 @@ def run(
     aliases_path: Path | None = None,
     ks=(5, 10),
     variants=None,
+    index_path=None,
+    embedder=None,
 ) -> dict:
     variant_names = dict.fromkeys(variants or ())
     for name in variant_names:
@@ -514,9 +526,13 @@ def run(
             raise ValueError(f"unknown variant: {name}")
     if variant_names and gold_path is None:
         raise ValueError("variants need a gold file")
-    for name in variant_names:
-        if VARIANTS[name].get("mode") in ("vector", "hybrid"):
-            raise ValueError(f"variant {name} needs an index")
+    if index_path is None:
+        for name in variant_names:
+            if VARIANTS[name].get("mode") in ("vector", "hybrid"):
+                raise ValueError(f"variant {name} needs an index")
+        embedder = None
+    elif embedder is None:
+        raise ValueError("an index needs an embedder")
 
     ks = tuple(ks)
     store_sha256 = store.fingerprint(store_path)
@@ -531,12 +547,21 @@ def run(
     cases = json.loads(cases_raw)["cases"] if cases_raw is not None else None
     gold = json.loads(gold_raw) if gold_raw is not None else None
 
-    with closing(store.open_store(store_path)) as db:
+    index_metadata = {}
+    with ExitStack() as resources:
+        index = None
+        if index_path is not None:
+            embedder_name = embedder.name
+            index = resources.enter_context(
+                closing(vector_index.open_index(index_path, store_sha256, embedder_name))
+            )
+            index_metadata = {"index_sha256": index.sha256, "embedder": embedder_name}
+        db = resources.enter_context(closing(store.open_store(store_path)))
         rows = [score_question(db, question, ks=ks, aliases=aliases) for question in questions]
         case_result = _run_cases(db, cases, ks, aliases) if cases is not None else None
         gold_result = _run_gold(db, gold, ks, aliases) if gold is not None else None
         variant_results = {
-            name: _run_variant(db, gold, ks, aliases, VARIANTS[name])
+            name: _run_variant(db, gold, ks, aliases, VARIANTS[name], index, embedder)
             for name in variant_names
         }
 
@@ -555,4 +580,5 @@ def run(
     }
     if variant_results:
         result["variants"] = variant_results
+    result.update(index_metadata)
     return result
