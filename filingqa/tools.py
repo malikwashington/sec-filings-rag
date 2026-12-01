@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -44,10 +45,13 @@ def validate(tool: str, arguments: object) -> dict:
         or not all(isinstance(ticker, str) for ticker in tickers)
     ):
         raise ToolError("bad_arguments", "tickers must be a list of 1 to 20 strings")
+    if any(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers):
+        raise ToolError("bad_arguments", "Each ticker must match [A-Z][A-Z0-9.-]{0,11}")
 
     if tool == "get_facts":
-        if not isinstance(arguments["metric"], str):
-            raise ToolError("bad_arguments", "metric must be a string")
+        metric = arguments["metric"]
+        if not isinstance(metric, str) or len(metric) > 64:
+            raise ToolError("bad_arguments", "metric must be a string of at most 64 characters")
         span = arguments["span"]
         if not isinstance(span, str) or span not in ("year", "quarter"):
             raise ToolError("bad_arguments", "span must be year or quarter")
