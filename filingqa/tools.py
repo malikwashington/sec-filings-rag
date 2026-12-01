@@ -15,6 +15,8 @@ class ToolError(Exception):
     message: str
 
     def __init__(self, code: str, message: str) -> None:
+        if len(message) > 200:
+            message = message[:199] + "…"
         super().__init__(message)
         self.code = code
         self.message = message
