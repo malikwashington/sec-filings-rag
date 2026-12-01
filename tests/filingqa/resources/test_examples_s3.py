@@ -25,6 +25,16 @@ EXPECTED = [
     ("What was NVIDIA's revenue in fiscal 2015?", ["NVDA"]),
     ("What does Microsoft say about cybersecurity incidents and how it responds?", ["MSFT"]),
 ]
+# S4 F1 adds these questions to the six original examples.
+S4_EXAMPLES = [
+    ("What was McDonald's EBITDA in each of its last three fiscal years?", ["MCD"]),
+    ("Compare the EBITDA margin of these restaurant companies in their latest fiscal year.",
+     ["MCD", "CMG", "SBUX", "YUM", "DRI", "DPZ"]),
+    ("How fast did NVIDIA's revenue grow in its latest fiscal year, and what was its operating margin?", ["NVDA"]),
+    ("What was Microsoft's free cash flow in its latest fiscal year, and how much did it spend on capital expenditure?",
+     ["MSFT"]),
+    ("What was JPMorgan's EBITDA and net income in its latest fiscal year?", ["JPM"]),
+]
 
 
 def refuse_constant(name):
@@ -48,8 +58,10 @@ class ExamplesFileTests(unittest.TestCase):
         self.assertTrue(PATH.is_file(), "filingqa/resources/examples.json is missing")
         self.assertIsInstance(load(), list)
 
-    def test_there_are_six_entries_the_five_questions_then_the_spare(self):
-        self.assertEqual([entry["question"] for entry in load()], [question for question, _ in EXPECTED])
+    def test_the_six_original_questions_are_followed_by_the_five_s4_questions(self):
+        questions = [entry["question"] for entry in load()]
+        self.assertEqual(questions[:6], [question for question, _ in EXPECTED])
+        self.assertCountEqual(questions[6:], [question for question, _ in S4_EXAMPLES])
 
     def test_every_entry_has_exactly_the_five_keys(self):
         for index, entry in enumerate(load()):
@@ -58,11 +70,13 @@ class ExamplesFileTests(unittest.TestCase):
                 self.assertEqual(set(entry), {"title", "question", "tickers", "forms", "period"})
 
     def test_the_companies_of_each_question_in_the_order_of_the_design(self):
-        self.assertEqual([entry["tickers"] for entry in load()], [tickers for _, tickers in EXPECTED])
+        entries = load()
+        self.assertEqual([entry["tickers"] for entry in entries[:6]], [tickers for _, tickers in EXPECTED])
+        self.assertCountEqual([(entry["question"], entry["tickers"]) for entry in entries[6:]], S4_EXAMPLES)
 
     def test_every_question_uses_the_one_form_10_k(self):
         """One form per question, so that the lineage table's form column is filled (E3, D3)."""
-        self.assertEqual([entry["forms"] for entry in load()], [["10-K"]] * 6)
+        self.assertEqual([entry["forms"] for entry in load()], [["10-K"]] * 11)
 
     def test_every_period_is_the_empty_string(self):
         for index, entry in enumerate(load()):
