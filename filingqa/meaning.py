@@ -31,20 +31,25 @@ def passes(label_rule: dict, normalised: str) -> bool:
     )
 
 
-_HEADING_NOTE = re.compile(
-    r"^(?:(?:amounts?\s+(?:are\s+)?)?(?:expressed\s+)?in\s+"
-    r"(?:us\s+)?(?:dollars|billions|millions|thousands|hundreds)\b"
-    r"|(?:us\s+)?dollars\s+in\s+(?:billions|millions|thousands|hundreds)\b"
-    r"|(?:billions|millions|thousands|hundreds)(?:\s+of\s+dollars)?$"
-    r"|(?:per share amounts?|except per share)\b"
-    r"|(?:(?:fiscal|three|six|nine|twelve)\s+)?"
-    r"(?:years?|quarters?|months?|periods?)\s+(?:ended|ending)\b"
-    r"|as\s+(?:of|at)\b)"
+_HEADING_UNITS = re.compile(r"\b(?:billions|millions|thousands|hundreds|dollars|shares|per share)\b")
+_HEADING_DATE = re.compile(
+    r"^(?:(?:for (?:the )?)?(?:(?:fiscal|three|six|nine|twelve) )?"
+    r"(?:years?|quarters?|months?|periods?) (?:ended|ending)\b"
+    r"|as (?:of|at)\b"
+    r"|(?:january|february|march|april|may|june|july|august|september|october|november|december)$)"
 )
 
 
 def _holds_letter(text):
     return any(char.isalpha() for char in text)
+
+
+def _is_heading_note(text):
+    stripped = text.strip()
+    if stripped.startswith("(") and stripped.endswith(")"):
+        return True
+    words = normalise(stripped)
+    return bool(_HEADING_UNITS.search(words) or _HEADING_DATE.match(words))
 
 
 def _section_heading(rows, row):
@@ -53,7 +58,7 @@ def _section_heading(rows, row):
         if 1 <= len(texts) <= 2 and all(
             _holds_letter(text)
             and not any(char.isnumeric() for char in text)
-            and not _HEADING_NOTE.match(normalise(text))
+            and not _is_heading_note(text)
             for text in texts
         ):
             return texts[0]
