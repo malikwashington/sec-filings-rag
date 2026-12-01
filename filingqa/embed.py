@@ -54,11 +54,7 @@ def _http_transport(url, headers, body):
             return error.code, b""
 
 
-class OpenAIEmbedder:
-    name = "text-embedding-3-small"
-    dims = 512
-    max_tokens = 8191
-
+class _HTTPEmbedder:
     def __init__(self, transport=_http_transport, sleeper=time.sleep):
         self._transport = transport
         self._sleeper = sleeper
@@ -70,7 +66,7 @@ class OpenAIEmbedder:
             return rows
 
         if self._key is None:
-            key = os.environ.get("OPENAI_API_KEY", "").strip()
+            key = os.environ.get(self._key_variable, "").strip(self._key_strip)
             if not key or any(not "!" <= character <= "~" for character in key):
                 raise ValueError("no embedding key")
             self._key = key
@@ -81,23 +77,22 @@ class OpenAIEmbedder:
         characters = 0
         for index, text in enumerate(texts):
             text = text or " "
-            if batch and (len(batch) == 256 or characters + len(text) > 250_000):
-                self._embed_batch(batch, headers, rows[start:index])
+            if batch and (len(batch) == self._max_inputs
+                          or characters + len(text) > self._max_characters):
+                self._embed_batch(batch, kind, headers, rows[start:index])
                 start = index
                 batch = []
                 characters = 0
             batch.append(text)
             characters += len(text)
-        self._embed_batch(batch, headers, rows[start:])
+        self._embed_batch(batch, kind, headers, rows[start:])
         return rows
 
-    def _embed_batch(self, batch, headers, rows):
-        body = canonical({"model": self.name, "dimensions": self.dims, "input": batch})
-        for attempt in range(6):
+    def _embed_batch(self, batch, kind, headers, rows):
+        body = canonical(self._payload(batch, kind))
+        for attempt in range(self._retries + 1):
             try:
-                status, response = self._transport(
-                    "https://api.openai.com/v1/embeddings", headers, body
-                )
+                status, response = self._transport(self._endpoint, headers, body)
             except OSError:
                 status = None
 
@@ -105,7 +100,7 @@ class OpenAIEmbedder:
                 self._read_vectors(response, rows)
                 return
             retryable = status is None or status == 429 or 500 <= status < 600
-            if not retryable or attempt == 5:
+            if not retryable or attempt == self._retries:
                 if status is None:
                     raise EmbedError("embedding network error")
                 raise EmbedError(f"embedding HTTP status {status}")
@@ -139,6 +134,37 @@ class OpenAIEmbedder:
             raise EmbedError("bad vectors") from None
 
 
+class OpenAIEmbedder(_HTTPEmbedder):
+    name = "text-embedding-3-small"
+    dims = 512
+    max_tokens = 8191
+    _endpoint = "https://api.openai.com/v1/embeddings"
+    _key_variable = "OPENAI_API_KEY"
+    _key_strip = None
+    _max_inputs = 256
+    _max_characters = 250_000
+    _retries = 5
+
+    def _payload(self, batch, kind):
+        return {"model": self.name, "dimensions": self.dims, "input": batch}
+
+
+class VoyageEmbedder(_HTTPEmbedder):
+    name = "voyage-4-large"
+    dims = 1024
+    max_tokens = 32_000
+    _endpoint = "https://api.voyageai.com/v1/embeddings"
+    _key_variable = "VOYAGE_API_KEY"
+    _key_strip = " \t\r\n"
+    _max_inputs = 64
+    _max_characters = 100_000
+    _retries = 8
+
+    def _payload(self, batch, kind):
+        input_type = "query" if kind == "query" else "document"
+        return {"model": self.name, "input": batch, "input_type": input_type}
+
+
 def load_embedder(name: str):
     if name == "fake":
         return FakeEmbedder()
@@ -147,4 +173,6 @@ def load_embedder(name: str):
         return FakeEmbedder(int(match[1]))
     if name == OpenAIEmbedder.name:
         return OpenAIEmbedder()
+    if name == VoyageEmbedder.name:
+        return VoyageEmbedder()
     raise ValueError(f"unknown embedder: {name}")
