@@ -125,8 +125,6 @@ def setup(asker, server_setups) -> dict:
         ledger_error = "the ledger could not be read"
     elif not server_setups:
         ledger_error = "no tool call was made"
-    elif any(server is None for server in server_setups):
-        ledger_error = "a tool call carried no server setup"
 
     for key, part in server_parts:
         parts[part] = None
@@ -135,15 +133,17 @@ def setup(asker, server_setups) -> dict:
             continue
 
         for server in server_setups:
+            if server is None:
+                errors[part] = "a tool call carried no server setup"
+                break
             server_errors = server["errors"]
             if key in server_errors:
                 errors[part] = server_errors[key]
                 break
-        else:
-            if any(key not in server for server in server_setups):
+            if key not in server:
                 errors[part] = f"no {key} in a server setup"
-                continue
-
+                break
+        else:
             value = server_setups[0][key]
             if any(server[key] != value for server in server_setups[1:]):
                 errors[part] = "tool calls disagree"
