@@ -7,6 +7,39 @@ _COMPANY_FORM_WORDS = frozenset(
     "inc corp corporation co company companies the of and group holdings holding "
     "ltd plc llc lp sa nv de new ny com".split()
 )
+_PERIOD_YEAR = re.compile(r"\b(?:fy)?(?P<year>20[0-3][0-9])\b", re.IGNORECASE)
+_FISCAL_MARKER = re.compile(r"\b(?:fiscal|fy)\b[^.?,;]{0,30}\Z", re.IGNORECASE)
+_PERIOD_MONTHS = {
+    month: f"{number:02d}"
+    for number, month in enumerate(
+        "january february march april may june july august september october november december".split(),
+        start=1,
+    )
+}
+_MONTH_BEFORE_YEAR = re.compile(
+    r"\b(" + "|".join(_PERIOD_MONTHS) + r")\s+(?:[0-9]{1,2},\s+)?\Z", re.IGNORECASE
+)
+_MONTH_END = re.compile(r"\b(?:ended|ending|end\s+of|as\s+of)\s+(?:the\s+)?\Z", re.IGNORECASE)
+_MONTH_QUARTER = re.compile(r"\s+quarter\b", re.IGNORECASE)
+_QUARTER_MARKERS = tuple(
+    re.compile(
+        rf"\b(?:q{number}|(?:{ordinal}|{numeric})\s+quarter)\b[^.?,;]{{0,20}}\Z",
+        re.IGNORECASE,
+    )
+    for number, (ordinal, numeric) in enumerate(
+        (("first", "1st"), ("second", "2nd"), ("third", "3rd"), ("fourth", "4th")),
+        start=1,
+    )
+)
+_FIRST_THREE_MONTHS = re.compile(r"\bfirst\s+three\s+months\b[^.?,;]{0,12}\Z", re.IGNORECASE)
+_YEAR_PARTS = tuple(
+    (part, re.compile(rf"\b(?:{synonyms})(?:\s*-\s*|\s+)\Z", re.IGNORECASE))
+    for part, synonyms in (
+        ("early", r"early|start\s+of|spring|winter"),
+        ("mid", "mid|summer"),
+        ("late", r"late|end\s+of|autumn|fall"),
+    )
+)
 
 
 def text_key(text: str) -> str:
@@ -96,6 +129,43 @@ def name_words(db, tickers) -> frozenset[str]:
                 words.add("".join(parts[start:end]))
 
     return frozenset(words)
+
+
+def read_period(text: str) -> str | None:
+    first_year = None
+    previous_end = 0
+    for match in _PERIOD_YEAR.finditer(text):
+        year = match["year"]
+        before = text[previous_end:match.start("year")]
+        # F77 gives a month priority when it qualifies the first year.
+        if first_year is None:
+            month = _MONTH_BEFORE_YEAR.search(before)
+            if month:
+                date = f"{year}-{_PERIOD_MONTHS[month[1].lower()]}"
+                if _MONTH_END.search(before[:month.start()]) or _MONTH_QUARTER.match(text, match.end()):
+                    return date
+                return f"from-{date}"
+
+        fiscal = _FISCAL_MARKER.search(before) is not None
+        if fiscal or first_year is None:
+            period = f"FY{year}" if fiscal else year
+            for number, marker in enumerate(_QUARTER_MARKERS, start=1):
+                if marker.search(before):
+                    period += f"-Q{number}"
+                    break
+            else:
+                if _FIRST_THREE_MONTHS.search(before):
+                    period += "-Q1"
+                elif not fiscal:
+                    for part, marker in _YEAR_PARTS:
+                        if marker.search(before):
+                            period += f"-{part}"
+                            break
+            if fiscal:
+                return period
+            first_year = period
+        previous_end = match.end()
+    return first_year
 
 
 def _match_passages(db, words, tickers, forms, k, operator):
