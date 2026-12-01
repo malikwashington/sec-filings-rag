@@ -77,6 +77,7 @@ class Ledger:
                     admitted TEXT NOT NULL,
                     recorded TEXT,
                     index_sha256 TEXT,
+                    server_setup TEXT,
                     UNIQUE (question_id, sequence)
                 );
                 CREATE TABLE IF NOT EXISTS payloads (
@@ -102,6 +103,8 @@ class Ledger:
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
             if not any(row[1] == "index_sha256" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
+            if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
+                db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
@@ -258,6 +261,15 @@ class Ledger:
                  arguments_json, allowance, now.isoformat()),
             )
         return call_id, allowance
+
+    def note_server_setup(self, call_id: str, setup: dict) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            cursor = db.execute(
+                "UPDATE calls SET server_setup = ? WHERE call_id = ?",
+                (canonical(setup).decode("utf-8"), call_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Unknown call id")
 
     def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
                store_sha256: str, now: datetime, index_sha256: str | None = None) -> None:
