@@ -1,12 +1,14 @@
 """S4 record_report crossing: the saved build_record JSON drives the real report."""
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
+from html import unescape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -114,7 +116,8 @@ process.stdout.write(JSON.stringify({{plain: renderReport(record), body: renderB
             report = json.loads(completed.stdout)
             self.assertIn("computed by us", report["plain"])
             self.assertIn("USD (computed by us", report["plain"])
-            self.assertIn("printed as \"Operating income\"", report["plain"])
+            visible_body = unescape(re.sub(r"<[^>]+>", "", report["body"]))
+            self.assertIn('printed as "Operating income"', visible_body)
             self.assertIn("14,592,000,000", report["body"])
             self.assertEqual(report["figures"][0]["as_printed"], "computed by us")
             self.assertEqual(report["figures"][0]["label"], "computed by us")
