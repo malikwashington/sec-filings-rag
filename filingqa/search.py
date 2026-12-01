@@ -2,6 +2,7 @@ import re
 from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from fractions import Fraction
 from hashlib import sha256
 
 
@@ -354,6 +355,25 @@ def _vector_passages(db, text, tickers, forms, limit, keyed, index, embedder):
     return candidates
 
 
+def _fuse_passages(keyword, vector, rrf_k):
+    if not keyword or not vector:
+        return keyword or vector
+
+    keyword_ranks = {row[0]: rank for rank, row in enumerate(keyword, 1)}
+    vector_ranks = {row[0]: rank for rank, row in enumerate(vector, 1)}
+    passages = {row[0]: row for row in vector}
+    passages.update((row[0], row) for row in keyword)
+
+    def order(passage_id):
+        keyword_rank = keyword_ranks.get(passage_id)
+        vector_rank = vector_ranks.get(passage_id)
+        score = sum(Fraction(1, rrf_k + rank)
+                    for rank in (keyword_rank, vector_rank) if rank is not None)
+        return (-score, keyword_rank or len(keyword) + 1, vector_rank or len(vector) + 1)
+
+    return [passages[passage_id] for passage_id in sorted(passages, key=order)]
+
+
 def _exact_copy(db, ticker, key, forms, preferred, keep):
     form_filter = ""
     params = [ticker, key]
@@ -455,9 +475,9 @@ def search_text(
     db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all",
     drop_names=False, period=None, period_window=50, depth=100,
     collapse="none", keep="latest", near_share=0.6,
-    index=None, embedder=None, vector_query=None,
+    index=None, embedder=None, vector_query=None, rrf_k=10,
 ) -> list[dict]:
-    if mode not in ("all", "any", "vector"):
+    if mode not in ("all", "any", "vector", "hybrid"):
         raise ValueError(f"unknown mode: {mode}")
     if collapse not in ("none", "exact", "near"):
         raise ValueError(f"unknown collapse: {collapse}")
@@ -472,11 +492,12 @@ def search_text(
         or not 0 < near_share <= 1
     ):
         raise ValueError(f"bad near_share: {near_share}")
-    for name, value in (("period_window", period_window), ("depth", depth)):
+    for name, value in (("period_window", period_window), ("depth", depth), ("rrf_k", rrf_k)):
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"bad {name}: {value}")
 
-    if mode == "vector":
+    uses_vector = mode in ("vector", "hybrid")
+    if uses_vector:
         if index is None or embedder is None:
             raise ValueError("vector search needs an index and an embedder")
         if embedder.name != index.embedder or embedder.dims != index.dims:
@@ -489,26 +510,29 @@ def search_text(
         raise ValueError("store has no text keys")
 
     words = query_words(query)
-    if mode == "vector":
-        text = query if vector_query is None else vector_query
-        if not _WORD_PATTERN.search(text):
-            return []
-    elif not words:
+    text = query if vector_query is None else vector_query
+    has_vector_text = uses_vector and _WORD_PATTERN.search(text) is not None
+    if not has_vector_text and (mode == "vector" or not words):
         return []
     names = frozenset()
     if drop_names:
         names = name_words(db, tickers)
         words = [word for word in words if word not in names] or words
 
-    if mode == "vector":
-        candidates = _vector_passages(
-            db, _without_name_words(text, names), tickers, forms, max(k, depth),
+    limit = max(k, depth) if uses_vector or keyed or period is not None else k
+    vector = []
+    if has_vector_text:
+        vector = _vector_passages(
+            db, _without_name_words(text, names), tickers, forms, limit,
             keyed, index, embedder,
         )
+    if mode == "vector":
+        candidates = vector
     else:
         operator = "AND" if mode == "all" else "OR"
-        limit = max(k, depth) if keyed or period is not None else k
         candidates = _match_passages(db, words, tickers, forms, limit, operator, keyed)
+        if mode == "hybrid":
+            candidates = _fuse_passages(candidates, vector, rrf_k)
     preferred = set()
     if period is not None and candidates:
         scoped_tickers = tickers
@@ -528,7 +552,7 @@ def search_text(
             results = _collapse_near(results, near_share)
         results = results[:k]
     else:
-        if period is not None or mode == "vector":
+        if period is not None or uses_vector:
             candidates = candidates[:k]
         results = [_PassageGroup(passage) for passage in candidates]
 
