@@ -139,6 +139,7 @@ def ask(
     provider_calls = 0
     response = None
     failure = None
+    close_failed = False
     entries = []
     recorded_at = reserved_at
     record_request = {
@@ -213,7 +214,7 @@ def ask(
             try:
                 ledger.close(question_id, now())
             except Exception:
-                failure = failure or "internal_error"
+                close_failed = True
                 try:
                     ledger.close(question_id, now())
                 except Exception:
@@ -262,6 +263,9 @@ def ask(
                     checked = check.check(reply, evidence)
                     if not checked["schema_ok"]:
                         failure = "schema_mismatch"
+
+            if close_failed and failure is None:
+                failure = "internal_error"
 
             recorded_at = now()
             result = build_final(
