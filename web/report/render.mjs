@@ -11,7 +11,7 @@ export function escape(value) {
 }
 
 export function renderFact(rendered) {
-  const { display, scale, unit, company, metric, period_start, period_end, sec_url, location } = rendered;
+  const { display, scale, unit, company, metric, label, period_start, period_end, sec_url, location } = rendered;
   const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
   const figure = `${escape(display)}${scaleLabel} ${escape(unit)}`;
   const linkedFigure = sec_url?.startsWith("https://www.sec.gov/")
@@ -24,7 +24,8 @@ export function renderFact(rendered) {
     ? ""
     : `, block ${escape(location.block)}, row ${escape(location.row)}, position ${escape(location.position)}`;
 
-  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
+  const labelText = label == null ? "" : `, printed as &quot;${escape(label)}&quot;`;
+  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}${labelText}, ${period}${locationLabel})</span>`;
 }
 
 export function renderCalc(rendered) {
@@ -250,6 +251,36 @@ export function renderFigures(record) {
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
+}
+
+export function unavailableRows(record) {
+  if (record?.status !== "ok" || !Array.isArray(record.unavailable) || record.unavailable.length === 0
+    || renderReport(record).startsWith('<p class="error">')) return [];
+
+  try {
+    return record.unavailable.map(({ ticker, metric, period_end, status, sequence }, index) => ({
+      n: index + 1,
+      company: ticker,
+      metric,
+      period: period_end,
+      why: status,
+      call: sequence,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function renderUnavailable(record) {
+  const rows = unavailableRows(record);
+  if (rows.length === 0) return "";
+
+  const body = rows.map(({ company, metric, period, why, call }) =>
+    `<tr><td>${escape(company)}</td><td>${escape(metric)}</td><td>${escape(period)}</td>`
+    + `<td>${escape(why)}</td><td>${escape(call)}</td></tr>`).join("");
+  return '<section><h2>Not available, and why</h2><table><thead><tr>'
+    + '<th>Company</th><th>Metric</th><th>Period</th><th>Why</th><th>Call</th></tr></thead>'
+    + `<tbody>${body}</tbody></table></section>`;
 }
 
 export function renderSources(record) {
@@ -563,7 +594,8 @@ export function renderBody(record) {
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
-    return `<article class="report">${header}${answer}${renderFigures(record)}${renderNotFound(record)}${omitted}`
+    return `<article class="report">${header}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+      + `${renderNotFound(record)}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;
   } catch {
