@@ -1,3 +1,4 @@
+from collections import Counter
 from math import prod
 
 from . import search
@@ -248,4 +249,44 @@ def score_gold(db, entry: dict, ks=(5, 10), aliases=None) -> dict:
         "gold": len(intervals),
         "found": found,
         "hit": {k: count >= 1 for k, count in found.items()},
+    }
+
+
+def summarise(rows: list[dict], ks=(5, 10)) -> dict:
+    keys = tuple(str(k) for k in ks)
+
+    def measures(eligible, hit_key, chance_key):
+        count = len(eligible)
+        result = {}
+        for key in keys:
+            hits = sum(row[hit_key][key] for row in eligible)
+            result[key] = {
+                "hits": hits,
+                "of": count,
+                "rate": hits / count if count else None,
+                "chance": sum(row[chance_key][key] for row in eligible) / count if count else None,
+            }
+        return result
+
+    def summary(group):
+        scored = [row for row in group if row["status"] == "scored"]
+        skipped = Counter(row["skip_reason"] for row in group if row["status"] == "skipped")
+        filing_rows = [row for row in scored if row["filing_hit"] is not None]
+        count = len(scored)
+        return {
+            "questions": len(group),
+            "skipped": dict(skipped),
+            "scored": count,
+            "nonempty_all": {"hits": sum(row["all_words_results"] > 0 for row in scored), "of": count},
+            "nonempty_any": {"hits": sum(bool(row["unscoped"]) for row in scored), "of": count},
+            "company": measures(scored, "company_hit", "company_chance"),
+            "filing": measures(filing_rows, "filing_hit", "filing_chance"),
+        }
+
+    categories = {}
+    for row in rows:
+        categories.setdefault(row["category"], []).append(row)
+    return {
+        "total": summary(rows),
+        "by_category": {category: summary(group) for category, group in categories.items()},
     }
