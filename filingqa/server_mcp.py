@@ -86,6 +86,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             raise index.IndexMismatch("embedder")
         if index_path is not None:
             settings = replace(settings or tools.SearchSettings(), index=search_index)
+    index_sha256 = search_index.sha256 if search_index is not None else None
 
     async def list_tools(_context, _params):
         tickers = {
@@ -188,7 +189,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             handles = tools.handles(result)
         now = clock()
         try:
-            ledger.record(call_id, disposition, payload, handles, store_sha256, now)
+            ledger.record(
+                call_id, disposition, payload, handles, store_sha256, now,
+                index_sha256=index_sha256,
+            )
         except Refused as error:
             return refuse_call(tool, error.reason)
         if disposition == "refused":
