@@ -475,6 +475,38 @@ def _score(args) -> int:
     return 0
 
 
+def _verify_source(args) -> int:
+    from filingqa import verify
+
+    try:
+        record = json.loads(args.record.read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"could not parse record JSON: {exc}", file=sys.stderr)
+        return 2
+
+    if args.offline is not None:
+        read = verify.local_reader(args.offline)
+    else:
+        contact = os.environ.get("SEC_CONTACT")
+        if not contact:
+            print("set SEC_CONTACT to a contact email; the SEC refuses undeclared clients", file=sys.stderr)
+            return 2
+        read = verify.sec_reader(contact)
+
+    try:
+        results = verify.verify(record, read)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    for line in verify.lines(results):
+        print(line)
+    return verify.exit_code(results)
+
+
 def _add_live_options(parser):
     parser.add_argument("--mode", choices=("loop", "retrieve"))
     parser.add_argument("--model", default="gpt-6.2-sol")
@@ -568,6 +600,9 @@ def main(argv=None) -> int:
     score.add_argument("--variants", nargs="+", metavar="NAME")
     score.add_argument("--index", type=Path)
     score.add_argument("--embedder")
+    verify_source = commands.add_parser("verify-source")
+    verify_source.add_argument("--record", type=Path, required=True)
+    verify_source.add_argument("--offline", type=Path)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -589,6 +624,8 @@ def main(argv=None) -> int:
         return _serve_page(args)
     if args.command == "score":
         return _score(args)
+    if args.command == "verify-source":
+        return _verify_source(args)
     if args.command == "index":
         return _index(args)
     if args.command == "search":
