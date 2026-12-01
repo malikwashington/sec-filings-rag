@@ -68,7 +68,7 @@ def asker_parts(settings, request, store_sha256) -> dict:
         "provider_extra": settings.get("provider_extra"),
         "max_tool_calls": settings.get("max_tool_calls", 8),
         "max_result_chars": settings.get("max_result_chars", 24000),
-        "scope_in_input": True,
+        "scope_in_input": settings.get("scope_in_input", True) is True,
         "retrieve": settings.get("retrieve"),
         "store_sha256": store_sha256,
         "code_sha256": code_digest(),
