@@ -23,6 +23,9 @@ class SearchSettings:
     depth: int = 100
     period_window: int = 50
     near_share: float = 0.6
+    rrf_k: int = 10
+    index: object = None
+    embedder: object = None
 
 
 class ToolError(Exception):
@@ -145,6 +148,9 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     "depth": settings.depth,
                     "period_window": settings.period_window,
                     "near_share": settings.near_share,
+                    "rrf_k": settings.rrf_k,
+                    "index": settings.index,
+                    "embedder": settings.embedder,
                 }
             items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
     except sqlite3.OperationalError as error:
