@@ -458,6 +458,22 @@ function lineageLink(address, label) {
     : "";
 }
 
+function lineageDocumentDigest(digest) {
+  if (digest === "not recorded") return " · SHA-256 not recorded";
+  if (typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest)) {
+    return ` · SHA-256 <code title="${escape(digest)}">${escape(digest.slice(0, 12))}</code>`;
+  }
+  return "";
+}
+
+function lineageSetup(provenance) {
+  if (provenance == null) return "not recorded";
+  const { fingerprint, errors } = provenance.setup;
+  if (fingerprint !== null) return `<code>${escape(fingerprint)}</code>`;
+  const reasons = Object.keys(errors).sort().map((part) => `${escape(part)}: ${escape(errors[part])}`);
+  return `not computed (${reasons.join("; ")})`;
+}
+
 function renderLineageRow(row) {
   const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
   const unmatched = row.call_sequence === "no matching call";
@@ -479,10 +495,12 @@ function renderLineageRow(row) {
   const tone = unmatched ? ' style="background-color: #fee2e2; color: #991b1b"' : "";
   const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
 
-  return `<tr id="L${row.n}"${tone}><td>${row.n}</td><td title="${escape(section)}">${escape(row.claim)}</td>`
+  const number = escape(row.n);
+  return `<tr id="L${number}"${tone}><td>${number}</td><td title="${escape(section)}">${escape(row.claim)}</td>`
     + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
     + `<td>${escape(row.form)} · ${escape(row.filed)} · ${escape(row.accession)}`
-    + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage") + "</td>"
+    + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage")
+    + lineageDocumentDigest(row.document_sha256) + "</td>"
     + `<td>${position}</td><td>${value}</td><td>${call}</td>`
     + `<td title="${escape(row.payload_sha256)}">${escape(digest)}</td>`
     + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(row.inputs)}</td></tr>`;
@@ -498,12 +516,17 @@ export function renderLineage(record) {
   try {
     const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
     const body = rows.map(renderLineageRow).join("");
-    const hasComputed = rows.some((row) => row.kind === "computed figure");
-    return `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
-      + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag. '
-      + "The record also omits the choosing rule, payload text, per-call and search index fingerprints, "
-      + (hasComputed ? "restatements and SEC table-cell anchors.</p>"
-        : "restatements, computed inputs and SEC table-cell anchors.</p>");
+    return '<p class="lineage-check">Each figure can be checked against the SEC\'s own copy. '
+      + "Download the filing from the address in its row with a plain HTTP client, not a browser's Save As, "
+      + 'for example <code>curl -A "your-name your-email" ADDRESS | shasum -a 256</code>, '
+      + "and compare the result with the SHA-256 in the row. <code>filingqa verify-source --record FILE</code> "
+      + "does this for every filing this answer cites. A matching digest shows the answer was read from that "
+      + "exact document. It is not a signature and does not show that this report was not edited.</p>"
+      + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
+      + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
+      + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
+      + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
+      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors.</p>";
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
