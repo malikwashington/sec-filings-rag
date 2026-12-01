@@ -20,7 +20,7 @@ async def _inspect_post(receive):
     while True:
         message = await receive()
         if message["type"] == "http.disconnect":
-            return False, message
+            return {}, message
         body.extend(message.get("body", b""))
         if not message.get("more_body", False):
             break
@@ -29,8 +29,9 @@ async def _inspect_post(receive):
         request = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError):
         request = None
-    is_listing = isinstance(request, dict) and request.get("method") == "tools/list"
-    return is_listing, {"type": "http.request", "body": bytes(body)}
+    return (request if isinstance(request, dict) else {}), {
+        "type": "http.request", "body": bytes(body),
+    }
 
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
@@ -156,8 +157,8 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             else:
                 state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
                 if state == "spent" and scope["method"] == "POST":
-                    is_listing, message = await _inspect_post(receive)
-                    if not is_listing:
+                    request, message = await _inspect_post(receive)
+                    if request.get("method") != "tools/list":
                         # The MCP transport still needs the body consumed to identify the method.
                         async def replay():
                             nonlocal message
@@ -171,6 +172,13 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 elif state in ("live", "spent"):
                     await manager.handle_request(scope, receive, send)
                     return
+                elif state in ("closed", "expired") and scope["method"] == "POST":
+                    request, _ = await _inspect_post(receive)
+                    if request.get("method") == "tools/call":
+                        params = request.get("params")
+                        name = params.get("name") if isinstance(params, dict) else None
+                        ledger.log_late(name if isinstance(name, str) and name else "unknown",
+                                        state, clock())
                 status = 403
 
         await send({"type": "http.response.start", "status": status, "headers": []})
