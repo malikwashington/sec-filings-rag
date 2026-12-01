@@ -143,10 +143,10 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             "examples": json.loads((_RESOURCES / "examples.json").read_text(encoding="utf-8")),
         })
 
-    async def post_ask(request: Request) -> Response:
-        def error(code: str, message: str, status: int = 400, **details) -> Response:
-            return json_response({"error": code, "message": message, **details}, status)
+    def error(code: str, message: str, status: int = 400, **details) -> Response:
+        return json_response({"error": code, "message": message, **details}, status)
 
+    async def post_ask(request: Request) -> Response:
         if request.method != "POST":
             raise HTTPException(405, headers={"Allow": "POST"})
         if asker is None:
@@ -224,6 +224,18 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             return error("busy", "Another question is running.", 429)
         return json_response({"submission_id": submission_id, "status": "pending"}, 202)
 
+    async def get_ask_state(request: Request) -> Response:
+        if request.method != "GET":
+            raise HTTPException(405, headers={"Allow": "GET"})
+        if asker is None:
+            return error("not_configured", "Asking is switched off on this server.", 503)
+
+        submission_id = request.path_params["submission_id"]
+        state = asker.state(submission_id)
+        if state is None:
+            return error("unknown_submission", "This submission ID is unknown.", 404)
+        return json_response(dict(state, submission_id=submission_id))
+
     async def list_records(request: Request) -> Response:
         if request.method != "GET":
             raise HTTPException(405, headers={"Allow": "GET"})
@@ -261,6 +273,7 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
         Route("/api/companies", list_companies, methods=["GET"]),
         Route("/api/options", get_options, methods=["GET"]),
         Route("/api/ask", post_ask, methods=["GET", "POST"]),
+        Route("/api/ask/{submission_id}", get_ask_state, methods=["GET"]),
         Route("/api/records", list_records, methods=["GET"]),
         Route("/api/record/{id:path}", get_record, methods=["GET"]),
         Route("/{path:path}", serve_file, methods=["GET"]),
