@@ -228,12 +228,51 @@ def _ask(args) -> int:
 
 def _serve_page(args) -> int:
     host = "127.0.0.1"
+    app_options = {}
+    if args.store is not None:
+        app_options["store_path"] = args.store
+    if args.mode is not None:
+        for flag, value in (
+            ("--store", args.store), ("--ledger", args.ledger), ("--mcp-url", args.mcp_url),
+        ):
+            if value is None:
+                print(f"{flag} is required with --mode", file=sys.stderr)
+                return 1
+        api_key = os.environ.get("OPENAI_API_KEY")
+        token = os.environ.get("FILINGQA_TOKEN")
+        for name, value in (("OPENAI_API_KEY", api_key), ("FILINGQA_TOKEN", token)):
+            if not value:
+                print(f"{name} is required", file=sys.stderr)
+                return 1
+
     try:
         import uvicorn
 
         from filingqa import server_http
 
-        app = server_http.build_app(args.records, args.web)
+        if args.mode is not None:
+            from filingqa import ask, asker, ledger
+
+            page_ledger = ledger.Ledger(args.ledger)
+
+            def run(question, scope, submission_id):
+                provider, settings, adapter = _live_ask_provider(args, api_key, scope.tickers)
+                record = ask.ask(
+                    question, scope, submission_id, provider, args.store, page_ledger,
+                    args.records, args.mcp_url, token, settings,
+                )
+                return record, adapter.last_error
+
+            app_options.update(
+                asker=asker.Asker(
+                    run,
+                    lookup=lambda submission_id: page_ledger.stored_record(submission_id),
+                    reserved=lambda submission_id: page_ledger.is_reserved(submission_id),
+                ),
+                options={"mode": args.mode, "model": args.model},
+            )
+
+        app = server_http.build_app(args.records, args.web, **app_options)
         report = {"serving": "page", "host": host, "port": args.port}
         print(canonical(report).decode("utf-8"), flush=True)
         uvicorn.run(app, host=host, port=args.port, access_log=False)
@@ -429,6 +468,16 @@ def _score(args) -> int:
     return 0
 
 
+def _add_live_options(parser):
+    parser.add_argument("--mode", choices=("loop", "retrieve"))
+    parser.add_argument("--model", default="gpt-6.2-sol")
+    parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--max-tool-calls", type=int, default=12)
+    parser.add_argument("--max-result-chars", type=int, default=40000)
+    parser.add_argument("--no-output-cap", action="store_true")
+    parser.add_argument("--all-words", action="store_true")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -462,15 +511,9 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--read-period", action="store_true", default=None)
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path)
-    ask.add_argument("--mode", choices=("loop", "retrieve"))
-    ask.add_argument("--model", default="gpt-6.2-sol")
+    _add_live_options(ask)
     ask.add_argument("--tickers", nargs="+")
     ask.add_argument("--forms", nargs="+")
-    ask.add_argument("--timeout", type=float, default=180.0)
-    ask.add_argument("--max-tool-calls", type=int, default=12)
-    ask.add_argument("--max-result-chars", type=int, default=40000)
-    ask.add_argument("--no-output-cap", action="store_true")
-    ask.add_argument("--all-words", action="store_true")
     ask_required = (
         ask.add_argument("--question"),
         ask.add_argument("--store", type=Path),
@@ -483,6 +526,10 @@ def main(argv=None) -> int:
     serve_page.add_argument("--records", type=Path, required=True)
     serve_page.add_argument("--port", type=int, required=True)
     serve_page.add_argument("--web", type=Path, default=Path(__file__).resolve().parents[1] / "web")
+    serve_page.add_argument("--store", type=Path)
+    serve_page.add_argument("--ledger", type=Path)
+    serve_page.add_argument("--mcp-url")
+    _add_live_options(serve_page)
     search_command = commands.add_parser("search")
     search_command.add_argument("--store", required=True)
     search_command.add_argument("--query", required=True)
