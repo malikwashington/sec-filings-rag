@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote as url_quote
 
-from filingqa import canonical
+from filingqa import canonical, facts, meaning
 from filingqa.tools import Scope
 
 
@@ -20,6 +20,16 @@ def _sec_url(url: str | None) -> str | None:
 
 def render_fact(db, item) -> dict:
     accession = item["accession"]
+    handle = item["handle"]
+    metrics = facts.load_metrics(Path(facts.__file__).with_name("resources") / "metrics.json")
+    definition = metrics.get(item["metric"], {})
+    ordinal = printed_label = None
+    if "label" in definition:
+        verdict = meaning.check(db, definition, handle)
+        if verdict["ok"]:
+            ordinal = verdict["ordinal"]
+            printed_label = verdict["label"]
+
     company, sec_url, block, row, position, cell_text, figure_count = db.execute(
         """
         SELECT filing.ticker, filing.sec_url, cell.block, cell.row, cell.position,
@@ -32,11 +42,11 @@ def render_fact(db, item) -> dict:
         JOIN filing ON filing.accession = figure.accession
         LEFT JOIN cell ON cell.accession = figure.accession AND cell.block = figure.block
                       AND cell.row = figure.row AND cell.position = figure.position
-        WHERE fact_figure.fact_id = ?
+        WHERE fact_figure.fact_id = ? AND (? IS NULL OR fact_figure.ordinal = ?)
         ORDER BY fact_figure.ordinal
         LIMIT 1
         """,
-        (accession, item["handle"]),
+        (accession, handle, ordinal, ordinal),
     ).fetchone()
 
     value = Decimal(item["value"])
@@ -76,6 +86,7 @@ def render_fact(db, item) -> dict:
         "filed": item["filed"],
         "sec_url": _sec_url(sec_url),
         "location": {"block": block, "row": row, "position": position} if position is not None else None,
+        "label": printed_label,
     }
 
 
