@@ -3,6 +3,7 @@ import json
 from collections import Counter
 from contextlib import closing
 from importlib.resources import files
+from itertools import combinations
 from math import prod
 from pathlib import Path
 
@@ -305,6 +306,41 @@ def score_gold(db, entry: dict, ks=(5, 10), aliases=None, options=None) -> dict:
             for k in ks
         }
     return row
+
+
+def repetition(db, results, k=5) -> dict:
+    top_results = results[:k]
+    if not top_results:
+        return {"distinct": 0, "repeat": False, "near": False}
+
+    keyed = any(column[1] == "text_key" for column in db.execute("PRAGMA table_info(passage)"))
+    key_column = "passage.text_key" if keyed else "NULL"
+    lookup = f"""
+        SELECT passage.accession, block.text, passage.start, passage.end, {key_column}
+        FROM passage
+        JOIN block ON block.accession = passage.accession AND block.ordinal = passage.block
+        WHERE passage.passage_id = ?
+    """
+    passages = []
+    for result in top_results:
+        row = db.execute(lookup, (result["passage_id"],)).fetchone()
+        if row is None:
+            continue
+        accession, block_text, start, end, key = row
+        text = block_text[start:end]
+        if key is None:
+            key = search.text_key(text)
+        passages.append((accession, key, text))
+
+    distinct = len({key for _, key, _ in passages})
+    near = False
+    for (accession, key, text), (other_accession, other_key, other_text) in combinations(passages, 2):
+        if accession == other_accession:
+            continue
+        if key == other_key:
+            return {"distinct": distinct, "repeat": True, "near": True}
+        near = near or search.shingle_share(text, other_text) >= 0.6
+    return {"distinct": distinct, "repeat": False, "near": near}
 
 
 def summarise(rows: list[dict], ks=(5, 10)) -> dict:
