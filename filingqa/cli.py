@@ -105,18 +105,44 @@ def _serve_page(args) -> int:
 
 
 def _search(args) -> int:
+    if args.read_period and args.period is not None:
+        print("use --period or --read-period, not both", file=sys.stderr)
+        return 1
+    for flag, value in (("--depth", args.depth), ("--period-window", args.period_window)):
+        if value is not None and value < 1:
+            print(f"{flag} must be an integer of 1 or more", file=sys.stderr)
+            return 1
+
     path = Path(args.store)
     if not path.is_file():
         print(f"no store: {args.store}", file=sys.stderr)
         return 1
 
     try:
+        options = {}
+        if any(value is not None for value in (
+            args.collapse, args.keep, args.drop_names, args.period,
+            args.read_period, args.depth, args.period_window,
+        )):
+            options = {
+                "collapse": args.collapse or "none",
+                "keep": args.keep or "latest",
+                "drop_names": bool(args.drop_names),
+                "period": search.read_period(args.query) if args.read_period else args.period,
+                "depth": args.depth or 100,
+                "period_window": args.period_window or 50,
+            }
         with closing(store.open_store(path)) as db:
             items = search.search_text(
                 db, args.query, args.tickers, args.forms,
-                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode,
+                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode, **options,
             )
-    except sqlite3.Error as exc:
+            if not args.text:
+                words = search.query_words(args.query)
+                if words and args.drop_names:
+                    names = search.name_words(db, args.tickers)
+                    words = [word for word in words if word not in names] or words
+    except (sqlite3.Error, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
@@ -125,15 +151,29 @@ def _search(args) -> int:
             print("no results")
         for rank, item in enumerate(items, start=1):
             snippet = re.sub(r"\s+", " ", item["text"])
-            print(rank, item["ticker"], item["form"], item["filed"], item["handle"], snippet, sep="\t")
+            columns = [rank, item["ticker"], item["form"], item["filed"], item["handle"], snippet]
+            repeats = item.get("repeats")
+            matches = repeats if repeats is not None else item.get("similar")
+            if matches is not None:
+                count = matches["filings"]
+                noun = "filing" if count == 1 else "filings"
+                if repeats is not None:
+                    columns.append(
+                        f"same text in {count} {noun}, {repeats['first_filed']} to {repeats['last_filed']}"
+                    )
+                else:
+                    columns.append(f"similar text in {count} {noun}")
+            print(*columns, sep="\t")
         return 0
 
     report = {
         "query": args.query,
-        "words": search.query_words(args.query),
+        "words": words,
         "mode": args.mode,
         "items": items,
     }
+    if options:
+        report["options"] = options
     print(canonical(report).decode("utf-8"))
     return 0
 
@@ -229,6 +269,13 @@ def main(argv=None) -> int:
     search_command.add_argument("--mode", choices=("all", "any"), default="all")
     search_command.add_argument("--snippet-chars", type=int, default=300)
     search_command.add_argument("--text", action="store_true")
+    search_command.add_argument("--collapse", choices=("none", "exact", "near"))
+    search_command.add_argument("--keep", choices=("latest", "earliest"))
+    search_command.add_argument("--drop-names", action="store_true", default=None)
+    search_command.add_argument("--period")
+    search_command.add_argument("--read-period", action="store_true", default=None)
+    search_command.add_argument("--depth", type=int)
+    search_command.add_argument("--period-window", type=int)
     score = commands.add_parser("score")
     score.add_argument("--store", type=Path, required=True)
     score.add_argument("--questions", type=Path, required=True)
