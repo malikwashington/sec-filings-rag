@@ -21,6 +21,22 @@ compared differ different last year years quarter quarters since today
 """.split())
 
 
+VARIANTS = {
+    "keyword": {},
+    "collapse": {"collapse": "exact"},
+    "collapse-near": {"collapse": "near"},
+    "names": {"drop_names": True},
+    "period": {"period": True},
+    "keyword+": {"collapse": "exact", "drop_names": True, "period": True},
+    "keyword+near": {"collapse": "near", "drop_names": True, "period": True},
+    "vector": {"mode": "vector"},
+    "vector+": {"mode": "vector", "collapse": "exact", "drop_names": True, "period": True},
+    "hybrid": {"mode": "hybrid"},
+    "hybrid+": {"mode": "hybrid", "collapse": "exact", "drop_names": True, "period": True},
+    "hybrid+near": {"mode": "hybrid", "collapse": "near", "drop_names": True, "period": True},
+}
+
+
 def keywords(question: str) -> list[str]:
     return [
         word for word in search.query_words(question)
