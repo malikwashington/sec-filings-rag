@@ -1,7 +1,7 @@
 import hashlib
-import json
 import secrets
-from contextlib import closing
+import sqlite3
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -127,90 +127,235 @@ def ask(
     settings: dict,
     now=lambda: datetime.now(timezone.utc),
 ) -> dict:
-    if not ledger.reserve_submission(submission_id, question, scope, now()):
+    try:
+        for value in (question, submission_id, *scope.tickers, *scope.forms):
+            value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("not text") from error
+
+    reserved_at = now()
+    if not ledger.reserve_submission(submission_id, question, scope, reserved_at):
+        if not ledger.submission_matches(submission_id, question, scope):
+            raise ValueError("submission id reused")
         stored = ledger.stored_record(submission_id)
         return {"status": "pending"} if stored is None else stored
-    question_id = "q-" + secrets.token_hex(6)
-    key = secrets.token_hex(32)
-    ledger.open_question(
-        question_id,
-        key,
-        scope,
-        settings.get("max_tool_calls", 8),
-        settings.get("max_result_chars", 24000),
-        settings.get("key_ttl_seconds", 300),
-        now(),
-    )
+
+    question_id = None
+    store_sha256 = None
+    provider_calls = 0
     response = None
     failure = None
+    close_failed = False
+    entries = []
+    recorded_at = reserved_at
+    build_attempted = False
+    record_request = {
+        "submission_id": submission_id,
+        "key_sha256": None,
+    }
+
+    def build_final(provider_response, evidence, checked, db):
+        return record.build_record(
+            question, question_id, scope,
+            dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
+            provider_response, "failed" if failure else "ok", failure, entries,
+            evidence, checked, db, recorded_at,
+        )
+
+    def rebuild_after_persistence_error():
+        nonlocal failure
+        failure = failure or "internal_error"
+        return build_final(None, {}, None, None)
+
+    def store_minimal():
+        minimal = {
+            "record_version": 1,
+            "question_id": question_id,
+            "submission_id": submission_id,
+            "question": question,
+            "created": recorded_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "status": "failed",
+            "failure": failure or "internal_error",
+            "outcome": None,
+            "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+            "instructions_version": None,
+            "model": None,
+            "settings": None,
+            "key_sha256": None,
+            "store_sha256": store_sha256,
+            "provider_calls": provider_calls,
+            "seconds": None,
+            "tokens": None,
+            "ledger": [],
+            "reply": None,
+            "sections": [],
+            "rejected": [],
+            "not_found": [],
+        }
+        ledger.store_record(submission_id, minimal)
+        return minimal
+
     try:
-        request = build_request(
-            question,
-            settings.get("instructions", DEFAULT_INSTRUCTIONS),
-            mcp_url,
-            bearer_token,
-            key,
-            ["get_facts", "search_text"],
-            settings.get("reply_schema", DEFAULT_REPLY_SCHEMA),
-            model=settings.get("model"),
+        try:
+            store_sha256 = store.fingerprint(store_path)
+        except OSError:
+            pass
+
+        question_id = "q-" + secrets.token_hex(6)
+        key = secrets.token_hex(32)
+        record_request.update(
+            key_sha256=hashlib.sha256(key.encode()).hexdigest(),
+            instructions_version=settings.get("instructions_version"),
+            settings={
+                "max_tool_calls": settings.get("max_tool_calls", 8),
+                "max_result_chars": settings.get("max_result_chars", 24000),
+            },
         )
         try:
-            response = provider.create_response(request)
-        except Exception:
-            failure = "provider_error"
-    finally:
-        ledger.close(question_id, now())
-
-    entries = ledger.entries(question_id)
-    if ledger.spent(question_id):
-        failure = "budget_spent"
-
-    evidence = receipt.served_evidence(response, entries) if response is not None else {}
-    checked = None
-    if failure is None:
-        message = next(
-            (item for item in reversed(response.get("output", [])) if item.get("type") == "message"),
-            {},
-        )
-        reply_text = next(
-            (part.get("text") for part in message.get("content", []) if part.get("type") == "output_text"),
-            None,
-        )
-        reply = None
-        if isinstance(reply_text, str):
+            ledger.open_question(
+                question_id,
+                key,
+                scope,
+                record_request["settings"]["max_tool_calls"],
+                record_request["settings"]["max_result_chars"],
+                settings.get("key_ttl_seconds", 300),
+                now(),
+            )
+            request = build_request(
+                question,
+                settings.get("instructions", DEFAULT_INSTRUCTIONS),
+                mcp_url,
+                bearer_token,
+                key,
+                ["get_facts", "search_text"],
+                settings.get("reply_schema", DEFAULT_REPLY_SCHEMA),
+                model=settings.get("model"),
+            )
+            record_request = dict(
+                request,
+                **record_request,
+                tools=[
+                    {
+                        **tool,
+                        "headers": {
+                            name: value for name, value in tool["headers"].items()
+                            if name != "X-Request-Key"
+                        },
+                    }
+                    for tool in request["tools"]
+                ],
+            )
             try:
-                reply = json.loads(reply_text)
-            except (ValueError, RecursionError):
-                pass
-        checked = check.check(reply, evidence)
-        if not checked["schema_ok"]:
-            failure = "schema_mismatch"
+                provider_calls += 1
+                response = provider.create_response(request)
+            except Exception:
+                failure = "provider_error"
+        finally:
+            try:
+                ledger.close(question_id, now())
+            except Exception:
+                close_failed = True
+                try:
+                    ledger.close(question_id, now())
+                except Exception:
+                    pass
 
-    record_request = dict(
-        request,
-        tools=[
-            {
-                **tool,
-                "headers": {
-                    name: value for name, value in tool["headers"].items()
-                    if name != "X-Request-Key"
-                },
-            }
-            for tool in request["tools"]
-        ],
-        instructions_version=settings.get("instructions_version"),
-        settings={
-            "max_tool_calls": settings.get("max_tool_calls", 8),
-            "max_result_chars": settings.get("max_result_chars", 24000),
-        },
-        submission_id=submission_id,
-        key_sha256=hashlib.sha256(key.encode()).hexdigest(),
-    )
-    with closing(store.open_store(store_path)) as db:
-        result = record.build_record(
-            question, question_id, scope, record_request, response,
-            "failed" if failure else "ok", failure, entries, evidence, checked, db, now(),
-        )
-    record.write_record(result, records)
-    ledger.store_record(submission_id, result)
+        entries = ledger.entries(question_id)
+        with ExitStack() as stack:
+            db = None
+            if failure is None:
+                if store_sha256 is None:
+                    failure = "store_unavailable"
+                else:
+                    try:
+                        current_sha256 = store.fingerprint(store_path)
+                        db = stack.enter_context(closing(store.open_store(store_path)))
+                        after_open_sha256 = store.fingerprint(store_path)
+                        tables = {name for (name,) in db.execute(
+                            "SELECT name FROM sqlite_schema WHERE type = 'table'"
+                        )}
+                    except (OSError, sqlite3.Error):
+                        failure = "store_unavailable"
+                    else:
+                        if not {
+                            "filing", "block", "row", "cell", "figure", "unit",
+                            "fact", "fact_figure", "passage", "passage_fts", "meta",
+                        } <= tables:
+                            failure = "store_unavailable"
+                        elif (
+                            current_sha256 != after_open_sha256
+                            or current_sha256 != store_sha256
+                            or any(
+                                entry["store_sha256"] != current_sha256
+                                for entry in entries
+                                if entry["disposition"] == "served"
+                            )
+                        ):
+                            failure = "store_mismatch"
+
+            if failure is None and ledger.spent(question_id):
+                failure = "budget_spent"
+
+            evidence = {}
+            checked = None
+            if failure is None:
+                if response is not None:
+                    evidence = receipt.served_evidence(response, entries)
+                reply = record.extract_reply(response)
+                if reply is None:
+                    failure = "schema_mismatch"
+                else:
+                    checked = check.check(reply, evidence)
+                    if not checked["schema_ok"]:
+                        failure = "schema_mismatch"
+
+            if close_failed and failure is None:
+                failure = "internal_error"
+
+            recorded_at = now()
+            build_attempted = True
+            result = build_final(
+                response,
+                evidence if failure is None else {},
+                checked if failure is None else None,
+                db if failure is None else None,
+            )
+    except Exception:
+        failure = failure or "internal_error"
+        if question_id is None:
+            question_id = "q-" + hashlib.sha256(submission_id.encode()).hexdigest()
+        for attempt in range(1 if build_attempted else 2):
+            try:
+                result = build_final(
+                    response if not build_attempted and attempt == 0 else None,
+                    {}, None, None,
+                )
+            except Exception:
+                continue
+            break
+        else:
+            return store_minimal()
+
+    try:
+        record.write_record(result, records)
+    except Exception:
+        try:
+            result = rebuild_after_persistence_error()
+        except Exception:
+            return store_minimal()
+    try:
+        ledger.store_record(submission_id, result)
+    except Exception:
+        try:
+            result = rebuild_after_persistence_error()
+        except Exception:
+            return store_minimal()
+        try:
+            record.write_record(result, records)
+        except Exception:
+            pass
+        try:
+            ledger.store_record(submission_id, result)
+        except Exception:
+            return store_minimal()
     return result

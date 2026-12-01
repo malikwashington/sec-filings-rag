@@ -150,7 +150,7 @@ class AskTests(AskTestCase):
         self.ledger = Ledger(self.ledger_path)
         second_provider = CountingProvider()
         second = self.run_ask(
-            second_provider, submission_id="submission-final", question="A changed question must not be sent.",
+            second_provider, submission_id="submission-final", question=QUESTION,
         )
         self.assertEqual(first_provider.calls, 1)
         self.assertEqual(second_provider.calls, 0)

@@ -1,5 +1,7 @@
 import hashlib
 import json
+import math
+import re
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
@@ -9,6 +11,35 @@ from uuid import uuid4
 
 from filingqa import canonical
 from filingqa.tools import Scope
+
+
+def _submission_digest(question: str, scope: Scope) -> str:
+    return hashlib.sha256(canonical([question, scope.tickers, scope.forms])).hexdigest()
+
+
+def _replace_surrogates(text: str) -> str:
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+
+
+def _stored_tool_name(tool: str) -> str:
+    return _replace_surrogates(tool[:64])
+
+
+def _bound_argument_scalar(value: object) -> object:
+    if isinstance(value, str):
+        text = _replace_surrogates(value[:200])
+        return text + "…" if len(value) > 200 else text
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        try:
+            text = str(value)
+        except ValueError:
+            return "…"
+        return text[:40] + "…" if len(text) > 40 else value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return "…"
 
 
 class Refused(Exception):
@@ -22,7 +53,7 @@ class Ledger:
         self.path = path
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""
-                BEGIN;
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS questions (
                     question_id TEXT PRIMARY KEY NOT NULL,
                     key_hash TEXT NOT NULL UNIQUE,
@@ -53,13 +84,39 @@ class Ledger:
                 );
                 CREATE TABLE IF NOT EXISTS submissions (
                     submission_id TEXT PRIMARY KEY NOT NULL,
-                    record TEXT
+                    record TEXT,
+                    binding_sha256 TEXT
                 );
                 CREATE TABLE IF NOT EXISTS spent_questions (
                     question_id TEXT PRIMARY KEY NOT NULL
                 );
-                COMMIT;
+                CREATE TABLE IF NOT EXISTS late_call (
+                    sequence INTEGER PRIMARY KEY,
+                    "when" TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    reason TEXT NOT NULL
+                );
             """)
+            if not any(row[1] == "binding_sha256" for row in db.execute("PRAGMA table_info(submissions)")):
+                db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
+            db.commit()
+
+    def log_late(self, tool: str, reason: str, now: datetime) -> None:
+        if reason not in ("closed", "expired"):
+            raise ValueError("Late call reason must be closed or expired")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                'INSERT INTO late_call ("when", tool, reason) VALUES (?, ?, ?)',
+                (now.isoformat(), _stored_tool_name(tool), reason),
+            )
+
+    def late_calls(self) -> list[dict]:
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            return [
+                dict(row)
+                for row in db.execute('SELECT "when", tool, reason FROM late_call ORDER BY sequence')
+            ]
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
                       max_chars: int, ttl_seconds: int, now: datetime) -> None:
@@ -168,16 +225,34 @@ class Ledger:
                 raise Refused("budget_spent")
 
             call_id = uuid4().hex
-            arguments_json = json.dumps(
-                arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            bounded_arguments = {}
+            argument_items = arguments.items() if isinstance(arguments, dict) else ()
+            sorted_items = sorted(
+                ((_replace_surrogates(name), value) for name, value in argument_items),
+                key=lambda item: item[0],
             )
+            for name, value in sorted_items:
+                if len(name) > 64:
+                    name = name[:64] + "…"
+                if name in bounded_arguments:
+                    continue
+                if isinstance(value, list):
+                    bounded_arguments[name] = [_bound_argument_scalar(item) for item in value[:20]]
+                else:
+                    bounded_arguments[name] = _bound_argument_scalar(value)
+                if len(bounded_arguments) == 20:
+                    break
+            arguments_json = canonical(bounded_arguments).decode("utf-8")
+            arguments_length = len(arguments_json)
+            if arguments_length > 6000:
+                arguments_json = canonical({"…": arguments_length}).decode("utf-8")
             db.execute(
                 """
                 INSERT INTO calls (call_id, question_id, sequence, tool, arguments, allowance, admitted)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (call_id, question_id, last_sequence + 1, tool, arguments_json, allowance,
-                 now.isoformat()),
+                (call_id, question_id, last_sequence + 1, _stored_tool_name(tool),
+                 arguments_json, allowance, now.isoformat()),
             )
         return call_id, allowance
 
@@ -237,6 +312,16 @@ class Ledger:
         scope = json.loads(row[0])
         return Scope(tickers=tuple(scope["tickers"]), forms=tuple(scope["forms"]))
 
+    def question_of(self, key: str) -> str:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT question_id FROM questions WHERE key_hash = ?", (key_hash,),
+            ).fetchone()
+        if row is None:
+            raise Refused("unknown_key")
+        return row[0]
+
     def close(self, question_id: str, now: datetime) -> None:
         closed_at = now.isoformat()
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -280,15 +365,25 @@ class Ledger:
 
     def reserve_submission(self, submission_id: str, question: str, scope: Scope,
                            now: datetime) -> bool:
+        digest = _submission_digest(question, scope)
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 """
-                INSERT INTO submissions (submission_id) VALUES (?)
+                INSERT INTO submissions (submission_id, binding_sha256) VALUES (?, ?)
                 ON CONFLICT (submission_id) DO NOTHING
                 """,
-                (submission_id,),
+                (submission_id, digest),
             )
             return cursor.rowcount == 1
+
+    def submission_matches(self, submission_id: str, question: str, scope: Scope) -> bool:
+        digest = _submission_digest(question, scope)
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT 1 FROM submissions WHERE submission_id = ? AND binding_sha256 = ?",
+                (submission_id, digest),
+            ).fetchone()
+        return row is not None
 
     def store_record(self, submission_id: str, record: dict) -> None:
         with closing(sqlite3.connect(self.path)) as db, db:

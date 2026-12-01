@@ -13,12 +13,16 @@ from filingqa import canonical, store, tools
 from filingqa.ledger import Ledger, Refused
 
 
+_BUDGET_SPENT = b'{"v":1,"error":{"code":"budget_spent"}}'
+_REFUSED = '{"v":1,"error":{"code":"refused"}}'
+
+
 async def _inspect_post(receive):
     body = bytearray()
     while True:
         message = await receive()
         if message["type"] == "http.disconnect":
-            return False, message
+            return {}, message
         body.extend(message.get("body", b""))
         if not message.get("more_body", False):
             break
@@ -27,8 +31,9 @@ async def _inspect_post(receive):
         request = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError):
         request = None
-    is_listing = isinstance(request, dict) and request.get("method") == "tools/list"
-    return is_listing, {"type": "http.request", "body": bytes(body)}
+    return (request if isinstance(request, dict) else {}), {
+        "type": "http.request", "body": bytes(body),
+    }
 
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
@@ -102,6 +107,11 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ),
         ])
 
+    def refuse_call(tool, reason):
+        if reason in ("closed", "expired"):
+            ledger.log_late(tool, reason, clock())
+        return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
+
     async def call_tool(context, params):
         key = context.request.headers["x-request-key"]
         tool = params.name
@@ -110,9 +120,9 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             call_id, allowance = ledger.admit(key, tool, arguments, clock())
         except Refused as error:
             if error.reason != "budget_spent":
-                raise
+                return refuse_call(tool, error.reason)
             return CallToolResult(
-                content=[TextContent(type="text", text='{"v":1,"error":{"code":"budget_spent"}}')],
+                content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
                 isError=True,
             )
         with open_fingerprinted_store() as (db, store_sha256):
@@ -122,24 +132,34 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     db, scope, tool, arguments, call_id, max_chars=allowance,
                 )
             except tools.ToolError as error:
-                payload = canonical({
-                    "v": 1,
-                    "call_id": call_id,
-                    "error": {"code": error.code, "message": error.message},
-                })
-                ledger.record(
-                    call_id, "error", payload, [], store_sha256, clock(),
-                )
-                return CallToolResult(
-                    content=[TextContent(type="text", text=payload.decode("utf-8"))],
-                    isError=True,
-                )
-        payload = tools.payload(call_id, tool, result)
-        ledger.record(
-            call_id, "served", payload, tools.handles(result),
-            store_sha256, clock(),
+                disposition = "refused"
+                payload = _BUDGET_SPENT
+                if error.code != "too_small":
+                    error_payload = canonical({
+                        "v": 1,
+                        "call_id": call_id,
+                        "error": {"code": error.code, "message": error.message},
+                    })
+                    if len(error_payload.decode("utf-8")) <= min(600, allowance):
+                        disposition = "error"
+                        payload = error_payload
+                handles = []
+            else:
+                disposition = "served"
+        if disposition == "served":
+            payload = tools.payload(call_id, tool, result)
+            handles = tools.handles(result)
+        now = clock()
+        try:
+            ledger.record(call_id, disposition, payload, handles, store_sha256, now)
+        except Refused as error:
+            return refuse_call(tool, error.reason)
+        if disposition == "refused":
+            ledger.mark_spent(ledger.question_of(key))
+        return CallToolResult(
+            content=[TextContent(type="text", text=payload.decode("utf-8"))],
+            isError=disposition != "served",
         )
-        return CallToolResult(content=[TextContent(type="text", text=payload.decode("utf-8"))])
 
     manager = StreamableHTTPSessionManager(
         Server("filingqa", on_list_tools=list_tools, on_call_tool=call_tool),
@@ -171,8 +191,8 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             else:
                 state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
                 if state == "spent" and scope["method"] == "POST":
-                    is_listing, message = await _inspect_post(receive)
-                    if not is_listing:
+                    request, message = await _inspect_post(receive)
+                    if request.get("method") != "tools/list":
                         # The MCP transport still needs the body consumed to identify the method.
                         async def replay():
                             nonlocal message
@@ -186,6 +206,13 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 elif state in ("live", "spent"):
                     await manager.handle_request(scope, receive, send)
                     return
+                elif state in ("closed", "expired") and scope["method"] == "POST":
+                    request, _ = await _inspect_post(receive)
+                    if request.get("method") == "tools/call":
+                        params = request.get("params")
+                        name = params.get("name") if isinstance(params, dict) else None
+                        ledger.log_late(name if isinstance(name, str) and name else "unknown",
+                                        state, clock())
                 status = 403
 
         await send({"type": "http.response.start", "status": status, "headers": []})

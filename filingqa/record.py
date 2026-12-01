@@ -117,6 +117,40 @@ def render_text(db, item, start=None, end=None) -> dict:
     }
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
+def extract_reply(provider_response: dict | None) -> object | None:
+    output = provider_response.get("output") if isinstance(provider_response, dict) else None
+    if not isinstance(output, list):
+        return None
+
+    message = next(
+        (item for item in reversed(output)
+         if isinstance(item, dict) and item.get("type") == "message"),
+        {},
+    )
+    content = message.get("content")
+    if not isinstance(content, list):
+        return None
+
+    reply_text = next(
+        (part.get("text") for part in content
+         if isinstance(part, dict) and part.get("type") == "output_text"),
+        None,
+    )
+    if not isinstance(reply_text, str):
+        return None
+    try:
+        reply_text.encode("utf-8")
+        reply = json.loads(reply_text, parse_constant=_reject_json_constant)
+        json.dumps(reply, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return reply
+    except (ValueError, RecursionError):
+        return None
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -173,23 +207,6 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         admitted = min(datetime.fromisoformat(entry["admitted"]) for entry in entries)
         seconds = (max(recorded) - admitted).total_seconds()
 
-    reply = None
-    message = next(
-        (item for item in reversed(output)
-         if isinstance(item, dict) and item.get("type") == "message"),
-        {},
-    )
-    reply_text = next(
-        (content.get("text") for content in message.get("content", [])
-         if isinstance(content, dict) and content.get("type") == "output_text"),
-        None,
-    )
-    if isinstance(reply_text, str):
-        try:
-            reply = json.loads(reply_text)
-        except (ValueError, RecursionError):
-            pass
-
     sections = []
     rejected = []
     not_found = []
@@ -242,15 +259,17 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
         "key_sha256": key_sha256,
-        "store_sha256": next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None),
-        "provider_calls": (
-            provider_request.get("provider_calls", 1)
-            if provider_response is not None or status == "failed" else 0
+        "store_sha256": (
+            provider_request["store_sha256"] if "store_sha256" in provider_request
+            else next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None)
+        ),
+        "provider_calls": provider_request.get(
+            "provider_calls", 1 if provider_response is not None or status == "failed" else 0,
         ),
         "seconds": seconds,
         "tokens": response.get("usage"),
         "ledger": ledger,
-        "reply": reply,
+        "reply": extract_reply(provider_response),
         "sections": sections,
         "rejected": rejected,
         "not_found": not_found,
