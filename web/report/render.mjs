@@ -200,6 +200,7 @@ export function figureRows(record) {
         const computed = rendered.kind === "calc";
         const scaleLabel = computed || scale === "units" ? "" : ` ${scale}`;
         const factLabel = display_source === "cell" ? "as printed in the filing" : "value from tag";
+        const printedLabel = Object.hasOwn(rendered, "label") ? (rendered.label ?? "") : "not recorded";
         return {
           n,
           company,
@@ -207,6 +208,7 @@ export function figureRows(record) {
           period: period_start ? `${period_start} to ${period_end}` : period_end,
           value: `${display}${scaleLabel} ${unit}`,
           as_printed: computed ? computedFigureLabel : factLabel,
+          label: computed ? computedFigureLabel : printedLabel,
           filed,
           sec_url,
         };
@@ -224,12 +226,13 @@ export function renderFigures(record) {
   }
 
   try {
-    const body = rows.map(({ n, company, measure, period, value, as_printed, filed, sec_url }) => {
+    const body = rows.map(({ n, company, measure, period, value, as_printed, label, filed, sec_url }) => {
       const source = typeof sec_url === "string" && sec_url.startsWith("https://www.sec.gov/")
         ? `<a href="${escape(sec_url)}">SEC filing</a>`
         : "";
       return `<tr><td>${escape(company)}</td><td>${escape(measure)}</td><td>${escape(period)}</td>`
-        + `<td style="text-align: right">${escape(value)}</td><td>${escape(as_printed)}</td><td>${escape(filed)}</td>`
+        + `<td style="text-align: right">${escape(value)}</td><td>${escape(as_printed)}</td>`
+        + `<td>${escape(label)}</td><td>${escape(filed)}</td>`
         + `<td>${source}</td><td><a href="#L${n}">[${n}]</a></td></tr>`;
     }).join("");
 
@@ -239,7 +242,7 @@ export function renderFigures(record) {
       : "";
     return '<section><h2>Figures cited</h2><table><thead><tr>'
       + '<th>Company</th><th>Measure</th><th>Period</th><th style="text-align: right">Value</th>'
-      + '<th>As printed</th><th>Filed</th><th>Source</th><th>Lineage</th></tr></thead>'
+      + '<th>As printed</th><th>Printed label</th><th>Filed</th><th>Source</th><th>Lineage</th></tr></thead>'
       + `<tbody>${body}</tbody></table>${note}</section>`;
   } catch {
     return '<p class="error">Malformed report record.</p>';
