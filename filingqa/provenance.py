@@ -107,3 +107,48 @@ def asker_parts(settings, request, store_sha256) -> dict:
         errors["store_sha256"] = "the store could not be fingerprinted"
 
     return {"parts": parts, "errors": errors}
+
+
+def setup(asker, server_setups) -> dict:
+    parts = asker["parts"].copy()
+    errors = asker["errors"].copy()
+    server_parts = (
+        ("code_sha256", "server_code_sha256"),
+        ("metrics_sha256", "metrics_sha256"),
+        ("search", "search"),
+        ("embedder", "embedder"),
+        ("index_sha256", "index_sha256"),
+    )
+
+    ledger_error = None
+    if server_setups is None:
+        ledger_error = "the ledger could not be read"
+    elif not server_setups:
+        ledger_error = "no tool call was made"
+    elif any(server is None for server in server_setups):
+        ledger_error = "a tool call carried no server setup"
+
+    for key, part in server_parts:
+        parts[part] = None
+        if ledger_error is not None:
+            errors[part] = ledger_error
+            continue
+
+        for server in server_setups:
+            server_errors = server["errors"]
+            if key in server_errors:
+                errors[part] = server_errors[key]
+                break
+        else:
+            if any(key not in server for server in server_setups):
+                errors[part] = f"no {key} in a server setup"
+                continue
+
+            value = server_setups[0][key]
+            if any(server[key] != value for server in server_setups[1:]):
+                errors[part] = "tool calls disagree"
+            else:
+                parts[part] = value
+
+    fingerprint = None if errors else sha256(canonical({"v": 1, "parts": parts})).hexdigest()
+    return {"fingerprint": fingerprint, "parts": parts, "errors": errors}
