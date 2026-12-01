@@ -1,4 +1,6 @@
 import re
+import sqlite3
+from time import monotonic
 from dataclasses import dataclass
 from datetime import date
 
@@ -82,29 +84,53 @@ def validate(tool: str, arguments: object) -> dict:
 
 
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
-         max_items: int = 10, max_chars: int = 6000) -> dict:
-    validated = validate(tool, arguments)
-    tickers = validated["tickers"]
-    placeholders = ", ".join("?" for _ in tickers)
-    known = {ticker for (ticker,) in db.execute(
-        f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
-    )}
-    for ticker in tickers:
-        if ticker not in known:
-            raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
-    for ticker in tickers:
-        if ticker not in scope.tickers:
-            raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
+         max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0) -> dict:
+    timeout = "The tool query deadline expired"
+    too_small = "The empty payload exceeds max_chars"
+    try:
+        validated = validate(tool, arguments)
+        empty = {"items": [], "left_out": None}
+        empty_exceeds_cap = len(payload(call_id, tool, empty).decode("utf-8")) > max_chars
+        if max_seconds <= 0:
+            if empty_exceeds_cap:
+                raise ToolError("too_small", too_small)
+            raise ToolError("timeout", timeout)
 
-    if tool == "get_facts":
-        metric = validated["metric"]
-        try:
-            items = facts.get_facts(db, tickers, metric, validated["span"],
-                                    validated["period_end"], scope.forms)
-        except ValueError as error:
-            raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
-    else:
-        items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
+        tickers = validated["tickers"]
+        placeholders = ", ".join("?" for _ in tickers)
+        deadline = monotonic() + max_seconds
+        db.set_progress_handler(lambda: monotonic() >= deadline, 1000)
+        known = {ticker for (ticker,) in db.execute(
+            f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
+        )}
+        for ticker in tickers:
+            if ticker not in known:
+                raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
+        for ticker in tickers:
+            if ticker not in scope.tickers:
+                raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
+
+        if tool == "get_facts":
+            metric = validated["metric"]
+            try:
+                items = facts.get_facts(db, tickers, metric, validated["span"],
+                                        validated["period_end"], scope.forms)
+            except ValueError as error:
+                raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
+        else:
+            items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
+    except sqlite3.OperationalError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+            raise
+        if empty_exceeds_cap:
+            raise ToolError("too_small", too_small) from error
+        raise ToolError("timeout", timeout) from error
+    finally:
+        db.set_progress_handler(None, 0)
+
+    # Earlier query-dependent errors take precedence when the queries finish.
+    if empty_exceeds_cap:
+        raise ToolError("too_small", too_small)
 
     kept = items[:max(0, max_items)]
     while True:
@@ -114,7 +140,7 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if len(payload(call_id, tool, result).decode("utf-8")) <= max_chars:
             return result
         if not kept:
-            raise ToolError("too_small", "The empty payload exceeds max_chars")
+            raise ToolError("too_small", too_small)
         kept.pop()
 
 
