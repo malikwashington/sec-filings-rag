@@ -18,6 +18,7 @@ class ToolError(Exception):
     message: str
 
     def __init__(self, code: str, message: str) -> None:
+        message = re.sub(r"[\ud800-\udfff]", "\ufffd", message)
         if len(message) > 200:
             message = message[:199] + "…"
         super().__init__(message)
