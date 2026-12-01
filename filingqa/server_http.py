@@ -1,8 +1,10 @@
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from stat import S_ISREG
+from uuid import uuid4
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -11,12 +13,25 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from filingqa import canonical, store
+from filingqa.asker import Busy
 from filingqa.facts import load_metrics
+from filingqa.tools import Scope
 
 
 _RESOURCES = Path(__file__).with_name("resources")
 _DEFAULT_FORMS = ("10-K", "10-Q")
 _DEFAULT_LIMITS = {"max_tickers": 12, "max_question_chars": 500, "max_period_chars": 40}
+_ASK_BODY_LIMIT = 16_384
+_ASK_FIELDS = {"question", "tickers", "forms", "period", "submission_id"}
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("Invalid JSON constant")
+
+
+def _available_forms(companies: dict) -> set[str]:
+    return {form for company in companies["companies"] for form in company["forms"]}
 
 
 def _read_companies(path: Path) -> dict:
@@ -116,9 +131,7 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
         if request.method != "GET":
             raise HTTPException(405, headers={"Allow": "GET"})
         companies = company_list()
-        forms = list(_DEFAULT_FORMS) if companies is None else sorted({
-            form for company in companies["companies"] for form in company["forms"]
-        })
+        forms = list(_DEFAULT_FORMS) if companies is None else sorted(_available_forms(companies))
         asking = asker is not None
         return json_response({
             "asking": asking,
@@ -129,6 +142,87 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             "metrics": list(load_metrics(_RESOURCES / "metrics.json")),
             "examples": json.loads((_RESOURCES / "examples.json").read_text(encoding="utf-8")),
         })
+
+    async def post_ask(request: Request) -> Response:
+        def error(code: str, message: str, status: int = 400, **details) -> Response:
+            return json_response({"error": code, "message": message, **details}, status)
+
+        if request.method != "POST":
+            raise HTTPException(405, headers={"Allow": "POST"})
+        if asker is None:
+            return error("not_configured", "Asking is switched off on this server.", 503)
+
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > _ASK_BODY_LIMIT:
+                return error("too_large", "The request body exceeds 16,384 bytes.", 413)
+            body.extend(chunk)
+        try:
+            value = json.loads(body.decode("utf-8"), parse_constant=_reject_json_constant)
+        except (ValueError, RecursionError):
+            return error("bad_json", "Send a JSON object with only the supported fields.")
+        if not isinstance(value, dict) or value.keys() - _ASK_FIELDS:
+            return error("bad_json", "Send a JSON object with only the supported fields.")
+
+        question = value.get("question")
+        question = question.strip() if isinstance(question, str) else ""
+        if not 1 <= len(question) <= limits["max_question_chars"] or _SURROGATE.search(question):
+            return error("bad_question", "Enter a question within the character limit.")
+
+        tickers = value.get("tickers")
+        if (
+            not isinstance(tickers, list)
+            or not 1 <= len(tickers) <= limits["max_tickers"]
+            or any(not isinstance(ticker, str) or _SURROGATE.search(ticker) for ticker in tickers)
+            or len(set(tickers)) != len(tickers)
+        ):
+            return error("bad_tickers", "Choose distinct companies within the company limit.")
+
+        companies = company_list()
+        if companies is None:
+            return error("no_store", "The filing store is unavailable.", 503)
+        known_tickers = {company["ticker"] for company in companies["companies"]}
+        for ticker in tickers:
+            if ticker not in known_tickers:
+                return error("unknown_ticker", "Choose companies from the filing store.", ticker=ticker)
+
+        forms = value.get("forms")
+        known_forms = _available_forms(companies)
+        if (
+            not isinstance(forms, list)
+            or not forms
+            or any(not isinstance(form, str) or form not in known_forms for form in forms)
+            or len(set(forms)) != len(forms)
+        ):
+            return error("bad_forms", "Choose one or more distinct filing forms from the available options.")
+
+        period = value.get("period")
+        if period is None:
+            period = ""
+        if isinstance(period, str):
+            period = period.strip()
+        if (
+            not isinstance(period, str)
+            or len(period) > limits["max_period_chars"]
+            or not re.fullmatch(r"[A-Za-z0-9 ,/-]*", period)
+        ):
+            return error("bad_period", "Use letters, digits, spaces, commas, slashes or hyphens within the period limit.")
+        if period:
+            question += f" Period: {period}."
+
+        submission_id = value.get("submission_id")
+        if submission_id is None:
+            submission_id = str(uuid4())
+        elif not isinstance(submission_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", submission_id):
+            return error("bad_submission_id", "Use 8 to 64 letters, digits or hyphens for the submission ID.")
+
+        try:
+            asker.start(question, Scope(tuple(tickers), tuple(forms)), submission_id)
+        except ValueError:
+            return error("submission_reused", "This submission ID already belongs to another question or scope.", 409)
+        except Busy:
+            return error("busy", "Another question is running.", 429)
+        return json_response({"submission_id": submission_id, "status": "pending"}, 202)
 
     async def list_records(request: Request) -> Response:
         if request.method != "GET":
@@ -166,6 +260,7 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
     app = Starlette(routes=[
         Route("/api/companies", list_companies, methods=["GET"]),
         Route("/api/options", get_options, methods=["GET"]),
+        Route("/api/ask", post_ask, methods=["GET", "POST"]),
         Route("/api/records", list_records, methods=["GET"]),
         Route("/api/record/{id:path}", get_record, methods=["GET"]),
         Route("/{path:path}", serve_file, methods=["GET"]),
