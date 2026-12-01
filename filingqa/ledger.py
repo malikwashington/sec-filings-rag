@@ -63,10 +63,33 @@ class Ledger:
                 CREATE TABLE IF NOT EXISTS spent_questions (
                     question_id TEXT PRIMARY KEY NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS late_call (
+                    sequence INTEGER PRIMARY KEY,
+                    "when" TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    reason TEXT NOT NULL
+                );
             """)
             if not any(row[1] == "binding_sha256" for row in db.execute("PRAGMA table_info(submissions)")):
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
             db.commit()
+
+    def log_late(self, tool: str, reason: str, now: datetime) -> None:
+        if reason not in ("closed", "expired"):
+            raise ValueError("Late call reason must be closed or expired")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                'INSERT INTO late_call ("when", tool, reason) VALUES (?, ?, ?)',
+                (now.isoformat(), tool[:64], reason),
+            )
+
+    def late_calls(self) -> list[dict]:
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            return [
+                dict(row)
+                for row in db.execute('SELECT "when", tool, reason FROM late_call ORDER BY sequence')
+            ]
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
                       max_chars: int, ttl_seconds: int, now: datetime) -> None:
