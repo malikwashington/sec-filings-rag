@@ -1,5 +1,8 @@
 import gzip
+import math
 import re
+import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -49,5 +52,50 @@ def local_reader(folder):
             with gzip.open(compressed, "rb") as document:
                 return document.read()
         raise LookupError("no local copy")
+
+    return read
+
+
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def sec_reader(contact, open_url=urllib.request.urlopen, clock=time.monotonic,
+               sleep=time.sleep, per_second=4, timeout=60):
+    if not contact:
+        raise ValueError("SEC contact is required")
+    if open_url is urllib.request.urlopen:
+        open_url = urllib.request.build_opener(_RefuseRedirect()).open
+
+    interval = 1 / per_second
+    next_start = None
+
+    def read(target) -> bytes:
+        nonlocal next_start
+        try:
+            url = target["sec_url"]
+            if not url.startswith("https://www.sec.gov/Archives/edgar/data/"):
+                raise LookupError("not an SEC archive address")
+            request = urllib.request.Request(url, headers={
+                "User-Agent": f"filingqa-verify {contact}",
+                "Accept-Encoding": "identity",
+            }, method="GET")
+            started = clock()
+            while next_start is not None and started < next_start:
+                sleep(next_start - started)
+                started = clock()
+            next_start = started + interval
+            # Adding the interval can round down at the clock's current magnitude.
+            if next_start - started < interval:
+                next_start = math.nextafter(next_start, math.inf)
+            with open_url(request, timeout=timeout) as response:
+                status = getattr(response, "status", None)
+                if isinstance(status, int) and not 200 <= status < 300:
+                    raise LookupError(f"SEC returned HTTP {status}")
+                return response.read()
+        except Exception as exc:
+            reason = " ".join(str(exc).splitlines()).strip()
+            raise LookupError(reason or "SEC request failed") from exc
 
     return read
