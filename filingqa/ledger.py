@@ -11,6 +11,10 @@ from filingqa import canonical
 from filingqa.tools import Scope
 
 
+def _submission_digest(question: str, scope: Scope) -> str:
+    return hashlib.sha256(canonical([question, scope.tickers, scope.forms])).hexdigest()
+
+
 class Refused(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
@@ -22,7 +26,7 @@ class Ledger:
         self.path = path
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""
-                BEGIN;
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS questions (
                     question_id TEXT PRIMARY KEY NOT NULL,
                     key_hash TEXT NOT NULL UNIQUE,
@@ -53,13 +57,16 @@ class Ledger:
                 );
                 CREATE TABLE IF NOT EXISTS submissions (
                     submission_id TEXT PRIMARY KEY NOT NULL,
-                    record TEXT
+                    record TEXT,
+                    binding_sha256 TEXT
                 );
                 CREATE TABLE IF NOT EXISTS spent_questions (
                     question_id TEXT PRIMARY KEY NOT NULL
                 );
-                COMMIT;
             """)
+            if not any(row[1] == "binding_sha256" for row in db.execute("PRAGMA table_info(submissions)")):
+                db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
+            db.commit()
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
                       max_chars: int, ttl_seconds: int, now: datetime) -> None:
@@ -280,15 +287,25 @@ class Ledger:
 
     def reserve_submission(self, submission_id: str, question: str, scope: Scope,
                            now: datetime) -> bool:
+        digest = _submission_digest(question, scope)
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 """
-                INSERT INTO submissions (submission_id) VALUES (?)
+                INSERT INTO submissions (submission_id, binding_sha256) VALUES (?, ?)
                 ON CONFLICT (submission_id) DO NOTHING
                 """,
-                (submission_id,),
+                (submission_id, digest),
             )
             return cursor.rowcount == 1
+
+    def submission_matches(self, submission_id: str, question: str, scope: Scope) -> bool:
+        digest = _submission_digest(question, scope)
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT 1 FROM submissions WHERE submission_id = ? AND binding_sha256 = ?",
+                (submission_id, digest),
+            ).fetchone()
+        return row is not None
 
     def store_record(self, submission_id: str, record: dict) -> None:
         with closing(sqlite3.connect(self.path)) as db, db:
