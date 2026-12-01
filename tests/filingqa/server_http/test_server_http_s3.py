@@ -592,7 +592,7 @@ class OptionsTests(AppTestCase):
         examples = json.loads((RESOURCES / "examples.json").read_text(encoding="utf-8"))
         answer = self.json_of(get(self.app(), "/api/options"), 200)
         self.assertEqual(answer["examples"], examples)
-        self.assertEqual(len(answer["examples"]), 6)
+        self.assertEqual(len(answer["examples"]), 11)
         for entry in answer["examples"]:
             self.assertEqual(set(entry), {"title", "question", "tickers", "forms", "period"})
 
@@ -640,7 +640,7 @@ class OptionsTests(AppTestCase):
                 self.assertIsNone(answer["model"])
                 self.assertEqual(answer["forms"], ["10-K", "10-Q"])
                 self.assertIn("revenue", answer["metrics"])
-                self.assertEqual(len(answer["examples"]), 6)
+                self.assertEqual(len(answer["examples"]), 11)
 
     def test_only_the_seven_keys_are_served_whatever_else_the_options_hold(self):
         self.make_store()
