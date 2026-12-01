@@ -148,6 +148,7 @@ def ask(
     close_failed = False
     entries = []
     recorded_at = reserved_at
+    build_attempted = False
     record_request = {
         "submission_id": submission_id,
         "key_sha256": None,
@@ -165,6 +166,34 @@ def ask(
         nonlocal failure
         failure = failure or "internal_error"
         return build_final(None, {}, None, None)
+
+    def store_minimal():
+        minimal = {
+            "record_version": 1,
+            "question_id": question_id,
+            "submission_id": submission_id,
+            "question": question,
+            "created": recorded_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "status": "failed",
+            "failure": failure or "internal_error",
+            "outcome": None,
+            "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+            "instructions_version": None,
+            "model": None,
+            "settings": None,
+            "key_sha256": None,
+            "store_sha256": store_sha256,
+            "provider_calls": provider_calls,
+            "seconds": None,
+            "tokens": None,
+            "ledger": [],
+            "reply": None,
+            "sections": [],
+            "rejected": [],
+            "not_found": [],
+        }
+        ledger.store_record(submission_id, minimal)
+        return minimal
 
     try:
         try:
@@ -284,6 +313,7 @@ def ask(
                 failure = "internal_error"
 
             recorded_at = now()
+            build_attempted = True
             result = build_final(
                 response,
                 evidence if failure is None else {},
@@ -294,19 +324,38 @@ def ask(
         failure = failure or "internal_error"
         if question_id is None:
             question_id = "q-" + hashlib.sha256(submission_id.encode()).hexdigest()
-        result = build_final(response, {}, None, None)
+        for attempt in range(1 if build_attempted else 2):
+            try:
+                result = build_final(
+                    response if not build_attempted and attempt == 0 else None,
+                    {}, None, None,
+                )
+            except Exception:
+                continue
+            break
+        else:
+            return store_minimal()
 
     try:
         record.write_record(result, records)
     except Exception:
-        result = rebuild_after_persistence_error()
+        try:
+            result = rebuild_after_persistence_error()
+        except Exception:
+            return store_minimal()
     try:
         ledger.store_record(submission_id, result)
     except Exception:
-        result = rebuild_after_persistence_error()
+        try:
+            result = rebuild_after_persistence_error()
+        except Exception:
+            return store_minimal()
         try:
             record.write_record(result, records)
         except Exception:
             pass
-        ledger.store_record(submission_id, result)
+        try:
+            ledger.store_record(submission_id, result)
+        except Exception:
+            return store_minimal()
     return result
