@@ -111,7 +111,7 @@ class RecordTestCase(unittest.TestCase):
             ).encode()
             before = page
             page = page.replace(b"<p>", padding + b"<p>", 1)
-            page = page.replace(b"<tr><td>Revenue</td>", b"<tr></tr><tr><td>Label</td><td>Revenue</td>", 1)
+            page = page.replace(b"<tr><td>Revenue</td>", b"<tr></tr><tr><td>Revenue</td><td>Revenue</td>", 1)
             self.assertNotEqual(page, before)
             extraction = extract(page.decode())
             self.assertEqual(extraction["blocks"][41]["rows"][3][2]["figures"], [0])
@@ -185,6 +185,7 @@ class FactRenderingTests(RecordTestCase):
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
                 "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
                 "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
+                "unavailable",
             })
             self.assertEqual(built["record_version"], 1)
             self.assertEqual(built["question_id"], QUESTION_ID)
@@ -228,6 +229,7 @@ class FactRenderingTests(RecordTestCase):
                 "filed": "2026-02-25",
                 "sec_url": f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm",
                 "location": {"block": 41, "row": 3, "position": 2},
+                "label": "Revenue",
             })
 
     def test_cell_scale_units_thousands_millions_billions_and_parentheses(self):
@@ -294,7 +296,19 @@ class FactRenderingTests(RecordTestCase):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
                 db, _ = self.load_fact(folder, cell_values=cells, scales=scales, stored_values=values,
                                        extra_body=extra)
-                _, rendered = self.rendered_fact(db)
+                if location is None:
+                    # Revised for S4b: a figure printed in no table cell has no printed label, so
+                    # once revenue has a label rule it is never served. render_fact is given the
+                    # stored fact itself and renders it as before.
+                    handle, = db.execute("SELECT fact_id FROM fact").fetchone()
+                    rendered = record.render_fact(db, {
+                        "kind": "evidence", "handle": handle, "ticker": "NVDA", "metric": "revenue",
+                        "span": "year", "period_start": "2025-01-27", "period_end": "2026-01-25",
+                        "unit": "USD", "value": "120000", "tag": "us-gaap:Revenues", "rule": "first",
+                        "accession": ACC1, "filed": "2026-02-25", "restated_in": [],
+                    })
+                else:
+                    _, rendered = self.rendered_fact(db)
                 self.assertEqual(rendered["display"], "120,000")
                 self.assertEqual(rendered["scale"], "units")
                 self.assertEqual(rendered["display_source"], "tag")
@@ -460,7 +474,9 @@ class OwningFigureTests(RecordTestCase):
     """Section 3.11: the rendering is built from the contributing figure with the lowest
     ordinal, whether or not that figure sits in a cell."""
 
-    def test_lowest_ordinal_outside_a_cell_beats_a_later_figure_alone_in_a_matching_cell(self):
+    def test_the_accepted_cell_owns_the_rendering_though_a_sentence_holds_the_lowest_ordinal(self):
+        # Revised for RD9 of design-v1-s4b.md: for a metric with a label rule the place the
+        # meaning check accepted owns the rendering, not the lowest-numbered figure.
         prose = "Revenue of " + FIGURE.format(scale=3, text="120") + " thousand was reported."
         extraction, page = make_extraction(
             values=("120",), scales=(3,), prior_values=(), hidden=False, prose_text=prose,
@@ -481,8 +497,9 @@ class OwningFigureTests(RecordTestCase):
                              [(0,), (1,)])
             _, rendered = self.rendered_fact(db)
             self.assertEqual(
-                (rendered["display"], rendered["scale"], rendered["display_source"], rendered["location"]),
-                ("120,000", "units", "tag", None),
+                (rendered["display"], rendered["scale"], rendered["display_source"], rendered["location"],
+                 rendered["label"]),
+                ("120", "thousands", "cell", {"block": 1, "row": 2, "position": 1}, "Revenue"),
             )
 
     def test_lowest_ordinal_in_a_cell_with_a_later_figure_in_another_cell(self):
