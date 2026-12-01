@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import math
 import re
 import time
@@ -99,3 +100,57 @@ def sec_reader(contact, open_url=urllib.request.urlopen, clock=time.monotonic,
             raise LookupError(reason or "SEC request failed") from exc
 
     return read
+
+
+def verify(record, read) -> list:
+    results = []
+    for target in targets(record):
+        reason = target["reason"]
+        expected = target["expected"]
+        actual = None
+        status = "not checked"
+        if reason is None:
+            try:
+                body = read(target)
+            except LookupError as exc:
+                reason = str(exc)
+            else:
+                actual = hashlib.sha256(body).hexdigest()
+                status = "match" if actual == expected else "mismatch"
+        results.append({
+            "accession": target["accession"],
+            "status": status,
+            "expected": expected,
+            "actual": actual,
+            "reason": reason,
+        })
+    return results
+
+
+def lines(results) -> list[str]:
+    output = []
+    counts = {"match": 0, "mismatch": 0, "not checked": 0}
+    for row in results:
+        status = row["status"]
+        accession = row["accession"]
+        counts[status] += 1
+        if status == "match":
+            output.append(f"match {accession} {row['actual']}")
+        elif status == "mismatch":
+            output.append(f"mismatch {accession} expected {row['expected']} got {row['actual']}")
+        else:
+            output.append(f"not checked {accession} {row['reason']}")
+    output.append(
+        f"{len(results)} filings: {counts['match']} match, "
+        f"{counts['mismatch']} mismatch, {counts['not checked']} not checked"
+    )
+    return output
+
+
+def exit_code(results) -> int:
+    statuses = {row["status"] for row in results}
+    if "mismatch" in statuses:
+        return 1
+    if not statuses or "not checked" in statuses:
+        return 2
+    return 0
