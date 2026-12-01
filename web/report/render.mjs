@@ -122,3 +122,36 @@ function renderRecord(record) {
 
   return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
 }
+
+export function citations(record) {
+  try {
+    if (record?.record_version !== 1 || record.status !== "ok"
+      || !Array.isArray(record.sections)
+      || !Array.isArray(record.ledger)
+      || record.ledger.some((entry) => !Array.isArray(entry?.handles))
+      || !Array.isArray(record.rejected)
+      || !Array.isArray(record.not_found)
+      || record.not_found.some((entry) => entry === null || typeof entry !== "object")
+      || !Array.isArray(record.scope?.tickers)
+      || !Array.isArray(record.scope?.forms)
+      || (record.tokens != null && (typeof record.tokens !== "object" || Array.isArray(record.tokens)))) {
+      return [];
+    }
+
+    const found = [];
+    for (const [section, { blocks }] of record.sections.entries()) {
+      if (!Array.isArray(blocks)) return [];
+      for (const [block, { parts }] of blocks.entries()) {
+        if (!Array.isArray(parts)) return [];
+        for (const [part, { ref, start, end, rendered, text }] of parts.entries()) {
+          if (ref === undefined && typeof text === "string") continue;
+          if (typeof ref !== "string" || (rendered?.kind !== "fact" && rendered?.kind !== "text")) return [];
+          found.push({ n: found.length + 1, section, block, part, ref, start: start ?? null, end: end ?? null, rendered });
+        }
+      }
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
