@@ -127,6 +127,12 @@ def ask(
     settings: dict,
     now=lambda: datetime.now(timezone.utc),
 ) -> dict:
+    try:
+        for value in (question, submission_id, *scope.tickers, *scope.forms):
+            value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("not text") from error
+
     reserved_at = now()
     if not ledger.reserve_submission(submission_id, question, scope, reserved_at):
         if not ledger.submission_matches(submission_id, question, scope):
