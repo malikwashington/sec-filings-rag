@@ -230,7 +230,21 @@ def score_case(db, case: dict, ks=(5, 10), aliases=None) -> dict:
     }
 
 
-def score_gold(db, entry: dict, ks=(5, 10), aliases=None) -> dict:
+def score_gold(db, entry: dict, ks=(5, 10), aliases=None, options=None) -> dict:
+    search_options = {"mode": "any"}
+    if options is not None:
+        unknown = options.keys() - {"mode", "drop_names", "collapse", "period"}
+        if unknown:
+            raise ValueError(f"unknown option: {min(unknown)}")
+        mode = options.get("mode", "any")
+        if mode in ("vector", "hybrid"):
+            raise ValueError("variant needs an index")
+        search_options.update(
+            mode=mode,
+            drop_names=options.get("drop_names", False),
+            collapse=options.get("collapse", "none"),
+        )
+
     intervals = entry["gold"]
     if not intervals:
         raise ValueError(f"no gold interval: {entry['id']}")
@@ -242,8 +256,12 @@ def score_gold(db, entry: dict, ks=(5, 10), aliases=None) -> dict:
         if store_ticker is not None:
             tickers.append(store_ticker)
 
-    query = " ".join(keywords(entry["question"]))
-    results = search.search_text(db, query, tickers=tickers, forms=None, k=max(ks), mode="any")
+    question = entry["question"]
+    query = " ".join(keywords(question))
+    if options is not None:
+        period = search.read_period(question)
+        search_options["period"] = period if options.get("period") else None
+    results = search.search_text(db, query, tickers=tickers, forms=None, k=max(ks), **search_options)
     # The evidence handle carries snippet offsets. Use the stored passage bounds.
     passages = [
         db.execute(
@@ -265,12 +283,28 @@ def score_gold(db, entry: dict, ks=(5, 10), aliases=None) -> dict:
             )
             for interval in intervals
         )
-    return {
+    row = {
         "id": entry["id"],
         "gold": len(intervals),
         "found": found,
         "hit": {k: count >= 1 for k, count in found.items()},
     }
+    if options is not None:
+        primary = next(
+            (interval for interval in intervals if interval.get("match") == "primary"),
+            intervals[0],
+        )
+        row["period"] = period
+        row["results"] = [
+            {"rank": rank, "passage_id": item["passage_id"],
+             "accession": item["accession"], "filed": item["filed"]}
+            for rank, item in enumerate(results, start=1)
+        ]
+        row["primary_filing_hit"] = {
+            str(k): any(item["accession"] == primary["accession"] for item in results[:k])
+            for k in ks
+        }
+    return row
 
 
 def summarise(rows: list[dict], ks=(5, 10)) -> dict:
