@@ -6,6 +6,9 @@ from pathlib import Path
 from filingqa import canonical
 
 
+_REJECTION_ORDER = ("conflict", "wrong sign", "wrong unit")
+
+
 def load_metrics(path: Path) -> dict:
     metrics = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(metrics, dict):
@@ -39,15 +42,15 @@ def load_metrics(path: Path) -> dict:
     return metrics
 
 
-def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict]:
+def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str]]:
     if not tickers or not forms:
-        return []
+        return [], {}
 
     instant = definition["kind"] == "instant"
     if instant:
         report_form = {"year": "10-K", "quarter": "10-Q"}.get(span)
         if report_form not in forms:
-            return []
+            return [], {}
         forms = (report_form,)
 
     ranks = {}
@@ -59,17 +62,17 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     query = f"""
         SELECT fact.fact_id AS handle, filing.ticker, ? AS span,
                fact.period_start, fact.period_end, ? AS unit, fact.value,
-               fact.name AS tag, fact.accession, filing.filed
+               fact.name AS tag, fact.accession, filing.filed,
+               fact.conflict, fact.numerator = ? AND fact.denominator = '[]'
         FROM fact
         JOIN filing ON filing.accession = fact.accession
         WHERE filing.ticker IN ({ticker_slots})
           AND filing.form IN ({form_slots})
           AND fact.name IN ({tag_slots})
-          AND fact.numerator = ? AND fact.denominator = '[]'
-          AND fact.members = '[]' AND fact.conflict = 0 AND fact.span = ?
+          AND fact.members = '[]' AND fact.span = ?
     """
     numerator = canonical([["http://www.xbrl.org/2003/iso4217", definition["unit"]]]).decode("utf-8")
-    params = [span, definition["unit"], *tickers, *forms, *ranks, numerator,
+    params = [span, definition["unit"], numerator, *tickers, *forms, *ranks,
               "instant" if instant else span]
     if instant:
         query += f"""
@@ -89,21 +92,35 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     cursor = db.cursor()
     cursor.row_factory = None
     cursor.execute(query, params)
-    columns = [column[0] for column in cursor.description]
+    columns = [column[0] for column in cursor.description[:-2]]
     largest = definition["rule"] == "largest"
     positive = definition.get("positive", False)
     picks = {}
-    for row in cursor:
+    missing = {}
+    for *row, conflict, matches_unit in cursor:
         fact = dict(zip(columns, row))
-        value = Decimal(fact["value"]) if largest or positive else 0
-        if positive and value <= 0:
+        value = Decimal(fact["value"]) if not conflict and (largest or positive) else 0
+        if conflict:
+            cause = "conflict"
+        elif positive and value <= 0:
+            cause = "wrong sign"
+        elif not matches_unit:
+            cause = "wrong unit"
+        else:
+            cause = None
+        if cause is not None:
+            if period_end is not None:
+                missing.setdefault(fact["ticker"], set()).add(cause)
             continue
         key = (fact["accession"], fact["period_end"])
         priority = (value if largest else 0, -ranks[fact["tag"]])
         current = picks.get(key)
         if current is None or priority > current[0]:
             picks[key] = (priority, fact)
-    return [fact for _, fact in picks.values()]
+    return [fact for _, fact in picks.values()], {
+        ticker: next(cause for cause in _REJECTION_ORDER if cause in causes)
+        for ticker, causes in missing.items()
+    }
 
 
 def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: str | None,
@@ -113,8 +130,8 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
         raise ValueError(f"unknown metric {metric!r}")
     definition = metrics[metric]
     annual_only = span == "quarter" and definition.get("annual_only", False)
-    status = "not available by quarter" if annual_only else "no tag found"
-    picks = [] if annual_only else _filing_picks(db, tickers, definition, span, period_end, forms)
+    default_status = "not available by quarter" if annual_only else "no tag found"
+    picks, missing = ([], {}) if annual_only else _filing_picks(db, tickers, definition, span, period_end, forms)
     periods = {}
     for pick in picks:
         key = (pick["ticker"], pick["period_end"])
@@ -127,7 +144,7 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     for (ticker, end), picks in sorted(periods.items()):
         if not picks:
             items.append({
-                "kind": "status", "status": status, "ticker": ticker,
+                "kind": "status", "status": missing.get(ticker, default_status), "ticker": ticker,
                 "metric": metric, "span": span, "period_end": end,
             })
             continue
