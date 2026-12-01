@@ -183,6 +183,10 @@ function compareText(first, second) {
 
 const computedFigureLabel = "computed by us";
 
+function printedLabel(rendered) {
+  return Object.hasOwn(rendered, "label") ? (rendered.label ?? "") : "not recorded";
+}
+
 export function figureRows(record) {
   try {
     return citations(record)
@@ -200,7 +204,6 @@ export function figureRows(record) {
         const computed = rendered.kind === "calc";
         const scaleLabel = computed || scale === "units" ? "" : ` ${scale}`;
         const factLabel = display_source === "cell" ? "as printed in the filing" : "value from tag";
-        const printedLabel = Object.hasOwn(rendered, "label") ? (rendered.label ?? "") : "not recorded";
         return {
           n,
           company,
@@ -208,7 +211,7 @@ export function figureRows(record) {
           period: period_start ? `${period_start} to ${period_end}` : period_end,
           value: `${display}${scaleLabel} ${unit}`,
           as_printed: computed ? computedFigureLabel : factLabel,
-          label: computed ? computedFigureLabel : printedLabel,
+          label: computed ? computedFigureLabel : printedLabel(rendered),
           filed,
           sec_url,
         };
@@ -346,6 +349,7 @@ export function lineageRows(record) {
         link: quote.link ?? "",
         metric: figure.metric ?? "",
         tag: isFact ? "not recorded" : "",
+        label: isCalc ? computedFigureLabel : isFact ? printedLabel(fact) : "",
         period_start: figure.period_start ?? "",
         period_end: figure.period_end ?? "",
         unit: figure.unit ?? "",
@@ -366,8 +370,10 @@ export function lineageRows(record) {
         call_recorded: call?.recorded ?? missingCall,
         payload_sha256: call?.payload_sha256 ?? missingCall,
         store_sha256: record.store_sha256 ?? "",
-        inputs: isCalc ? rendered.inputs.map(({ role, metric, rendered: input }) =>
-          `${role} ${metric} ${input === null ? "input not recorded" : input.value}`).join("; ") : "",
+        inputs: isCalc ? rendered.inputs.map(({ role, metric, rendered: input }) => {
+          const detail = input === null ? "input not recorded" : `${input.value} "${printedLabel(input)}"`;
+          return `${role} ${metric} ${detail}`;
+        }).join("; ") : "",
         question_id: record.question_id ?? "",
       };
     });
@@ -378,7 +384,7 @@ export function lineageRows(record) {
 
 const lineageColumns = [
   "n", "section", "claim", "handle", "kind", "company", "form", "filed", "accession", "sec_url", "link",
-  "metric", "tag", "period_start", "period_end", "unit", "value", "display", "scale", "display_source",
+  "metric", "tag", "label", "period_start", "period_end", "unit", "value", "display", "scale", "display_source",
   "block", "row", "position", "start", "end", "quote", "call_sequence", "call_tool", "call_arguments",
   "call_id", "call_recorded", "payload_sha256", "store_sha256", "inputs", "question_id",
 ];
@@ -419,7 +425,8 @@ function renderLineageRow(row) {
   const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
   const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
   const position = isFigure
-    ? [escape(row.metric), escape(row.tag), period, escape(row.unit), location].filter((part) => part).join(" · ")
+    ? [escape(row.metric), escape(row.tag), escape(row.label), period, escape(row.unit), location]
+      .filter((part) => part).join(" · ")
     : `${block}, characters ${escape(row.start)}–${escape(row.end)}`;
   const scale = row.kind === "computed figure" || row.scale === "units" ? "" : ` ${escape(row.scale)}`;
   const value = isFigure
