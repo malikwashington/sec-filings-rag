@@ -440,12 +440,19 @@ const outcomeBadges = {
 };
 
 function formatReportCost(value) {
-  const decimal = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value));
-  if (!decimal) return escape(value);
+  if (typeof value !== "number" && typeof value !== "string") return "";
+  const decimal = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(String(value));
+  if (!decimal) return "";
 
-  const [, sign, whole, fraction = ""] = decimal;
-  const digits = Array.from("0" + whole + fraction.padEnd(4, "0").slice(0, 4));
-  if (fraction[4] >= "5") {
+  const [, sign, whole, fraction = "", exponent = "0"] = decimal;
+  const coefficient = whole + fraction;
+  if (!coefficient) return "";
+  const prefix = sign === "-" ? "-" : "";
+  const kept = whole.length + +exponent + 4;
+  if (kept < 0 || !/[1-9]/.test(coefficient)) return prefix + "0.0000";
+
+  const digits = Array.from(("0" + coefficient.slice(0, kept).padEnd(kept, "0")).padStart(5, "0"));
+  if (coefficient[kept] >= "5") {
     let at = digits.length - 1;
     while (digits[at] === "9") {
       digits[at] = "0";
@@ -454,15 +461,15 @@ function formatReportCost(value) {
     digits[at] = String(+digits[at] + 1);
   }
   const integer = digits.slice(0, -4).join("").replace(/^0+(?=\d)/, "");
-  return `${sign}${integer}.${digits.slice(-4).join("")}`;
+  return `${prefix}${integer}.${digits.slice(-4).join("")}`;
 }
 
 function renderUsage(tokens) {
   if (tokens?.input_tokens == null || tokens.output_tokens == null) return "";
   const grouped = (value) => escape(String(value).replace(/^\d+$/, (digits) =>
     digits.replace(/\B(?=(?:\d{3})+$)/g, ",")));
-  const cost = tokens.cost_usd == null ? "" : ` · Cost: $${formatReportCost(tokens.cost_usd)}`;
-  return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost}</p>`;
+  const cost = formatReportCost(tokens.cost_usd);
+  return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost ? ` · Cost: $${cost}` : ""}</p>`;
 }
 
 function renderAnswer(record, cited) {
