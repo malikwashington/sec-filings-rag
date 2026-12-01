@@ -117,6 +117,10 @@ def render_text(db, item, start=None, end=None) -> dict:
     }
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Invalid JSON constant: {value}")
+
+
 def extract_reply(provider_response: dict | None) -> object | None:
     output = provider_response.get("output") if isinstance(provider_response, dict) else None
     if not isinstance(output, list):
@@ -139,7 +143,7 @@ def extract_reply(provider_response: dict | None) -> object | None:
     if not isinstance(reply_text, str):
         return None
     try:
-        return json.loads(reply_text)
+        return json.loads(reply_text, parse_constant=_reject_json_constant)
     except (ValueError, RecursionError):
         return None
 
