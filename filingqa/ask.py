@@ -132,6 +132,11 @@ def ask(
             raise ValueError("submission id reused")
         stored = ledger.stored_record(submission_id)
         return {"status": "pending"} if stored is None else stored
+    try:
+        store_sha256 = store.fingerprint(store_path)
+    except OSError:
+        store_sha256 = None
+    provider_calls = 0
     question_id = "q-" + secrets.token_hex(6)
     key = secrets.token_hex(32)
     ledger.open_question(
@@ -157,6 +162,7 @@ def ask(
             model=settings.get("model"),
         )
         try:
+            provider_calls += 1
             response = provider.create_response(request)
         except Exception:
             failure = "provider_error"
@@ -207,6 +213,8 @@ def ask(
         },
         submission_id=submission_id,
         key_sha256=hashlib.sha256(key.encode()).hexdigest(),
+        store_sha256=store_sha256,
+        provider_calls=provider_calls,
     )
     with closing(store.open_store(store_path)) as db:
         result = record.build_record(
