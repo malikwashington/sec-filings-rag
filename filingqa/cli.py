@@ -3,8 +3,10 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -136,6 +138,58 @@ def _search(args) -> int:
     return 0
 
 
+def _score_commit() -> str | None:
+    try:
+        git = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    return (git.stdout.strip() or None) if git.returncode == 0 else None
+
+
+def _score(args) -> int:
+    from filingqa import scorer
+
+    try:
+        result = scorer.run(
+            args.store, args.questions, cases_path=args.cases, gold_path=args.gold,
+            aliases_path=args.aliases, ks=args.k,
+        )
+        cases = result["cases"]
+        gold = result["gold"]
+        audit = {
+            "when": datetime.now(UTC).isoformat(),
+            "commit": _score_commit(),
+            "store_sha256": result["store_sha256"],
+            "questions_sha256": result["questions_sha256"],
+            "cases_sha256": result["cases_sha256"],
+            "gold_sha256": result["gold_sha256"],
+            "scorer_version": result["scorer_version"],
+            "mode": result["mode"],
+            "ks": result["ks"],
+            "total": result["summary"]["total"],
+            "cases": {"pairs": cases["pairs"], "cases": cases["cases"]} if cases is not None else None,
+            "gold": gold["entries"] if gold is not None else None,
+            "out": args.out,
+        }
+        line = canonical(audit) + b"\n"
+        Path(args.out).write_bytes(canonical(result) + b"\n")
+        if args.audit is not None:
+            args.audit.parent.mkdir(parents=True, exist_ok=True)
+            with args.audit.open("ab") as audit_file:
+                audit_file.write(line)
+    except (FileNotFoundError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    sys.stdout.write(line.decode("utf-8"))
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -175,6 +229,15 @@ def main(argv=None) -> int:
     search_command.add_argument("--mode", choices=("all", "any"), default="all")
     search_command.add_argument("--snippet-chars", type=int, default=300)
     search_command.add_argument("--text", action="store_true")
+    score = commands.add_parser("score")
+    score.add_argument("--store", type=Path, required=True)
+    score.add_argument("--questions", type=Path, required=True)
+    score.add_argument("--out", required=True)
+    score.add_argument("--cases", type=Path)
+    score.add_argument("--gold", type=Path)
+    score.add_argument("--aliases", type=Path)
+    score.add_argument("--audit", type=Path)
+    score.add_argument("--k", type=int, nargs="+", default=(5, 10))
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -186,6 +249,8 @@ def main(argv=None) -> int:
         return _ask(args)
     if args.command == "serve-page":
         return _serve_page(args)
+    if args.command == "score":
+        return _score(args)
     if args.command == "search":
         if not 1 <= args.k <= 50:
             print("--k must be between 1 and 50", file=sys.stderr)
