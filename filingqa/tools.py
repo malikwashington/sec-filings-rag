@@ -85,16 +85,17 @@ def validate(tool: str, arguments: object) -> dict:
 
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
          max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0) -> dict:
-    timeout = "The tool query deadline expired"
     too_small = "The empty payload exceeds max_chars"
     try:
         validated = validate(tool, arguments)
         empty = {"items": [], "left_out": None}
         empty_exceeds_cap = len(payload(call_id, tool, empty).decode("utf-8")) > max_chars
+        deadline_error = (
+            ("too_small", too_small) if empty_exceeds_cap
+            else ("timeout", "The tool query deadline expired")
+        )
         if max_seconds <= 0:
-            if empty_exceeds_cap:
-                raise ToolError("too_small", too_small)
-            raise ToolError("timeout", timeout)
+            raise ToolError(*deadline_error)
 
         tickers = validated["tickers"]
         placeholders = ", ".join("?" for _ in tickers)
@@ -122,9 +123,7 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
     except sqlite3.OperationalError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
             raise
-        if empty_exceeds_cap:
-            raise ToolError("too_small", too_small) from error
-        raise ToolError("timeout", timeout) from error
+        raise ToolError(*deadline_error) from error
     finally:
         db.set_progress_handler(None, 0)
 
