@@ -13,7 +13,7 @@ if __name__ == "__main__" and not __package__:
 from filingqa import canonical, facts, meaning, store
 
 
-def _selection(db, filing, metric):
+def _selection(db, filing, metric, definition):
     accession, ticker, form, period_end = (
         filing[key] for key in ("accession", "ticker", "form", "period_end")
     )
@@ -32,9 +32,35 @@ def _selection(db, filing, metric):
         "label": None,
     }
     if item["kind"] == "evidence":
-        places = meaning.printed_places(db, item["handle"])
-        row["label"] = next((place["row_label"] for place in places if place["row_label"]), None)
+        row["label"] = meaning.check(db, definition, item["handle"])["label"]
     return row
+
+
+def _printed(cursor, accession, candidates):
+    fact_ids = [fact["fact_id"] for fact in candidates]
+    slots = ", ".join("?" for _ in fact_ids)
+    links = [dict(row) for row in cursor.execute(
+        f"SELECT * FROM fact_figure WHERE fact_id IN ({slots}) ORDER BY fact_id, ordinal",
+        fact_ids,
+    )]
+    ordinals = sorted({link["ordinal"] for link in links})
+    slots = ", ".join("?" for _ in ordinals)
+    figures = {row["ordinal"]: dict(row) for row in cursor.execute(
+        f"SELECT * FROM figure WHERE accession = ? AND ordinal IN ({slots})",
+        (accession, *ordinals),
+    )}
+    blocks = sorted({row["block"] for row in figures.values() if row["position"] is not None})
+    slots = ", ".join("?" for _ in blocks)
+    figures.update((row["ordinal"], dict(row)) for row in cursor.execute(
+        f"SELECT * FROM figure WHERE accession = ? AND block IN ({slots})",
+        (accession, *blocks),
+    ))
+    cells = [dict(row) for row in cursor.execute(
+        f"SELECT * FROM cell WHERE accession = ? AND block IN ({slots}) "
+        "ORDER BY block, row, position",
+        (accession, *blocks),
+    )]
+    return {"fact_figure": links, "figure": [figures[key] for key in sorted(figures)], "cell": cells}
 
 
 def _select(store_path, sample_path, out):
@@ -67,9 +93,11 @@ def _select(store_path, sample_path, out):
                     "store_sha256": store_sha256,
                     "filing": filing,
                     "facts": candidates,
+                    "printed": _printed(cursor, accession, candidates),
                 }))
                 filings[accession] = filing
-            selected.append(_selection(db, filings[accession], entry["metric"]))
+            metric = entry["metric"]
+            selected.append(_selection(db, filings[accession], metric, metrics[metric]))
     (out / "selected.json").write_bytes(canonical(selected))
     return 0
 
