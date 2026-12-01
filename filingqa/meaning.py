@@ -158,3 +158,75 @@ def printed_places(db, fact_id) -> list:
             ],
         })
     return places
+
+
+_NET_INCOME_TAGS = {
+    "NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic",
+}
+_INCOME_SUPPORT_TAGS = {
+    "IncomeTaxExpenseBenefit",
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "RevenuesNetOfInterestExpense",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+}
+_EPS_TAGS = {"EarningsPerShareBasic", "EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"}
+_LIABILITY_TAGS = {"Liabilities", "LiabilitiesAndStockholdersEquity"}
+_CASH_FLOW_TOTALS = {
+    "NetCashProvidedByUsedInOperatingActivities",
+    "NetCashProvidedByUsedInInvestingActivities",
+    "NetCashProvidedByUsedInFinancingActivities",
+}
+_STATEMENT_TITLES = {
+    "income": re.compile(r"\bstatements? of (?:income|operations|earnings|profit and loss)$", re.I),
+    "balance_sheet": re.compile(r"\b(?:balance sheets?|statements? of financial position)$", re.I),
+    "cash_flow": re.compile(r"\bstatements? of cash flows?$", re.I),
+}
+_TRAILING_UNIT_NOTE = re.compile(r"\s*\([^()]{0,58}\)$")
+
+
+def statements_of(db, accession, block) -> set:
+    tags = {
+        name.removeprefix("us-gaap:")
+        for name, in db.execute(
+            """SELECT DISTINCT name FROM figure
+               WHERE accession = ? AND block = ? AND position IS NOT NULL AND members = '[]'""",
+            (accession, block),
+        )
+        if name.startswith("us-gaap:")
+    }
+    statements = set()
+    if tags & _NET_INCOME_TAGS and tags & _INCOME_SUPPORT_TAGS and tags & _EPS_TAGS:
+        statements.add("income")
+    if "Assets" in tags and tags & _LIABILITY_TAGS:
+        statements.add("balance_sheet")
+    if len(tags & _CASH_FLOW_TOTALS) >= 2:
+        statements.add("cash_flow")
+
+    captions = []
+    prose = db.execute(
+        """SELECT text FROM block
+           WHERE accession = ? AND ordinal BETWEEN ? AND ? AND kind = 'prose'
+           ORDER BY ordinal DESC LIMIT 1""",
+        (accession, block - 3, block - 1),
+    ).fetchone()
+    if prose is not None:
+        captions.append(_TRAILING_UNIT_NOTE.sub("", prose[0].rstrip()))
+
+    rows = {}
+    for row, text in db.execute(
+        """SELECT row, text FROM cell
+           WHERE accession = ? AND block = ? AND row < 3
+           ORDER BY row, position""",
+        (accession, block),
+    ):
+        rows.setdefault(row, []).append(text)
+    captions.extend(" ".join(cells) for cells in rows.values())
+    statements.update(
+        statement for statement, title in _STATEMENT_TITLES.items()
+        if any(title.search(" ".join(caption.split())) for caption in captions)
+    )
+    return statements
