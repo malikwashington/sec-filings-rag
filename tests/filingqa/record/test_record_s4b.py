@@ -408,13 +408,13 @@ class RenderedLabelTests(RecordCase):
 
     def test_the_rest_of_the_record_is_as_before(self):
         """The root keys are the 22 of section 6 and `unavailable`; the ledger entry keeps its
-        ten keys; the part keeps `ref` and `rendered`."""
+        eleven keys; the part keeps `ref` and `rendered`."""
         db = self.plain()
         built, _ = self.cited(db)
         self.assertEqual(set(built), ROOT_KEYS)
         self.assertEqual(set(built["ledger"][0]), {
             "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256", "handles",
-            "matched", "admitted", "recorded"})
+            "matched", "admitted", "recorded", "index_sha256"})
         self.assertEqual(set(built["sections"][0]["blocks"][0]["parts"][1]), {"ref", "rendered"})
         self.assertEqual(built["unavailable"], [])
         self.assertEqual(json.loads(canonical(built)), built)
