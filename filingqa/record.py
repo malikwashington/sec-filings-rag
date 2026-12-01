@@ -143,7 +143,10 @@ def extract_reply(provider_response: dict | None) -> object | None:
     if not isinstance(reply_text, str):
         return None
     try:
-        return json.loads(reply_text, parse_constant=_reject_json_constant)
+        reply_text.encode("utf-8")
+        reply = json.loads(reply_text, parse_constant=_reject_json_constant)
+        json.dumps(reply, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return reply
     except (ValueError, RecursionError):
         return None
 
