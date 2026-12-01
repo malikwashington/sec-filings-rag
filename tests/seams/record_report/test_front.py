@@ -99,6 +99,8 @@ class RecordReportFrontTests(unittest.TestCase):
                 "ok", None, entries, evidence, checked, db, now,
             )
             expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
+            for row in expected["ledger"]:   # RD10 (F107.1): the fixture was made before it
+                row["index_sha256"] = None
             assert_key_structure(self, actual, expected)
             self.assertEqual([entry["reason"] for entry in actual["rejected"]],
                              [entry["reason"] for entry in expected["rejected"]])
