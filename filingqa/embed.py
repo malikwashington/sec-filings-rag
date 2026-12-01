@@ -137,3 +137,14 @@ class OpenAIEmbedder:
                 seen.add(index)
         except (ValueError, TypeError, KeyError, OverflowError):
             raise EmbedError("bad vectors") from None
+
+
+def load_embedder(name: str):
+    if name == "fake":
+        return FakeEmbedder()
+    match = re.fullmatch(r"fake-0*([1-9][0-9]*)", name)
+    if match:
+        return FakeEmbedder(int(match[1]))
+    if name == OpenAIEmbedder.name:
+        return OpenAIEmbedder()
+    raise ValueError(f"unknown embedder: {name}")
