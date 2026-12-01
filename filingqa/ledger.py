@@ -271,6 +271,22 @@ class Ledger:
             if cursor.rowcount == 0:
                 raise ValueError("Unknown call id")
 
+    def server_setups(self, question_id: str) -> list:
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT server_setup FROM calls WHERE question_id = ? ORDER BY sequence",
+                (question_id,),
+            )
+            setups = []
+            for (note,) in rows:
+                setup = None
+                if note is not None:
+                    setup = json.loads(note)
+                    if not isinstance(setup, dict):
+                        raise ValueError("Stored server setup must be a JSON object")
+                setups.append(setup)
+        return setups
+
     def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
                store_sha256: str, now: datetime, index_sha256: str | None = None) -> None:
         if disposition not in ("served", "error", "refused", "cancelled"):
