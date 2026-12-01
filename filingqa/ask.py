@@ -221,8 +221,14 @@ def ask(
                 settings.get("key_ttl_seconds", 300),
                 now(),
             )
+            provider_input = question
+            if settings.get("scope_in_input") is True:
+                provider_input += (
+                    f"\n\nCompanies in scope: {', '.join(scope.tickers)}."
+                    f"\nForms in scope: {', '.join(scope.forms)}."
+                )
             request = build_request(
-                question,
+                provider_input,
                 settings.get("instructions", DEFAULT_INSTRUCTIONS),
                 mcp_url,
                 bearer_token,
