@@ -1,7 +1,9 @@
 import hashlib
 import json
+import math
 import os
 from collections.abc import Sequence
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -151,6 +153,27 @@ def extract_reply(provider_response: dict | None) -> object | None:
         return None
 
 
+def _is_json_value(value: object) -> bool:
+    value_type = type(value)
+    if value_type is dict:
+        return all(type(key) is str and _is_json_value(item) for key, item in value.items())
+    if value_type is list:
+        return all(_is_json_value(item) for item in value)
+    if value_type is float:
+        return math.isfinite(value)
+    return value is None or value_type in (str, bool, int)
+
+
+def _copy_usage(usage: object) -> dict | None:
+    try:
+        if type(usage) is dict and _is_json_value(usage):
+            canonical(usage)
+            return deepcopy(usage)
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -267,7 +290,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             "provider_calls", 1 if provider_response is not None or status == "failed" else 0,
         ),
         "seconds": seconds,
-        "tokens": response.get("usage"),
+        "tokens": _copy_usage(response.get("usage")),
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,
