@@ -70,8 +70,8 @@ class OpenAIEmbedder:
             return rows
 
         if self._key is None:
-            key = os.environ.get("OPENAI_API_KEY")
-            if not key:
+            key = os.environ.get("OPENAI_API_KEY", "").strip()
+            if not key or any(not "!" <= character <= "~" for character in key):
                 raise ValueError("no embedding key")
             self._key = key
 
