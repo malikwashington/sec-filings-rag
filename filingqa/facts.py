@@ -166,6 +166,10 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     if metric not in metrics:
         raise ValueError(f"unknown metric {metric!r}")
     definition = metrics[metric]
+    if definition["kind"] == "calculated":
+        from filingqa import calc
+
+        return calc.calculate(db, metrics, metric, tickers, span, period_end, forms)
     annual_only = span == "quarter" and definition.get("annual_only", False)
     default_status = "not available by quarter" if annual_only else "no tag found"
     picks, missing = ([], {}) if annual_only else _filing_picks(db, tickers, definition, span, period_end, forms)
