@@ -345,6 +345,9 @@ export function lineageRows(record) {
     let claimSection;
     let claimBlock;
     let claim;
+    const provenance = record.provenance;
+    const unrecorded = "not recorded";
+    const setupFingerprint = provenance == null ? unrecorded : provenance.setup.fingerprint ?? "";
     return cited.map(({ n, section, block, ref, start, end, rendered }) => {
       const { kind, blocks } = record.sections[section];
       if (section !== claimSection || block !== claimBlock) {
@@ -365,6 +368,7 @@ export function lineageRows(record) {
         : ref;
       const call = calls[ref];
       const missingCall = call ? "" : "no matching call";
+      const source = provenance?.sources.find((entry) => entry.accession === rendered.accession);
 
       return {
         n,
@@ -406,6 +410,10 @@ export function lineageRows(record) {
           return `${role} ${metric} ${detail}`;
         }).join("; ") : "",
         question_id: record.question_id ?? "",
+        document_sha256: source ? source.document_sha256 ?? "" : unrecorded,
+        fetched_at: source ? source.fetched_at ?? "" : unrecorded,
+        extraction_sha256: source ? source.extraction_sha256 ?? "" : unrecorded,
+        setup_fingerprint: setupFingerprint,
       };
     });
   } catch {
@@ -418,6 +426,7 @@ const lineageColumns = [
   "metric", "tag", "label", "period_start", "period_end", "unit", "value", "display", "scale", "display_source",
   "block", "row", "position", "start", "end", "quote", "call_sequence", "call_tool", "call_arguments",
   "call_id", "call_recorded", "payload_sha256", "store_sha256", "inputs", "question_id",
+  "document_sha256", "fetched_at", "extraction_sha256", "setup_fingerprint",
 ];
 
 function csvLine(values) {
