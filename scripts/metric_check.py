@@ -2,7 +2,9 @@ import argparse
 import json
 import sqlite3
 import sys
+from collections import defaultdict
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 
 if __name__ == "__main__" and not __package__:
@@ -72,6 +74,60 @@ def _select(store_path, sample_path, out):
     return 0
 
 
+def _decimal(value):
+    return None if value is None else Decimal(value)
+
+
+def _verdict(pick, readings):
+    for reading in readings:
+        if reading.get("objection"):
+            return "fail", None
+        second = reading.get("second_value")
+        if second is not None and Decimal(second) != _decimal(reading["value"]):
+            return "fail", None
+
+    if not {"independent", "adversarial"}.issubset(reading["role"] for reading in readings):
+        return "unverified", None
+
+    value = _decimal(pick["value"])
+    if all(
+        reading["period_end"] == pick["period_end"]
+        and reading["span"] == pick["span"]
+        and _decimal(reading["value"]) == value
+        for reading in readings
+    ):
+        return "pass", None
+
+    for reading in readings:
+        expected = reading["expected"]
+        reason = expected.get("reason")
+        if expected["kind"] == "known_wrong" and reason and reason.strip():
+            return "known_wrong", reason
+    return "fail", None
+
+
+def _compare(readings_path, selected_path):
+    readings_by_key = defaultdict(list)
+    for reading in json.loads(readings_path.read_text(encoding="utf-8")):
+        readings_by_key[reading["accession"], reading["metric"]].append(reading)
+
+    exit_code = 0
+    seen = set()
+    for pick in json.loads(selected_path.read_text(encoding="utf-8")):
+        key = pick["accession"], pick["metric"]
+        if key in seen:
+            continue
+        seen.add(key)
+        result, reason = _verdict(pick, readings_by_key.get(key, ()))
+        row = {"accession": key[0], "metric": key[1], "result": result, "status": pick["status"]}
+        if reason is not None:
+            row["reason"] = reason
+        print(canonical(row).decode("utf-8"))
+        if result in {"fail", "unverified"}:
+            exit_code = 1
+    return exit_code
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -79,7 +135,12 @@ def main(argv=None) -> int:
     select.add_argument("--store", type=Path, required=True)
     select.add_argument("--sample", type=Path, required=True)
     select.add_argument("--out", type=Path, required=True)
+    compare = commands.add_parser("compare")
+    compare.add_argument("--readings", type=Path, required=True)
+    compare.add_argument("--selected", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        return _compare(args.readings, args.selected)
     return _select(args.store, args.sample, args.out)
 
 
