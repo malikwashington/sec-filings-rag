@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 from contextlib import closing
 from fcntl import LOCK_EX, flock
@@ -115,3 +117,83 @@ def build(store_path: Path, out: Path, embedder, batch: int = 256, progress=None
         "store_sha256": store_sha256,
         "index_sha256": index_sha256,
     }
+
+
+class IndexMismatch(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Index:
+    def __init__(self, index_file, meta: dict[str, str], sha256: str) -> None:
+        self._file = index_file
+        self._data_offset = index_file.tell()
+        self.meta = meta
+        self.dims = int(meta["dims"])
+        self.embedder = meta["embedder"]
+        self.store_sha256 = meta["store_sha256"]
+        self.sha256 = sha256
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def fingerprint(path: Path) -> str:
+    return store.fingerprint(path)
+
+
+def _read_index_meta(index_file) -> dict[str, str]:
+    if index_file.peek(1)[:1] != b"{":
+        raise IndexMismatch("not_an_index")
+    header = index_file.readline()
+    try:
+        meta = json.loads(header)
+        if (not isinstance(meta, dict)
+                or meta.keys() != {"store_sha256", "embedder", "dims"}
+                or not all(isinstance(value, str) for value in meta.values())):
+            raise IndexMismatch("not_an_index")
+        dims = int(meta["dims"])
+    except ValueError as exc:
+        raise IndexMismatch("not_an_index") from exc
+    if dims < 1 or not header.endswith(b"\n"):
+        raise IndexMismatch("not_an_index")
+
+    size = os.fstat(index_file.fileno()).st_size
+    passages = 0
+    while len(count := index_file.read(_BATCH_COUNT.size)) == _BATCH_COUNT.size:
+        rows, = _BATCH_COUNT.unpack(count)
+        if rows == 0:
+            if (index_file.read(_PASSAGE_COUNT.size) == _PASSAGE_COUNT.pack(passages)
+                    and index_file.tell() == size):
+                return {**meta, "passages": str(passages)}
+            break
+
+        identities = index_file.readline()
+        end = index_file.tell() + rows * dims * 2
+        if not identities.endswith(b"\n") or end > size:
+            break
+        index_file.seek(end)
+        passages += rows
+
+    raise IndexMismatch("not_an_index")
+
+
+def open_index(path: Path, store_sha256: str | None = None,
+               embedder: str | None = None) -> Index:
+    index_file = path.open("rb")
+    try:
+        meta = _read_index_meta(index_file)
+        if store_sha256 is not None and store_sha256 != meta["store_sha256"]:
+            raise IndexMismatch("store_changed")
+        if embedder is not None and embedder != meta["embedder"]:
+            raise IndexMismatch("embedder")
+
+        index_file.seek(0)
+        sha256 = hashlib.file_digest(index_file, "sha256").hexdigest()
+        index_file.seek(0)
+        index_file.readline()
+        return Index(index_file, meta, sha256)
+    except BaseException:
+        index_file.close()
+        raise
