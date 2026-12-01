@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
 from filingqa import canonical, search
 from filingqa.units import read_units
@@ -331,6 +332,39 @@ def open_store(path: Path) -> sqlite3.Connection:
 def fingerprint(path: Path) -> str:
     with path.open("rb") as store_file:
         return hashlib.file_digest(store_file, "sha256").hexdigest()
+
+
+_fingerprints: dict[Path, tuple[tuple[int, int, int], str]] = {}
+_fingerprint_lock = Lock()
+
+
+def _fingerprint_stamp(path: Path) -> tuple[int, int, int]:
+    status = path.stat()
+    return status.st_size, status.st_mtime_ns, status.st_ino
+
+
+def cached_fingerprint(path: str | Path) -> str:
+    absolute = Path(path).absolute()
+    with _fingerprint_lock:
+        try:
+            before = _fingerprint_stamp(absolute)
+        except OSError:
+            _fingerprints.pop(absolute, None)
+            raise
+
+        cached = _fingerprints.get(absolute)
+        if cached is not None and cached[0] == before:
+            return cached[1]
+
+        _fingerprints.pop(absolute, None)
+        value = fingerprint(absolute)
+        try:
+            after = _fingerprint_stamp(absolute)
+        except OSError:
+            return value
+        if before == after:
+            _fingerprints[absolute] = before, value
+        return value
 
 
 class LoadRefused(Exception):
