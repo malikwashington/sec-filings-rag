@@ -243,6 +243,9 @@ class Ledger:
                 if len(bounded_arguments) == 20:
                     break
             arguments_json = canonical(bounded_arguments).decode("utf-8")
+            arguments_length = len(arguments_json)
+            if arguments_length > 6000:
+                arguments_json = canonical({"…": arguments_length}).decode("utf-8")
             db.execute(
                 """
                 INSERT INTO calls (call_id, question_id, sequence, tool, arguments, allowance, admitted)
