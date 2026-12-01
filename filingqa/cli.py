@@ -197,7 +197,7 @@ def _score(args) -> int:
     try:
         result = scorer.run(
             args.store, args.questions, cases_path=args.cases, gold_path=args.gold,
-            aliases_path=args.aliases, ks=args.k,
+            aliases_path=args.aliases, ks=args.k, variants=args.variants,
         )
         cases = result["cases"]
         gold = result["gold"]
@@ -216,6 +216,15 @@ def _score(args) -> int:
             "gold": gold["entries"] if gold is not None else None,
             "out": args.out,
         }
+        if args.variants is not None:
+            audit["variants"] = {
+                name: {
+                    "by_style": variant["gold"]["by_style"],
+                    "repetition": variant["repetition"],
+                    "period": variant["period"],
+                }
+                for name, variant in result["variants"].items()
+            }
         line = canonical(audit) + b"\n"
         Path(args.out).write_bytes(canonical(result) + b"\n")
         if args.audit is not None:
@@ -285,6 +294,7 @@ def main(argv=None) -> int:
     score.add_argument("--aliases", type=Path)
     score.add_argument("--audit", type=Path)
     score.add_argument("--k", type=int, nargs="+", default=(5, 10))
+    score.add_argument("--variants", nargs="+", metavar="NAME")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
