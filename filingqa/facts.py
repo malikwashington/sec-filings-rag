@@ -109,7 +109,14 @@ def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str])
             raise ValueError(f"metric {name!r} input {source!r} must name a duration or instant metric")
 
 
-def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str], list[dict]]:
+def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str]]:
+    picks, missing, _ = _filing_picks_with_refused(db, tickers, definition, span, period_end, forms)
+    return picks, missing
+
+
+def _filing_picks_with_refused(
+    db, tickers, definition, span, period_end, forms
+) -> tuple[list[dict], dict[str, str], list[dict]]:
     if not tickers or not forms:
         return [], {}, []
 
@@ -225,7 +232,7 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
         return calc.calculate(db, metrics, metric, tickers, span, period_end, forms)
     annual_only = span == "quarter" and definition.get("annual_only", False)
     default_status = "not available by quarter" if annual_only else "no tag found"
-    picks, missing, _ = ([], {}, []) if annual_only else _filing_picks(
+    picks, missing, _ = ([], {}, []) if annual_only else _filing_picks_with_refused(
         db, tickers, definition, span, period_end, forms
     )
     periods = {}
