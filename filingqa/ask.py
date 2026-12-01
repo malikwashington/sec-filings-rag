@@ -1,5 +1,4 @@
 import hashlib
-import json
 import secrets
 from contextlib import closing
 from datetime import datetime, timezone
@@ -176,23 +175,13 @@ def ask(
     evidence = receipt.served_evidence(response, entries) if response is not None else {}
     checked = None
     if failure is None:
-        message = next(
-            (item for item in reversed(response.get("output", [])) if item.get("type") == "message"),
-            {},
-        )
-        reply_text = next(
-            (part.get("text") for part in message.get("content", []) if part.get("type") == "output_text"),
-            None,
-        )
-        reply = None
-        if isinstance(reply_text, str):
-            try:
-                reply = json.loads(reply_text)
-            except (ValueError, RecursionError):
-                pass
-        checked = check.check(reply, evidence)
-        if not checked["schema_ok"]:
+        reply = record.extract_reply(response)
+        if reply is None:
             failure = "schema_mismatch"
+        else:
+            checked = check.check(reply, evidence)
+            if not checked["schema_ok"]:
+                failure = "schema_mismatch"
 
     record_request = dict(
         request,
