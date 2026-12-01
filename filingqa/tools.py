@@ -23,6 +23,10 @@ class ToolError(Exception):
         self.message = message
 
 
+def _echo(value: str) -> str:
+    return value if len(value) <= 60 else value[:60] + "…"
+
+
 def validate(tool: str, arguments: object) -> dict:
     if tool == "get_facts":
         required = {"tickers", "metric", "span"}
@@ -31,7 +35,7 @@ def validate(tool: str, arguments: object) -> dict:
         required = {"query", "tickers"}
         optional = "k"
     else:
-        raise ToolError("unknown_tool", f"Unknown tool {tool!r}")
+        raise ToolError("unknown_tool", f"Unknown tool {_echo(tool)}")
 
     if not isinstance(arguments, dict):
         raise ToolError("bad_arguments", "Arguments must be a dict")
@@ -87,17 +91,18 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
     )}
     for ticker in tickers:
         if ticker not in known:
-            raise ToolError("unknown_ticker", f"No filing for ticker {ticker!r}")
+            raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
     for ticker in tickers:
         if ticker not in scope.tickers:
-            raise ToolError("out_of_scope", f"Ticker {ticker!r} is outside the scope")
+            raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
 
     if tool == "get_facts":
+        metric = validated["metric"]
         try:
-            items = facts.get_facts(db, tickers, validated["metric"], validated["span"],
+            items = facts.get_facts(db, tickers, metric, validated["span"],
                                     validated["period_end"], scope.forms)
         except ValueError as error:
-            raise ToolError("unknown_metric", str(error)) from error
+            raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
     else:
         items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
 
