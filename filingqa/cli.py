@@ -141,6 +141,7 @@ def _live_ask_provider(args, api_key, tickers):
     extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
     if not args.no_output_cap:
         extra["max_output_tokens"] = 8000
+    settings.update(ask_mode=args.mode, provider_extra=extra.copy(), retrieve=None)
     adapter = openai_provider.OpenAIProvider(
         api_key, args.model, prices=prices, timeout_seconds=args.timeout,
         transport=openai_provider.post_json, extra=extra,
@@ -149,9 +150,9 @@ def _live_ask_provider(args, api_key, tickers):
     if args.mode == "retrieve":
         from filingqa import retrieve_first
 
-        provider = retrieve_first.RetrieveFirstProvider(
-            provider, tickers, metrics, max_calls=min(8, args.max_tool_calls), all_words=args.all_words,
-        )
+        retrieve = {"max_calls": min(8, args.max_tool_calls), "all_words": args.all_words}
+        settings["retrieve"] = retrieve
+        provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
     return provider, settings, adapter
 
 
@@ -195,6 +196,9 @@ def _ask(args) -> int:
                 "key_ttl_seconds": 300,
                 "model": "stand-in",
                 "instructions_version": "s1-1",
+                "ask_mode": "script",
+                "provider_extra": None,
+                "retrieve": None,
             }
         result = ask.ask(
             args.question,
