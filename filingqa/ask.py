@@ -153,13 +153,18 @@ def ask(
         "key_sha256": None,
     }
 
-    def build_final(evidence, checked, db):
+    def build_final(provider_response, evidence, checked, db):
         return record.build_record(
             question, question_id, scope,
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
-            response, "failed" if failure else "ok", failure, entries,
+            provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
         )
+
+    def rebuild_after_persistence_error():
+        nonlocal failure
+        failure = failure or "internal_error"
+        return build_final(None, {}, None, None)
 
     try:
         try:
@@ -280,6 +285,7 @@ def ask(
 
             recorded_at = now()
             result = build_final(
+                response,
                 evidence if failure is None else {},
                 checked if failure is None else None,
                 db if failure is None else None,
@@ -288,23 +294,19 @@ def ask(
         failure = failure or "internal_error"
         if question_id is None:
             question_id = "q-" + hashlib.sha256(submission_id.encode()).hexdigest()
-        result = build_final({}, None, None)
+        result = build_final(response, {}, None, None)
 
     try:
         record.write_record(result, records)
     except Exception:
-        if failure is None:
-            failure = "internal_error"
-            result = build_final({}, None, None)
+        result = rebuild_after_persistence_error()
     try:
         ledger.store_record(submission_id, result)
     except Exception:
-        if failure is None:
-            failure = "internal_error"
-            result = build_final({}, None, None)
-            try:
-                record.write_record(result, records)
-            except Exception:
-                pass
+        result = rebuild_after_persistence_error()
+        try:
+            record.write_record(result, records)
+        except Exception:
+            pass
         ledger.store_record(submission_id, result)
     return result
