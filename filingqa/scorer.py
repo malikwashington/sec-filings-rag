@@ -1,7 +1,12 @@
+import hashlib
+import json
 from collections import Counter
+from contextlib import closing
+from importlib.resources import files
 from math import prod
+from pathlib import Path
 
-from . import search
+from . import search, store
 
 
 STOPWORDS = frozenset("""
@@ -289,4 +294,119 @@ def summarise(rows: list[dict], ks=(5, 10)) -> dict:
     return {
         "total": summary(rows),
         "by_category": {category: summary(group) for category, group in categories.items()},
+    }
+
+
+def _read_questions(raw: bytes) -> list[dict]:
+    try:
+        questions = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError("bad questions file") from error
+
+    text_keys = ("id", "category", "question", "period")
+    if not isinstance(questions, list) or any(
+        not isinstance(question, dict)
+        or any(not isinstance(question.get(key), str) for key in text_keys)
+        or not isinstance(question.get("companies"), list)
+        or any(not isinstance(ticker, str) for ticker in question["companies"])
+        for question in questions
+    ):
+        raise ValueError("bad questions file")
+    return questions
+
+
+def _hit_measure(rows, key):
+    count = len(rows)
+    hits = sum(row["hit"][key] for row in rows)
+    return {"hits": hits, "of": count, "rate": hits / count if count else None}
+
+
+def _run_cases(db, cases, ks, aliases):
+    rows = [score_case(db, case, ks=ks, aliases=aliases) for case in cases]
+    pairs = [pair for row in rows for pair in row["pairs"]]
+    pair_chances = [pair["chance"] for pair in pairs if pair["chance"] is not None]
+    return {
+        "rows": rows,
+        "pairs": {
+            key: dict(
+                _hit_measure(pairs, key),
+                chance=sum(chance[key] for chance in pair_chances) / len(pair_chances)
+                if pair_chances else None,
+            )
+            for key in map(str, ks)
+        },
+        "cases": {key: dict(_hit_measure(rows, key), chance=None) for key in map(str, ks)},
+    }
+
+
+def _run_gold(db, entries, ks, aliases):
+    scored = [
+        (entry, score_gold(db, entry, ks=ks, aliases=aliases))
+        for entry in entries if entry["gold"]
+    ]
+
+    def measures(group):
+        passages = set()
+        rows = []
+        for entry, row in group:
+            passage_id = entry.get("passage_id")
+            passages.add(entry["id"] if passage_id is None else passage_id)
+            rows.append(row)
+        return {key: dict(_hit_measure(rows, key), passages=len(passages)) for key in map(str, ks)}
+
+    def grouped_measures(field):
+        groups = {}
+        for entry, row in scored:
+            value = entry.get(field)
+            if value is not None:
+                groups.setdefault(value, []).append((entry, row))
+        return {value: measures(group) for value, group in groups.items()}
+
+    return {
+        "rows": [row for _, row in scored],
+        "entries": measures(scored),
+        "by_style": grouped_measures("style"),
+        "by_topic": grouped_measures("topic"),
+        "gold_no_answer": len(entries) - len(scored),
+    }
+
+
+def run(
+    store_path: Path,
+    questions_path: Path,
+    cases_path: Path | None = None,
+    gold_path: Path | None = None,
+    aliases_path: Path | None = None,
+    ks=(5, 10),
+) -> dict:
+    ks = tuple(ks)
+    store_sha256 = store.fingerprint(store_path)
+    questions_raw = questions_path.read_bytes()
+    cases_raw = cases_path.read_bytes() if cases_path is not None else None
+    gold_raw = gold_path.read_bytes() if gold_path is not None else None
+    alias_file = aliases_path
+    if alias_file is None:
+        alias_file = files("filingqa").joinpath("resources", "ticker_aliases.json")
+    aliases = json.loads(alias_file.read_bytes())
+    questions = _read_questions(questions_raw)
+    cases = json.loads(cases_raw)["cases"] if cases_raw is not None else None
+    gold = json.loads(gold_raw) if gold_raw is not None else None
+
+    with closing(store.open_store(store_path)) as db:
+        rows = [score_question(db, question, ks=ks, aliases=aliases) for question in questions]
+        case_result = _run_cases(db, cases, ks, aliases) if cases is not None else None
+        gold_result = _run_gold(db, gold, ks, aliases) if gold is not None else None
+
+    return {
+        "scorer_version": 1,
+        "mode": "any",
+        "ks": list(ks),
+        "store_sha256": store_sha256,
+        "questions_sha256": hashlib.sha256(questions_raw).hexdigest(),
+        "cases_sha256": hashlib.sha256(cases_raw).hexdigest() if cases_raw is not None else None,
+        "gold_sha256": hashlib.sha256(gold_raw).hexdigest() if gold_raw is not None else None,
+        "questions": rows,
+        "summary": summarise(rows, ks),
+        "cases": case_result,
+        "gold": gold_result,
     }
