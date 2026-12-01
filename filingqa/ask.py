@@ -195,9 +195,16 @@ def ask(
         ledger.store_record(submission_id, minimal)
         return minimal
 
+    fingerprint = settings.get("fingerprint")
+
+    def fingerprint_store():
+        if fingerprint is None:
+            return store.fingerprint(store_path)
+        return fingerprint(store_path)
+
     try:
         try:
-            store_sha256 = store.fingerprint(store_path)
+            store_sha256 = fingerprint_store()
         except OSError:
             pass
 
@@ -274,9 +281,9 @@ def ask(
                     failure = "store_unavailable"
                 else:
                     try:
-                        current_sha256 = store.fingerprint(store_path)
+                        current_sha256 = fingerprint_store()
                         db = stack.enter_context(closing(store.open_store(store_path)))
-                        after_open_sha256 = store.fingerprint(store_path)
+                        after_open_sha256 = fingerprint_store()
                         tables = {name for (name,) in db.execute(
                             "SELECT name FROM sqlite_schema WHERE type = 'table'"
                         )}
