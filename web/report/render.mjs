@@ -319,8 +319,10 @@ export function lineageRows(record) {
       }
 
       const isFact = rendered.kind === "fact";
+      const isCalc = rendered.kind === "calc";
+      const figure = isFact || isCalc ? rendered : {};
       const fact = isFact ? rendered : {};
-      const quote = isFact ? {} : rendered;
+      const quote = rendered.kind === "text" ? rendered : {};
       const handle = start !== null && end !== null
         ? ref.replace(/@[^@]*$/, `@${start}-${end}`)
         : ref;
@@ -332,20 +334,20 @@ export function lineageRows(record) {
         section: kind ?? "",
         claim,
         handle,
-        kind: isFact ? "tagged fact" : "text",
-        company: isFact ? fact.company ?? "" : companies[rendered.accession] ?? scopeCompany,
+        kind: isCalc ? "computed figure" : isFact ? "tagged fact" : "text",
+        company: isFact || isCalc ? figure.company ?? "" : companies[rendered.accession] ?? scopeCompany,
         form,
         filed: rendered.filed ?? "",
         accession: rendered.accession ?? "",
         sec_url: rendered.sec_url ?? "",
         link: quote.link ?? "",
-        metric: fact.metric ?? "",
+        metric: figure.metric ?? "",
         tag: isFact ? "not recorded" : "",
-        period_start: fact.period_start ?? "",
-        period_end: fact.period_end ?? "",
-        unit: fact.unit ?? "",
-        value: fact.value ?? "",
-        display: fact.display ?? "",
+        period_start: figure.period_start ?? "",
+        period_end: figure.period_end ?? "",
+        unit: figure.unit ?? "",
+        value: figure.value ?? "",
+        display: figure.display ?? "",
         scale: fact.scale ?? "",
         display_source: fact.display_source ?? "",
         block: fact.location?.block ?? quote.block ?? "",
@@ -361,7 +363,8 @@ export function lineageRows(record) {
         call_recorded: call?.recorded ?? missingCall,
         payload_sha256: call?.payload_sha256 ?? missingCall,
         store_sha256: record.store_sha256 ?? "",
-        inputs: "",
+        inputs: isCalc ? rendered.inputs.map(({ role, metric, rendered: input }) =>
+          `${role} ${metric} ${input === null ? "input not recorded" : input.value}`).join("; ") : "",
         question_id: record.question_id ?? "",
       };
     });
@@ -407,16 +410,16 @@ function lineageLink(address, label) {
 }
 
 function renderLineageRow(row) {
-  const isFact = row.kind === "tagged fact";
+  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
   const unmatched = row.call_sequence === "no matching call";
   const block = row.block === "" ? "" : `block ${escape(row.block)}`;
   const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
   const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
-  const position = isFact
+  const position = isFigure
     ? [escape(row.metric), escape(row.tag), period, escape(row.unit), location].filter((part) => part).join(" · ")
     : `${block}, characters ${escape(row.start)}–${escape(row.end)}`;
-  const scale = row.scale === "units" ? "" : ` ${escape(row.scale)}`;
-  const value = isFact
+  const scale = row.kind === "computed figure" || row.scale === "units" ? "" : ` ${escape(row.scale)}`;
+  const value = isFigure
     ? `${escape(row.display)}${scale} ${escape(row.unit)}`
     : escape(Array.from(row.quote).slice(0, 160).join(""));
   const call = unmatched
@@ -445,10 +448,12 @@ export function renderLineage(record) {
   try {
     const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
     const body = rows.map(renderLineageRow).join("");
+    const hasComputed = rows.some((row) => row.kind === "computed figure");
     return `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
       + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag. '
       + "The record also omits the choosing rule, payload text, per-call and search index fingerprints, "
-      + "restatements, computed inputs and SEC table-cell anchors.</p>";
+      + (hasComputed ? "restatements and SEC table-cell anchors.</p>"
+        : "restatements, computed inputs and SEC table-cell anchors.</p>");
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
