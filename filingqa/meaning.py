@@ -230,3 +230,67 @@ def statements_of(db, accession, block) -> set:
         if any(title.search(" ".join(caption.split())) for caption in captions)
     )
     return statements
+
+
+def _verdict(cause=None, label=None, ordinal=None):
+    if label is not None:
+        label = " ".join(label.split()).replace('"', "'")
+        if len(label) > 80:
+            label = label[:79] + "…"
+    return {"ok": cause is None, "cause": cause, "label": label, "ordinal": ordinal}
+
+
+def _passing_label(rule, place, row_label):
+    if not is_generic(row_label):
+        return place["row_label"] if passes(rule, row_label) else None
+
+    for heading in (place["heading"], *place["column_headings"]):
+        if passes(rule, normalise(heading)):
+            if row_label:
+                return f'{heading.rstrip().removesuffix(":")}: {place["row_label"]}'
+            return heading
+    return None
+
+
+def check(db, definition, fact_id) -> dict:
+    if "label" not in definition:
+        return _verdict()
+
+    rule = definition["label"]
+    places = [(place, normalise(place["row_label"])) for place in printed_places(db, fact_id)]
+    if definition.get("label_strict"):
+        for place, row_label in places:
+            if any(re.search(pattern, row_label) for pattern in rule["reject"]):
+                return _verdict("label mismatch", place["row_label"])
+
+    required = definition.get("statement_required", False)
+    statements = set(definition.get("statements", ()))
+    accession = None
+    primary_blocks = {}
+    first_mismatch = first_passing = None
+    for place, row_label in places:
+        label = _passing_label(rule, place, row_label)
+        if label is None and row_label:
+            if first_mismatch is None:
+                first_mismatch = place["row_label"]
+            continue
+        if label is not None and not required:
+            return _verdict(label=label, ordinal=place["ordinal"])
+
+        block = place["block"]
+        if statements and block not in primary_blocks:
+            if accession is None:
+                accession, = db.execute(
+                    "SELECT accession FROM fact WHERE fact_id = ?", (fact_id,)
+                ).fetchone()
+            primary_blocks[block] = bool(statements & statements_of(db, accession, block))
+        if primary_blocks.get(block):
+            return _verdict(label=label or "(no row label)", ordinal=place["ordinal"])
+        if first_passing is None:
+            first_passing = label
+
+    if first_passing is not None:
+        return _verdict("not in statement", first_passing)
+    if first_mismatch is not None:
+        return _verdict("label mismatch", first_mismatch)
+    return _verdict("no printed label")
