@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
-from filingqa import canonical
+from filingqa import ask, canonical
 
 
 class ProviderError(Exception):
@@ -205,3 +205,18 @@ def usage_and_cost(usage: object, price: dict | None) -> dict | None:
     result["price_per_million"] = prices
     result["cost_usd"] = format(dollars, "f")
     return result
+
+
+def live_reply_schema() -> dict:
+    def copy_without_constraints(node):
+        if isinstance(node, dict):
+            return {
+                key: copy_without_constraints(value)
+                for key, value in node.items()
+                if key not in ("minLength", "minItems", "pattern")
+            }
+        if isinstance(node, list):
+            return [copy_without_constraints(value) for value in node]
+        return node
+
+    return copy_without_constraints(ask.DEFAULT_REPLY_SCHEMA)
