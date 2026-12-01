@@ -236,6 +236,7 @@ def ask(
                     try:
                         current_sha256 = store.fingerprint(store_path)
                         db = stack.enter_context(closing(store.open_store(store_path)))
+                        after_open_sha256 = store.fingerprint(store_path)
                         tables = {name for (name,) in db.execute(
                             "SELECT name FROM sqlite_schema WHERE type = 'table'"
                         )}
@@ -247,10 +248,14 @@ def ask(
                             "fact", "fact_figure", "passage", "passage_fts", "meta",
                         } <= tables:
                             failure = "store_unavailable"
-                        elif current_sha256 != store_sha256 or any(
-                            entry["store_sha256"] != current_sha256
-                            for entry in entries
-                            if entry["disposition"] == "served"
+                        elif (
+                            current_sha256 != after_open_sha256
+                            or current_sha256 != store_sha256
+                            or any(
+                                entry["store_sha256"] != current_sha256
+                                for entry in entries
+                                if entry["disposition"] == "served"
+                            )
                         ):
                             failure = "store_mismatch"
 
