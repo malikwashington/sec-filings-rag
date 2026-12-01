@@ -282,10 +282,17 @@ def _match_passages(db, words, tickers, forms, k, operator):
 
 def search_text(
     db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all",
-    drop_names=False,
+    drop_names=False, period=None, period_window=50, depth=100,
 ) -> list[dict]:
     if mode not in ("all", "any"):
         raise ValueError(f"unknown mode: {mode}")
+    if period is not None and (
+        not isinstance(period, str) or _FILING_PERIOD.fullmatch(period) is None
+    ):
+        raise ValueError(f"bad period: {period}")
+    for name, value in (("period_window", period_window), ("depth", depth)):
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ValueError(f"bad {name}: {value}")
 
     words = query_words(query)
     if not words:
@@ -295,11 +302,25 @@ def search_text(
         words = [word for word in words if word not in names] or words
 
     operator = "AND" if mode == "all" else "OR"
+    limit = k if period is None else max(k, depth)
+    candidates = _match_passages(db, words, tickers, forms, limit, operator)
+    if period is not None and candidates:
+        scoped_tickers = tickers
+        if scoped_tickers is None:
+            scoped_tickers = [ticker for (ticker,) in db.execute("SELECT DISTINCT ticker FROM filing")]
+        preferred = {
+            accession
+            for ticker in scoped_tickers
+            for accession in period_filings(db, ticker, period)
+        }
+        candidates[:period_window] = sorted(
+            candidates[:period_window], key=lambda passage: passage[1] not in preferred
+        )
+        candidates = candidates[:k]
+
     pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
     items = []
-    for passage_id, accession, block, start, end, text, ticker, form, filed in _match_passages(
-        db, words, tickers, forms, k, operator
-    ):
+    for passage_id, accession, block, start, end, text, ticker, form, filed in candidates:
         match = pattern.search(text)
         offset = match.start() if match else 0
         while offset > 0 and text[offset - 1].isalnum():
