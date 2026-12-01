@@ -1,4 +1,6 @@
 import re
+from calendar import monthrange
+from datetime import date, timedelta
 from hashlib import sha256
 
 
@@ -8,6 +10,11 @@ _COMPANY_FORM_WORDS = frozenset(
     "ltd plc llc lp sa nv de new ny com".split()
 )
 _PERIOD_YEAR = re.compile(r"\b(?:fy)?(?P<year>20[0-3][0-9])\b", re.IGNORECASE)
+_FILING_PERIOD = re.compile(
+    r"(?:FY(?P<fiscal_year>20[0-3][0-9])(?:-Q(?P<fiscal_quarter>[1-4]))?"
+    r"|(?P<from>from-)?(?P<month_year>20[0-3][0-9])-(?P<month>0[1-9]|1[0-2])"
+    r"|(?P<year>20[0-3][0-9])(?:-(?:Q(?P<quarter>[1-4])|(?P<part>early|mid|late)))?)"
+)
 _FISCAL_MARKER = re.compile(r"\b(?:fiscal|fy)\b[^.?,;]{0,30}\Z", re.IGNORECASE)
 _PERIOD_MONTHS = {
     month: f"{number:02d}"
@@ -166,6 +173,80 @@ def read_period(text: str) -> str | None:
             first_year = period
         previous_end = match.end()
     return first_year
+
+
+def _fiscal_period_ranges(db, ticker, year, quarter):
+    ends = [
+        date.fromisoformat(end)
+        for (end,) in db.execute(
+            "SELECT DISTINCT period_end FROM filing "
+            "WHERE ticker = ? AND form = '10-K' AND is_amendment = 0 "
+            "AND period_end IS NOT NULL ORDER BY period_end",
+            (ticker,),
+        )
+    ]
+    candidates = [
+        end for end in ends
+        if end.year == year or (end.year == year + 1 and end.month <= 2)
+    ]
+    if not candidates:
+        month = ends[-1].month if ends else 12
+        candidates = [date(year, month, 28)]
+        if month <= 2:
+            candidates.append(date(year + 1, month, 28))
+
+    if quarter is None:
+        return [(end - timedelta(days=290), end + timedelta(days=20)) for end in candidates]
+    offset = timedelta(days=round(91.3 * (4 - int(quarter))))
+    margin = timedelta(days=20)
+    return [(end - offset - margin, end - offset + margin) for end in candidates]
+
+
+def period_filings(db, ticker: str, period: str) -> list[str]:
+    match = _FILING_PERIOD.fullmatch(period) if isinstance(period, str) else None
+    if match is None:
+        raise ValueError(f"bad period: {period}")
+
+    column = "period_end"
+    if match["fiscal_year"]:
+        ranges = _fiscal_period_ranges(db, ticker, int(match["fiscal_year"]), match["fiscal_quarter"])
+    elif match["from"]:
+        column = "filed"
+        start = date(int(match["month_year"]), int(match["month"]), 1)
+        ranges = [(start, start + timedelta(days=400))]
+    elif match["month"] or match["quarter"]:
+        if match["month"]:
+            year = int(match["month_year"])
+            first_month = last_month = int(match["month"])
+        else:
+            year = int(match["year"])
+            last_month = 3 * int(match["quarter"])
+            first_month = last_month - 2
+        start = date(year, first_month, 1)
+        end = date(year, last_month, monthrange(year, last_month)[1])
+        margin = timedelta(days=7)
+        ranges = [(start - margin, end + margin)]
+    else:
+        column = "filed"
+        year = int(match["year"])
+        part = match["part"]
+        if part == "early":
+            ranges = [(date(year, 1, 1), date(year, 7, 31))]
+        elif part == "mid":
+            ranges = [(date(year, 4, 1), date(year, 12, 31))]
+        else:
+            start = date(year, 7 if part == "late" else 1, 1)
+            ranges = [(start, date(year + 1, 3, 31))]
+
+    conditions = " OR ".join(f"{column} BETWEEN ? AND ?" for _ in ranges)
+    bounds = [bound.isoformat() for interval in ranges for bound in interval]
+    return [
+        accession for (accession,) in db.execute(
+            f"SELECT accession FROM filing WHERE ticker = ? AND ({conditions}) "
+            "ORDER BY filed, accession",
+            (ticker, *bounds),
+        )
+    ]
 
 
 def _match_passages(db, words, tickers, forms, k, operator):
