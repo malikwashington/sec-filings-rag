@@ -154,7 +154,7 @@ def _read_index_meta(index_file) -> dict[str, str]:
                 or not all(isinstance(value, str) for value in meta.values())):
             raise IndexMismatch("not_an_index")
         dims = int(meta["dims"])
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise IndexMismatch("not_an_index") from exc
     if dims < 1 or not header.endswith(b"\n"):
         raise IndexMismatch("not_an_index")
