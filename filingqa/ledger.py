@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
@@ -77,10 +78,11 @@ class Ledger:
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
         if reason not in ("closed", "expired"):
             raise ValueError("Late call reason must be closed or expired")
+        tool = re.sub(r"[\ud800-\udfff]", "\ufffd", tool[:64])
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 'INSERT INTO late_call ("when", tool, reason) VALUES (?, ?, ?)',
-                (now.isoformat(), tool[:64], reason),
+                (now.isoformat(), tool, reason),
             )
 
     def late_calls(self) -> list[dict]:
