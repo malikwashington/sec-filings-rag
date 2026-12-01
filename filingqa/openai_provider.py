@@ -1,7 +1,12 @@
 import http.client
+import json
+import re
+import sys
 import urllib.error
 import urllib.request
 from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+
+from filingqa import canonical
 
 
 class ProviderError(Exception):
@@ -41,6 +46,79 @@ def post_json(
         if len(data) > limit:
             raise OSError("response too large")
         return response.status, data
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("non-JSON constant")
+
+
+class OpenAIProvider:
+    def __init__(
+        self, api_key: str, model: str, prices: dict | None = None,
+        timeout_seconds: float = 180.0, transport=post_json,
+        url: str = "https://api.openai.com/v1/responses", extra: dict | None = None,
+    ):
+        if not api_key:
+            raise ValueError("no provider key")
+        self._api_key = api_key
+        self._model = model
+        self._prices = prices if prices is not None else {}
+        self._timeout_seconds = timeout_seconds
+        self._transport = transport
+        self._url = url
+        self._extra = {
+            "parallel_tool_calls": False,
+            "max_output_tokens": 8000,
+            "reasoning": {"effort": "medium"},
+        } if extra is None else extra
+        self.calls = 0
+        self.last_error: str | None = None
+
+    def create_response(self, request: dict) -> dict:
+        self.calls += 1
+        self.last_error = None
+        body = request.copy()
+        body.setdefault("model", self._model)
+        for key, value in self._extra.items():
+            body.setdefault(key, value)
+        encoded = canonical(body)
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            status, data = self._transport(self._url, headers, encoded, self._timeout_seconds)
+        except Exception as error:
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            kind = "timeout" if isinstance(reason, TimeoutError) else "connection"
+            self.last_error = kind
+            raise ProviderError(kind) from None
+
+        try:
+            response = json.loads(data.decode("utf-8"), parse_constant=_reject_json_constant)
+        except (ValueError, RecursionError):
+            response = None
+
+        if status != 200:
+            kind = f"http_{status}"
+            self.last_error = kind
+            error = response.get("error") if isinstance(response, dict) else None
+            message = error.get("message") if isinstance(error, dict) else None
+            if isinstance(message, str) and message:
+                message = message.replace(self._api_key, "[key]")[:300]
+                message = re.sub(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", " ", message)
+                message = message.encode("utf-8", errors="replace").decode("utf-8")
+                print(f"{kind}: {message}", file=sys.stderr)
+            else:
+                print(kind, file=sys.stderr)
+            raise ProviderError(kind) from None
+
+        price = self._prices.get(body["model"])
+        try:
+            return normalise(response, price if isinstance(price, dict) else None)
+        except ProviderError as error:
+            self.last_error = error.kind
+            raise
 
 
 def normalise(body: dict, price: dict | None = None) -> dict:
