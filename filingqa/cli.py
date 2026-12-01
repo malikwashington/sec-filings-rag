@@ -5,7 +5,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -139,17 +139,32 @@ def _serve_page(args) -> int:
 
 
 def _search(args) -> int:
+    from filingqa import embed, index
+
     if args.read_period and args.period is not None:
         print("use --period or --read-period, not both", file=sys.stderr)
         return 1
-    for flag, value in (("--depth", args.depth), ("--period-window", args.period_window)):
+    for flag, value in (
+        ("--depth", args.depth), ("--period-window", args.period_window), ("--rrf-k", args.rrf_k),
+    ):
         if value is not None and value < 1:
             print(f"{flag} must be an integer of 1 or more", file=sys.stderr)
             return 1
 
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.mode in ("vector", "hybrid") and args.index is None:
+        print(f"--mode {args.mode} requires --index and --embedder", file=sys.stderr)
+        return 1
+
     path = Path(args.store)
     if not path.is_file():
         print(f"no store: {args.store}", file=sys.stderr)
+        return 1
+    index_path = Path(args.index) if args.index is not None else None
+    if index_path is not None and not index_path.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
         return 1
 
     try:
@@ -157,6 +172,7 @@ def _search(args) -> int:
         if any(value is not None for value in (
             args.collapse, args.keep, args.drop_names, args.period,
             args.read_period, args.depth, args.period_window,
+            args.index, args.rrf_k,
         )):
             options = {
                 "collapse": args.collapse or "none",
@@ -166,17 +182,33 @@ def _search(args) -> int:
                 "depth": args.depth or 100,
                 "period_window": args.period_window or 50,
             }
-        with closing(store.open_store(path)) as db:
+        vector_options = {}
+        if args.rrf_k is not None or index_path is not None:
+            vector_options["rrf_k"] = args.rrf_k if args.rrf_k is not None else 10
+        with ExitStack() as files:
+            if index_path is not None:
+                embedder = embed.load_embedder(args.embedder)
+                opened_index = files.enter_context(closing(
+                    index.open_index(index_path, store.fingerprint(path), embedder.name)
+                ))
+                vector_options.update(index=opened_index, embedder=embedder)
+            db = files.enter_context(closing(store.open_store(path)))
             items = search.search_text(
                 db, args.query, args.tickers, args.forms,
-                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode, **options,
+                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode, **options, **vector_options,
             )
             if not args.text:
                 words = search.query_words(args.query)
                 if words and args.drop_names:
                     names = search.name_words(db, args.tickers)
                     words = [word for word in words if word not in names] or words
-    except (sqlite3.Error, ValueError) as exc:
+        if index_path is not None:
+            options.update(index_sha256=opened_index.sha256, embedder=embedder.name,
+                           rrf_k=vector_options["rrf_k"])
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
+    except (sqlite3.Error, ValueError, OSError, embed.EmbedError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
@@ -315,7 +347,10 @@ def main(argv=None) -> int:
     search_command.add_argument("--tickers", nargs="+")
     search_command.add_argument("--forms", nargs="+")
     search_command.add_argument("--k", type=int, default=5, metavar="1..50")
-    search_command.add_argument("--mode", choices=("all", "any"), default="all")
+    search_command.add_argument("--mode", choices=("all", "any", "vector", "hybrid"), default="all")
+    search_command.add_argument("--index")
+    search_command.add_argument("--embedder")
+    search_command.add_argument("--rrf-k", type=int)
     search_command.add_argument("--snippet-chars", type=int, default=300)
     search_command.add_argument("--text", action="store_true")
     search_command.add_argument("--collapse", choices=("none", "exact", "near"))
