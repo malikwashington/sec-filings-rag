@@ -13,6 +13,7 @@ from filingqa.ledger import Ledger, Refused
 
 
 _BUDGET_SPENT = b'{"v":1,"error":{"code":"budget_spent"}}'
+_REFUSED = '{"v":1,"error":{"code":"refused"}}'
 
 
 async def _inspect_post(receive):
@@ -80,6 +81,11 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ),
         ])
 
+    def refuse_call(tool, reason):
+        if reason in ("closed", "expired"):
+            ledger.log_late(tool, reason, clock())
+        return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
+
     async def call_tool(context, params):
         key = context.request.headers["x-request-key"]
         tool = params.name
@@ -88,7 +94,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             call_id, allowance = ledger.admit(key, tool, arguments, clock())
         except Refused as error:
             if error.reason != "budget_spent":
-                raise
+                return refuse_call(tool, error.reason)
             return CallToolResult(
                 content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
                 isError=True,
@@ -111,21 +117,24 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     if len(error_payload.decode("utf-8")) <= min(600, allowance):
                         disposition = "error"
                         payload = error_payload
-                ledger.record(
-                    call_id, disposition, payload, [], store.fingerprint(store_path), clock(),
-                )
-                if disposition == "refused":
-                    ledger.mark_spent(ledger.question_of(key))
-                return CallToolResult(
-                    content=[TextContent(type="text", text=payload.decode("utf-8"))],
-                    isError=True,
-                )
-        payload = tools.payload(call_id, tool, result)
-        ledger.record(
-            call_id, "served", payload, tools.handles(result),
-            store.fingerprint(store_path), clock(),
+                handles = []
+            else:
+                disposition = "served"
+        if disposition == "served":
+            payload = tools.payload(call_id, tool, result)
+            handles = tools.handles(result)
+        store_sha256 = store.fingerprint(store_path)
+        now = clock()
+        try:
+            ledger.record(call_id, disposition, payload, handles, store_sha256, now)
+        except Refused as error:
+            return refuse_call(tool, error.reason)
+        if disposition == "refused":
+            ledger.mark_spent(ledger.question_of(key))
+        return CallToolResult(
+            content=[TextContent(type="text", text=payload.decode("utf-8"))],
+            isError=disposition != "served",
         )
-        return CallToolResult(content=[TextContent(type="text", text=payload.decode("utf-8"))])
 
     manager = StreamableHTTPSessionManager(
         Server("filingqa", on_list_tools=list_tools, on_call_tool=call_tool),
