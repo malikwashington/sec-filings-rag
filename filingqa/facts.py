@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 
-from filingqa import canonical
+from filingqa import canonical, meaning
 
 
 _REJECTION_ORDER = ("conflict", "wrong sign", "wrong unit")
@@ -109,15 +109,15 @@ def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str])
             raise ValueError(f"metric {name!r} input {source!r} must name a duration or instant metric")
 
 
-def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str]]:
+def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str], list[dict]]:
     if not tickers or not forms:
-        return [], {}
+        return [], {}, []
 
     instant = definition["kind"] == "instant"
     if instant:
         report_form = {"year": "10-K", "quarter": "10-Q"}.get(span)
         if report_form not in forms:
-            return [], {}
+            return [], {}, []
         forms = (report_form,)
 
     ranks = {}
@@ -162,7 +162,9 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[lis
     columns = [column[0] for column in cursor.description[:-2]]
     largest = definition["rule"] == "largest"
     positive = definition.get("positive", False)
+    check_labels = "label" in definition
     picks = {}
+    candidates = {}
     missing = {}
     for *row, conflict, matches_unit in cursor:
         fact = dict(zip(columns, row))
@@ -181,13 +183,34 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[lis
             continue
         key = (fact["accession"], fact["period_end"])
         priority = (value if largest else 0, -ranks[fact["tag"]])
+        if check_labels and not largest:
+            candidates.setdefault(key, []).append((priority, fact))
+            continue
         current = picks.get(key)
         if current is None or priority > current[0]:
             picks[key] = (priority, fact)
+
+    refused = []
+    if check_labels:
+        if largest:
+            candidates = {key: [pick] for key, pick in picks.items()}
+        picks = {}
+        for key, options in candidates.items():
+            for priority, fact in sorted(options, key=lambda option: option[0], reverse=True):
+                verdict = meaning.check(db, definition, fact["handle"])
+                if verdict["ok"]:
+                    picks[key] = (priority, fact)
+                    break
+                refused.append({
+                    **{field: fact[field] for field in ("ticker", "period_end", "accession", "filed")},
+                    "cause": verdict["cause"],
+                    "label": verdict["label"],
+                })
+
     return [fact for _, fact in picks.values()], {
         ticker: next(cause for cause in _REJECTION_ORDER if cause in causes)
         for ticker, causes in missing.items()
-    }
+    }, refused
 
 
 def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: str | None,
@@ -202,7 +225,9 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
         return calc.calculate(db, metrics, metric, tickers, span, period_end, forms)
     annual_only = span == "quarter" and definition.get("annual_only", False)
     default_status = "not available by quarter" if annual_only else "no tag found"
-    picks, missing = ([], {}) if annual_only else _filing_picks(db, tickers, definition, span, period_end, forms)
+    picks, missing, _ = ([], {}, []) if annual_only else _filing_picks(
+        db, tickers, definition, span, period_end, forms
+    )
     periods = {}
     for pick in picks:
         key = (pick["ticker"], pick["period_end"])
