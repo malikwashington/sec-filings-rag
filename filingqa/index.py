@@ -5,6 +5,7 @@ from contextlib import closing
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 from struct import Struct
+from threading import Lock
 from time import perf_counter
 
 import numpy as np
@@ -129,6 +130,7 @@ class Index:
     def __init__(self, index_file, meta: dict[str, str], sha256: str) -> None:
         self._file = index_file
         self._data_offset = index_file.tell()
+        self._scan_lock = Lock()
         self.meta = meta
         self.dims = int(meta["dims"])
         self.embedder = meta["embedder"]
@@ -197,3 +199,39 @@ def open_index(path: Path, store_sha256: str | None = None,
     except BaseException:
         index_file.close()
         raise
+
+
+def nearest(index, vector, accessions=None, n=100) -> list[tuple[str, float]]:
+    vector = np.asarray(vector)
+    if vector.shape != (index.dims,):
+        raise ValueError("bad vector")
+    vector = vector.astype(np.float32, copy=False)
+    scope = None if accessions is None else set(accessions)
+    if n == 0 or (scope is not None and not scope):
+        return []
+
+    pairs = []
+    with index._scan_lock:
+        index_file = index._file
+        index_file.seek(index._data_offset)
+        while True:
+            rows, = _BATCH_COUNT.unpack(index_file.read(_BATCH_COUNT.size))
+            if rows == 0:
+                break
+            identities = json.loads(index_file.readline())
+            size = rows * index.dims * 2
+            if scope is not None and not any(owner in scope for _, owner in identities):
+                index_file.seek(size, os.SEEK_CUR)
+                continue
+
+            stored = np.frombuffer(index_file.read(size), dtype="<f2").reshape(rows, index.dims)
+            # A row uses the same reduction even in a short final batch.
+            scores = np.sum(stored.astype(np.float32) * vector, axis=1)
+            pairs.extend(
+                (passage_id, float(score))
+                for (passage_id, owner), score in zip(identities, scores)
+                if scope is None or owner in scope
+            )
+
+    pairs.sort(key=lambda pair: (-pair[1], pair[0]))
+    return pairs[:n]
