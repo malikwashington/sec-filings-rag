@@ -248,3 +248,94 @@ export function renderSources(record) {
     return '<p class="error">Malformed report record.</p>';
   }
 }
+
+function scopeLabel(values) {
+  return values.length === 1 ? `${values[0]} (from the scope)` : "not recorded";
+}
+
+export function lineageRows(record) {
+  try {
+    const cited = citations(record);
+    if (cited.length === 0) return [];
+
+    const form = scopeLabel(record.scope.forms);
+    const scopeCompany = scopeLabel(record.scope.tickers);
+    const companies = Object.create(null);
+    for (const { rendered } of cited) {
+      if (rendered.kind === "fact") companies[rendered.accession] ??= rendered.company;
+    }
+
+    const calls = Object.create(null);
+    for (const entry of record.ledger) {
+      if (entry.matched !== true) continue;
+      for (const handle of entry.handles) {
+        if (!calls[handle] || entry.sequence - calls[handle].sequence < 0) {
+          calls[handle] = entry;
+        }
+      }
+    }
+
+    let claimSection;
+    let claimBlock;
+    let claim;
+    return cited.map(({ n, section, block, ref, start, end, rendered }) => {
+      const { kind, blocks } = record.sections[section];
+      if (section !== claimSection || block !== claimBlock) {
+        let number = n;
+        claim = blocks[block].parts.map((part) =>
+          part.ref === undefined ? part.text : `[${number++}]`).join("");
+        claimSection = section;
+        claimBlock = block;
+      }
+
+      const isFact = rendered.kind === "fact";
+      const fact = isFact ? rendered : {};
+      const quote = isFact ? {} : rendered;
+      const handle = start !== null && end !== null
+        ? ref.replace(/@[^@]*$/, `@${start}-${end}`)
+        : ref;
+      const call = calls[ref];
+      const missingCall = call ? "" : "no matching call";
+
+      return {
+        n,
+        section: kind ?? "",
+        claim,
+        handle,
+        kind: isFact ? "tagged fact" : "text",
+        company: isFact ? fact.company ?? "" : companies[rendered.accession] ?? scopeCompany,
+        form,
+        filed: rendered.filed ?? "",
+        accession: rendered.accession ?? "",
+        sec_url: rendered.sec_url ?? "",
+        link: quote.link ?? "",
+        metric: fact.metric ?? "",
+        tag: isFact ? "not recorded" : "",
+        period_start: fact.period_start ?? "",
+        period_end: fact.period_end ?? "",
+        unit: fact.unit ?? "",
+        value: fact.value ?? "",
+        display: fact.display ?? "",
+        scale: fact.scale ?? "",
+        display_source: fact.display_source ?? "",
+        block: fact.location?.block ?? quote.block ?? "",
+        row: fact.location?.row ?? "",
+        position: fact.location?.position ?? "",
+        start: quote.start ?? "",
+        end: quote.end ?? "",
+        quote: quote.quote ?? "",
+        call_sequence: call?.sequence ?? missingCall,
+        call_tool: call?.tool ?? missingCall,
+        call_arguments: call ? JSON.stringify(call.arguments) ?? "" : missingCall,
+        call_id: call?.call_id ?? missingCall,
+        call_recorded: call?.recorded ?? missingCall,
+        payload_sha256: call?.payload_sha256 ?? missingCall,
+        store_sha256: record.store_sha256 ?? "",
+        inputs: "",
+        question_id: record.question_id ?? "",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
