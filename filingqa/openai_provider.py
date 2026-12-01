@@ -1,6 +1,7 @@
 import http.client
 import urllib.error
 import urllib.request
+from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
 
 class ProviderError(Exception):
@@ -40,3 +41,51 @@ def post_json(
         if len(data) > limit:
             raise OSError("response too large")
         return response.status, data
+
+
+def usage_and_cost(usage: object, price: dict | None) -> dict | None:
+    if not isinstance(usage, dict):
+        return None
+
+    input_details = usage.get("input_tokens_details")
+    output_details = usage.get("output_tokens_details")
+    counts = {
+        "input_tokens": usage.get("input_tokens"),
+        "cached_tokens": input_details.get("cached_tokens") if isinstance(input_details, dict) else None,
+        "output_tokens": usage.get("output_tokens"),
+        "reasoning_tokens": output_details.get("reasoning_tokens") if isinstance(output_details, dict) else None,
+        "total_tokens": usage.get("total_tokens"),
+    }
+    result = {
+        name: count for name, count in counts.items()
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0
+    }
+    if price is None or "input_tokens" not in result or "output_tokens" not in result:
+        return result
+
+    price_names = ("input", "cached_input", "output")
+    prices = {name: price.get(name) for name in price_names}
+    if any(not isinstance(value, str) for value in prices.values()):
+        return result
+    try:
+        rates = [Decimal(value) for value in prices.values()]
+    except InvalidOperation:
+        return result
+    if any(not rate.is_finite() or rate < 0 for rate in rates):
+        return result
+
+    input_tokens = result["input_tokens"]
+    output_tokens = result["output_tokens"]
+    cached_tokens = min(result.get("cached_tokens", 0), input_tokens)
+    billed_counts = (input_tokens - cached_tokens, cached_tokens, output_tokens)
+    # Keep every digit through the sum, including when the rates have different scales.
+    lowest_place = min(0, *(rate.as_tuple().exponent for rate in rates))
+    highest_place = max(0, *(rate.adjusted() for rate in rates))
+    count_digits = Decimal(max(billed_counts)).adjusted() + 1
+    precision = highest_place - lowest_place + count_digits + 2
+    with localcontext(Context(prec=precision, rounding=ROUND_HALF_EVEN)):
+        microdollars = sum(count * rate for count, rate in zip(billed_counts, rates))
+        dollars = microdollars.quantize(Decimal(1)).scaleb(-6)
+    result["price_per_million"] = prices
+    result["cost_usd"] = format(dollars, "f")
+    return result
