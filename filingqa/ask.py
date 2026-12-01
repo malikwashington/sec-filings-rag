@@ -220,6 +220,7 @@ def ask(
             "rejected": [],
             "not_found": [],
             "unavailable": [],
+            "provenance": None,
         }
         ledger.store_record(submission_id, minimal)
         return minimal
