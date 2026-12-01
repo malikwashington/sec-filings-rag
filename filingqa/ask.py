@@ -1,6 +1,7 @@
 import hashlib
 import secrets
-from contextlib import closing
+import sqlite3
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -169,20 +170,6 @@ def ask(
         ledger.close(question_id, now())
 
     entries = ledger.entries(question_id)
-    if ledger.spent(question_id):
-        failure = "budget_spent"
-
-    evidence = receipt.served_evidence(response, entries) if response is not None else {}
-    checked = None
-    if failure is None:
-        reply = record.extract_reply(response)
-        if reply is None:
-            failure = "schema_mismatch"
-        else:
-            checked = check.check(reply, evidence)
-            if not checked["schema_ok"]:
-                failure = "schema_mismatch"
-
     record_request = dict(
         request,
         tools=[
@@ -205,10 +192,53 @@ def ask(
         store_sha256=store_sha256,
         provider_calls=provider_calls,
     )
-    with closing(store.open_store(store_path)) as db:
+    with ExitStack() as stack:
+        db = None
+        if failure is None:
+            if store_sha256 is None:
+                failure = "store_unavailable"
+            else:
+                try:
+                    current_sha256 = store.fingerprint(store_path)
+                    db = stack.enter_context(closing(store.open_store(store_path)))
+                    tables = {name for (name,) in db.execute(
+                        "SELECT name FROM sqlite_schema WHERE type = 'table'"
+                    )}
+                except (OSError, sqlite3.Error):
+                    failure = "store_unavailable"
+                else:
+                    if not {
+                        "filing", "block", "row", "cell", "figure", "unit",
+                        "fact", "fact_figure", "passage", "passage_fts", "meta",
+                    } <= tables:
+                        failure = "store_unavailable"
+                    elif current_sha256 != store_sha256 or any(
+                        entry["store_sha256"] != current_sha256
+                        for entry in entries
+                        if entry["disposition"] == "served"
+                    ):
+                        failure = "store_mismatch"
+
+        if failure is None and ledger.spent(question_id):
+            failure = "budget_spent"
+
+        evidence = {}
+        checked = None
+        if failure is None:
+            if response is not None:
+                evidence = receipt.served_evidence(response, entries)
+            reply = record.extract_reply(response)
+            if reply is None:
+                failure = "schema_mismatch"
+            else:
+                checked = check.check(reply, evidence)
+                if not checked["schema_ok"]:
+                    failure = "schema_mismatch"
+
         result = record.build_record(
             question, question_id, scope, record_request, response,
-            "failed" if failure else "ok", failure, entries, evidence, checked, db, now(),
+            "failed" if failure else "ok", failure, entries, evidence, checked,
+            db if failure is None else None, now(),
         )
     record.write_record(result, records)
     ledger.store_record(submission_id, result)
