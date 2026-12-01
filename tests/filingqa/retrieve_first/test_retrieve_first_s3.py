@@ -1167,7 +1167,7 @@ class RecordLooksAsForTheLoopTests(ThroughAskCase):
         self.assertEqual([entry["matched"] for entry in result["ledger"]], [True] * 3)
         self.assertEqual(set(result["ledger"][0]), {
             "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256", "handles",
-            "matched", "admitted", "recorded",
+            "matched", "admitted", "recorded", "index_sha256",
         })
         self.assertEqual(result["store_sha256"], store.fingerprint(self.store_path))
         self.assertEqual(result["tokens"], USAGE)
