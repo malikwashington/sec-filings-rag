@@ -10,7 +10,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from filingqa import canonical, index, store, tools
+from filingqa import canonical, index, provenance, store, tools
 from filingqa.ledger import Ledger, Refused
 
 
@@ -87,6 +87,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         if index_path is not None:
             settings = replace(settings or tools.SearchSettings(), index=search_index)
     index_sha256 = search_index.sha256 if search_index is not None else None
+    setup = provenance.server_setup(settings, index_sha256)
 
     async def list_tools(_context, _params):
         tickers = {
@@ -153,6 +154,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
                 isError=True,
             )
+        try:
+            ledger.note_server_setup(call_id, setup)
+        except Exception:
+            pass
         with open_fingerprinted_store() as (db, store_sha256):
             scope = ledger.scope_of(key)
             if tool == "search_text" and vector_mode and store_sha256 != search_index.store_sha256:
