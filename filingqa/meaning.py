@@ -31,12 +31,19 @@ def passes(label_rule: dict, normalised: str) -> bool:
     )
 
 
-_HEADING_UNITS = re.compile(r"\b(?:billions|millions|thousands|hundreds|dollars|shares|per share)\b")
+_HEADING_UNIT_PREFIXES = (
+    "in millions", "in thousands", "in billions", "in u.s. dollars", "in dollars",
+    "amounts in", "dollars in", "dollars and shares in", "shares in",
+    "millions of", "thousands of", "billions of", "millions,", "thousands,", "billions,",
+    "u.s. dollars", "$ in", "except per share",
+)
+_HEADING_DATE_PREFIX = re.compile(
+    r"(?:(?:(?:for the|fiscal) )?years? ended|as of|"
+    r"(?:three|six|nine|twelve) months ended)\b"
+)
 _HEADING_DATE = re.compile(
-    r"^(?:(?:for (?:the )?)?(?:(?:fiscal|three|six|nine|twelve) )?"
-    r"(?:years?|quarters?|months?|periods?) (?:ended|ending)\b"
-    r"|as (?:of|at)\b"
-    r"|(?:january|february|march|april|may|june|july|august|september|october|november|december)$)"
+    r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+    r"(?: [0-9]{1,2})?|[0-9]{4}"
 )
 
 
@@ -45,11 +52,21 @@ def _holds_letter(text):
 
 
 def _is_heading_note(text):
-    stripped = text.strip()
-    if stripped.startswith("(") and stripped.endswith(")"):
-        return True
-    words = normalise(stripped)
-    return bool(_HEADING_UNITS.search(words) or _HEADING_DATE.match(words))
+    caption = " ".join(text.lower().split())
+    if caption.startswith("(") and caption.endswith(")"):
+        depth = 0
+        for index, char in enumerate(caption):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    return index == len(caption) - 1
+    return bool(
+        caption.startswith(_HEADING_UNIT_PREFIXES)
+        or _HEADING_DATE_PREFIX.match(caption)
+        or _HEADING_DATE.fullmatch(caption)
+    )
 
 
 def _section_heading(rows, row):
