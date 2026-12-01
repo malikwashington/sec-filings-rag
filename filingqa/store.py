@@ -154,8 +154,10 @@ def create_schema(db: sqlite3.Connection) -> None:
             accession TEXT NOT NULL,
             block INTEGER NOT NULL,
             start INTEGER NOT NULL,
-            end INTEGER NOT NULL
+            end INTEGER NOT NULL,
+            text_key TEXT
         )""",
+        "CREATE INDEX passage_by_key ON passage (text_key)",
         """CREATE VIRTUAL TABLE passage_fts USING fts5(passage_id UNINDEXED, text)""",
         """CREATE TABLE meta (
             key TEXT NOT NULL PRIMARY KEY,
