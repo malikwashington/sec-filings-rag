@@ -125,6 +125,7 @@ class RecordReportFrontTests(unittest.TestCase):
             self.assertEqual(actual["created"], "2026-11-30T19:00:00Z")
             self.assertEqual([entry["matched"] for entry in actual["ledger"]], [True, True])
             self.assertEqual(actual["sections"][0]["blocks"][0]["parts"][1]["rendered"]["value"], "120")
+            self.assertEqual(actual["sections"][0]["blocks"][0]["parts"][1]["rendered"]["label"], "Revenue")
             self.assertNotIn("secret-key", json.dumps(actual))
 
 
