@@ -76,6 +76,7 @@ class Ledger:
                     store_sha256 TEXT,
                     admitted TEXT NOT NULL,
                     recorded TEXT,
+                    index_sha256 TEXT,
                     UNIQUE (question_id, sequence)
                 );
                 CREATE TABLE IF NOT EXISTS payloads (
@@ -99,6 +100,8 @@ class Ledger:
             """)
             if not any(row[1] == "binding_sha256" for row in db.execute("PRAGMA table_info(submissions)")):
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
+            if not any(row[1] == "index_sha256" for row in db.execute("PRAGMA table_info(calls)")):
+                db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
@@ -257,7 +260,7 @@ class Ledger:
         return call_id, allowance
 
     def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
-               store_sha256: str, now: datetime) -> None:
+               store_sha256: str, now: datetime, index_sha256: str | None = None) -> None:
         if disposition not in ("served", "error", "refused", "cancelled"):
             raise ValueError("Invalid disposition")
 
@@ -295,10 +298,12 @@ class Ledger:
             db.execute(
                 """
                 UPDATE calls
-                SET disposition = ?, payload_sha256 = ?, handles = ?, store_sha256 = ?, recorded = ?
+                SET disposition = ?, payload_sha256 = ?, handles = ?, store_sha256 = ?,
+                    recorded = ?, index_sha256 = ?
                 WHERE call_id = ?
                 """,
-                (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(), call_id),
+                (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(),
+                 index_sha256, call_id),
             )
 
     def scope_of(self, key: str) -> Scope:
@@ -348,7 +353,7 @@ class Ledger:
                     """
                     SELECT c.question_id, c.call_id, c.sequence, c.tool, c.arguments,
                            c.disposition, c.payload_sha256, p.payload, c.handles,
-                           c.store_sha256, c.admitted, c.recorded
+                           c.store_sha256, c.admitted, c.recorded, c.index_sha256
                     FROM calls AS c
                     LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
                     WHERE c.question_id = ?
