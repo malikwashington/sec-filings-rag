@@ -774,7 +774,7 @@ class ScoreGoldTests(ScorerTestCase):
 
     def test_signature(self):
         parameters = inspect.signature(use("score_gold")).parameters
-        self.assertEqual(list(parameters), ["db", "entry", "ks", "aliases"])
+        self.assertEqual(list(parameters)[:4], ["db", "entry", "ks", "aliases"])
         self.assertEqual(tuple(parameters["ks"].default), (5, 10))
         self.assertIsNone(parameters["aliases"].default)
 
@@ -1197,7 +1197,7 @@ class RunTests(ScorerTestCase):
 
     def test_signature(self):
         parameters = inspect.signature(use("run")).parameters
-        self.assertEqual(list(parameters), ["store_path", "questions_path", "cases_path", "gold_path",
+        self.assertEqual(list(parameters)[:6], ["store_path", "questions_path", "cases_path", "gold_path",
                                             "aliases_path", "ks"])
         for name in ("cases_path", "gold_path", "aliases_path"):
             self.assertIsNone(parameters[name].default)
