@@ -16,6 +16,12 @@ def _submission_digest(question: str, scope: Scope) -> str:
     return hashlib.sha256(canonical([question, scope.tickers, scope.forms])).hexdigest()
 
 
+def _bound_argument_string(value: object) -> object:
+    if isinstance(value, str) and len(value) > 200:
+        return value[:200] + "…"
+    return value
+
+
 class Refused(Exception):
     def __init__(self, reason: str):
         super().__init__(reason)
@@ -200,9 +206,13 @@ class Ledger:
                 raise Refused("budget_spent")
 
             call_id = uuid4().hex
-            arguments_json = json.dumps(
-                arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-            )
+            bounded_arguments = {}
+            for name, value in arguments.items():
+                if isinstance(value, list):
+                    bounded_arguments[name] = [_bound_argument_string(item) for item in value[:20]]
+                else:
+                    bounded_arguments[name] = _bound_argument_string(value)
+            arguments_json = canonical(bounded_arguments).decode("utf-8")
             db.execute(
                 """
                 INSERT INTO calls (call_id, question_id, sequence, tool, arguments, allowance, admitted)
