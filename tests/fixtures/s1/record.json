@@ -77,7 +77,8 @@
           "accession": "0001045810-26-000021",
           "filed": "2026-02-25",
           "sec_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
-          "location": {"block": 41, "row": 3, "position": 2}
+          "location": {"block": 41, "row": 3, "position": 2},
+          "label": "Revenue"
         }},
         {"text": "."}
       ]},
@@ -103,5 +104,6 @@
   ],
   "not_found": [
     {"reason": "period not covered", "subject": "NVDA", "wording": "The filings in scope do not cover that period."}
-  ]
+  ],
+  "unavailable": []
 }
