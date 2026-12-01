@@ -4,7 +4,15 @@ from . import standin
 from .search import query_words
 
 
-_SYNONYMS = {"revenue": ("revenues", "sales", "turnover", "top line")}
+_SYNONYMS = {
+    "revenue": ("revenues", "sales", "turnover", "top line"),
+    "revenue growth": ("growth", "grew"),
+    "capex": ("capital expenditure", "capital expenditures"),
+    "depreciation amortization": ("depreciation",),
+    "free cash flow": ("fcf",),
+    "net income": ("profit", "earnings"),
+    "equity": ("shareholders equity",),
+}
 _QUARTER = re.compile(r"\b(?:quarter|quarterly|q[1-4])\b")
 _STOP_WORDS = frozenset(
     "a an and are as at be been by did do does for from had has have how in is it "
@@ -26,11 +34,30 @@ def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]
 
     folded = question.casefold()
     span = "quarter" if _QUARTER.search(folded) else "year"
-    calls = []
+    matches = []
     for metric in metrics:
         name = metric.replace("_", " ").casefold()
         names = (name, *_SYNONYMS.get(name, ()))
-        if any(re.search(rf"\b{re.escape(word)}\b", folded) for word in names):
+        positions = {
+            match.span()
+            for phrase in names
+            for match in re.finditer(rf"\b{re.escape(phrase)}\b", folded)
+        }
+        matches.append((metric, positions))
+
+    all_positions = {position for _, positions in matches for position in positions}
+    longest_positions = {
+        (start, end)
+        for start, end in all_positions
+        if not any(
+            outer_start <= start and end <= outer_end and (outer_start, outer_end) != (start, end)
+            for outer_start, outer_end in all_positions
+        )
+    }
+
+    calls = []
+    for metric, positions in matches:
+        if positions & longest_positions:
             calls.extend(
                 {"tool": "get_facts", "arguments": {"tickers": [ticker], "metric": metric, "span": span}}
                 for ticker in tickers
