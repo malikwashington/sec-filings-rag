@@ -111,6 +111,9 @@ def _serve_mcp(args) -> int:
     return 0
 
 
+_ASK_REQUIRED = ("question", "store", "ledger", "records", "mcp_url")
+
+
 def _live_ask_provider(args, api_key, tickers):
     from filingqa import openai_provider
 
@@ -135,17 +138,18 @@ def _live_ask_provider(args, api_key, tickers):
     extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
     if not args.no_output_cap:
         extra["max_output_tokens"] = 8000
-    provider = openai_provider.OpenAIProvider(
+    adapter = openai_provider.OpenAIProvider(
         api_key, args.model, prices=prices, timeout_seconds=args.timeout,
         transport=openai_provider.post_json, extra=extra,
     )
+    provider = adapter
     if args.mode == "retrieve":
         from filingqa import retrieve_first
 
         provider = retrieve_first.RetrieveFirstProvider(
             provider, tickers, metrics, max_calls=min(8, args.max_tool_calls), all_words=args.all_words,
         )
-    return provider, settings
+    return provider, settings, adapter
 
 
 def _ask(args) -> int:
@@ -154,13 +158,12 @@ def _ask(args) -> int:
         return 1
 
     live = args.mode is not None
-    for name in ("question", "store", "ledger", "records", "mcp_url", "tickers"):
-        if getattr(args, name) is None and (live or name != "tickers"):
-            suffix = " with --mode" if live else ""
-            print(f"--{name.replace('_', '-')} is required{suffix}", file=sys.stderr)
-            return 1
-
     if live:
+        for name in (*_ASK_REQUIRED, "tickers"):
+            if getattr(args, name) is None:
+                print(f"--{name.replace('_', '-')} is required with --mode", file=sys.stderr)
+                return 1
+
         api_key = os.environ.get("OPENAI_API_KEY")
         if not api_key:
             print("OPENAI_API_KEY is required", file=sys.stderr)
@@ -179,7 +182,7 @@ def _ask(args) -> int:
         tickers = tuple(args.tickers or ("NVDA",))
         forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
         if live:
-            provider, settings = _live_ask_provider(args, api_key, tickers)
+            provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
         else:
             script = json.loads(args.script.read_text(encoding="utf-8"))
             provider = standin.ScriptedProvider(script)
@@ -204,7 +207,7 @@ def _ask(args) -> int:
         )
         if result["status"] != "ok":
             failure = result.get("failure") or result["status"]
-            detail = provider.last_error if live and failure == "provider_error" else None
+            detail = adapter.last_error if live and failure == "provider_error" else None
             print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
             return 1
         question_id = result["question_id"]
@@ -468,11 +471,13 @@ def main(argv=None) -> int:
     ask.add_argument("--max-result-chars", type=int, default=40000)
     ask.add_argument("--no-output-cap", action="store_true")
     ask.add_argument("--all-words", action="store_true")
-    ask.add_argument("--question")
-    ask.add_argument("--store", type=Path)
-    ask.add_argument("--ledger", type=Path)
-    ask.add_argument("--records", type=Path)
-    ask.add_argument("--mcp-url")
+    ask_required = (
+        ask.add_argument("--question"),
+        ask.add_argument("--store", type=Path),
+        ask.add_argument("--ledger", type=Path),
+        ask.add_argument("--records", type=Path),
+        ask.add_argument("--mcp-url"),
+    )
     ask.add_argument("--submission-id")
     serve_page = commands.add_parser("serve-page")
     serve_page.add_argument("--records", type=Path, required=True)
@@ -517,6 +522,14 @@ def main(argv=None) -> int:
     if args.command == "serve-mcp":
         return _serve_mcp(args)
     if args.command == "ask":
+        if args.script is not None and args.mode is None:
+            # Only script mode uses argparse's required-option errors.
+            for argument in ask_required:
+                argument.required = True
+            try:
+                args = parser.parse_args(argv)
+            except SystemExit as exc:
+                return exc.code
         return _ask(args)
     if args.command == "serve-page":
         return _serve_page(args)
