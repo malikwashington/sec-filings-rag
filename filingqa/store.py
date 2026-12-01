@@ -64,6 +64,11 @@ def select_accessions(tickers: Sequence[str] | None = None) -> list[str]:
 
 def create_schema(db: sqlite3.Connection) -> None:
     statements = (
+        """CREATE TABLE company (
+            ticker TEXT NOT NULL,
+            name TEXT NOT NULL,
+            PRIMARY KEY (ticker, name)
+        )""",
         """CREATE TABLE filing (
             accession TEXT NOT NULL PRIMARY KEY,
             ticker TEXT,
@@ -392,6 +397,7 @@ def load(
     if run["pins_sha256"] != pins_sha256:
         raise LoadRefused("pins_changed")
 
+    company_rows = set()
     filing_rows = []
     unit_rows = []
     accessions = tuple(retained)
@@ -412,14 +418,16 @@ def load(
                     canonical(denominator).decode("utf-8"), unit.label(), int(unit.conflict),
                 ))
 
-            tickers, form, filed, period_end, is_amendment, sec_url = catalog.execute(
-                """SELECT c.tickers, f.form, f.filing_date, f.period_of_report,
+            tickers, name, form, filed, period_end, is_amendment, sec_url = catalog.execute(
+                """SELECT c.tickers, c.name, f.form, f.filing_date, f.period_of_report,
                           f.is_amendment, f.source_url
                    FROM filings AS f JOIN companies AS c USING (cik)
                    WHERE f.accession = ?""",
                 (accession,),
             ).fetchone()
             ticker = tickers.partition(",")[0]
+            if name and name.strip():
+                company_rows.add((ticker, name))
             filing_rows.append((
                 accession, ticker, form, filed, period_end, is_amendment, sec_url,
                 page_sha256, retained[accession][0],
@@ -432,6 +440,7 @@ def load(
         with closing(sqlite3.connect(store_path)) as db, db:
             db.execute("BEGIN")
             create_schema(db)
+            db.executemany("INSERT INTO company (ticker, name) VALUES (?, ?)", sorted(company_rows))
             db.executemany(
                 """INSERT INTO filing (
                        accession, ticker, form, filed, period_end, is_amendment, sec_url,
