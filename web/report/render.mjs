@@ -339,3 +339,87 @@ export function lineageRows(record) {
     return [];
   }
 }
+
+const lineageColumns = [
+  "n", "section", "claim", "handle", "kind", "company", "form", "filed", "accession", "sec_url", "link",
+  "metric", "tag", "period_start", "period_end", "unit", "value", "display", "scale", "display_source",
+  "block", "row", "position", "start", "end", "quote", "call_sequence", "call_tool", "call_arguments",
+  "call_id", "call_recorded", "payload_sha256", "store_sha256", "inputs", "question_id",
+];
+
+function csvLine(values) {
+  return values.map((value) => {
+    const cell = String(value ?? "");
+    const guard = /^[=+@\t\r]/.test(cell)
+      || (cell.startsWith("-") && !/^-(?:\d+(?:,\d+)*(?:\.\d*)?|\.\d+)(?![\s\S])/.test(cell));
+    return `"${guard ? "'" : ""}${cell.replaceAll('"', '""')}"`;
+  }).join(",") + "\r\n";
+}
+
+export function lineageCsv(record) {
+  try {
+    const rows = lineageRows(record).map((row) => csvLine(lineageColumns.map((column) => row[column])));
+    return csvLine(lineageColumns) + rows.join("");
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+const lineageHeadings = [
+  "#", "Claim", "Evidence", "Company", "Filing", "Position", "Value or quotation", "Tool call",
+  "Payload digest", "Store", "Inputs",
+];
+
+function lineageLink(address, label) {
+  return typeof address === "string" && address.startsWith("https://www.sec.gov/")
+    ? ` <a href="${escape(address)}">${label}</a>`
+    : "";
+}
+
+function renderLineageRow(row) {
+  const isFact = row.kind === "tagged fact";
+  const unmatched = row.call_sequence === "no matching call";
+  const block = row.block === "" ? "" : `block ${escape(row.block)}`;
+  const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
+  const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
+  const position = isFact
+    ? [escape(row.metric), escape(row.tag), period, escape(row.unit), location].filter((part) => part).join(" · ")
+    : `${block}, characters ${escape(row.start)}–${escape(row.end)}`;
+  const scale = row.scale === "units" ? "" : ` ${escape(row.scale)}`;
+  const value = isFact
+    ? `${escape(row.display)}${scale} ${escape(row.unit)}`
+    : escape(Array.from(row.quote).slice(0, 160).join(""));
+  const call = unmatched
+    ? "no matching call"
+    : `${escape(row.call_sequence)} ${escape(row.call_tool)} <code>${escape(row.call_arguments)}</code>`;
+  const digest = unmatched ? "no matching call" : String(row.payload_sha256).slice(0, 12);
+  const tone = unmatched ? ' style="background-color: #fee2e2; color: #991b1b"' : "";
+  const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
+
+  return `<tr id="L${row.n}"${tone}><td>${row.n}</td><td title="${escape(section)}">${escape(row.claim)}</td>`
+    + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
+    + `<td>${escape(row.form)} · ${escape(row.filed)} · ${escape(row.accession)}`
+    + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage") + "</td>"
+    + `<td>${position}</td><td>${value}</td><td>${call}</td>`
+    + `<td title="${escape(row.payload_sha256)}">${escape(digest)}</td>`
+    + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(row.inputs)}</td></tr>`;
+}
+
+export function renderLineage(record) {
+  const rows = lineageRows(record);
+  if (rows.length === 0) {
+    const report = renderReport(record);
+    return report.startsWith('<p class="error">') ? report : "";
+  }
+
+  try {
+    const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
+    const body = rows.map(renderLineageRow).join("");
+    return `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
+      + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag. '
+      + "The record also omits the choosing rule, payload text, per-call and search index fingerprints, "
+      + "restatements, computed inputs and SEC table-cell anchors.</p>";
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
