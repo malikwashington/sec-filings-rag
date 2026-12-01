@@ -16,6 +16,10 @@ def _submission_digest(question: str, scope: Scope) -> str:
     return hashlib.sha256(canonical([question, scope.tickers, scope.forms])).hexdigest()
 
 
+def _stored_tool_name(tool: str) -> str:
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", tool[:64])
+
+
 def _bound_argument_string(value: object) -> object:
     if isinstance(value, str) and len(value) > 200:
         return value[:200] + "…"
@@ -84,11 +88,10 @@ class Ledger:
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
         if reason not in ("closed", "expired"):
             raise ValueError("Late call reason must be closed or expired")
-        tool = re.sub(r"[\ud800-\udfff]", "\ufffd", tool[:64])
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 'INSERT INTO late_call ("when", tool, reason) VALUES (?, ?, ?)',
-                (now.isoformat(), tool, reason),
+                (now.isoformat(), _stored_tool_name(tool), reason),
             )
 
     def late_calls(self) -> list[dict]:
@@ -218,8 +221,8 @@ class Ledger:
                 INSERT INTO calls (call_id, question_id, sequence, tool, arguments, allowance, admitted)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (call_id, question_id, last_sequence + 1, tool, arguments_json, allowance,
-                 now.isoformat()),
+                (call_id, question_id, last_sequence + 1, _stored_tool_name(tool),
+                 arguments_json, allowance, now.isoformat()),
             )
         return call_id, allowance
 
