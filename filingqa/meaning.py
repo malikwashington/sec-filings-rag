@@ -29,3 +29,110 @@ def passes(label_rule: dict, normalised: str) -> bool:
         and any(re.search(pattern, normalised) for pattern in label_rule["accept"])
         and not any(re.search(pattern, normalised) for pattern in label_rule["reject"])
     )
+
+
+_HEADING_NOTE = re.compile(
+    r"^(?:(?:amounts?\s+(?:are\s+)?)?(?:expressed\s+)?in\s+"
+    r"(?:us\s+)?(?:dollars|billions|millions|thousands|hundreds)\b"
+    r"|(?:us\s+)?dollars\s+in\s+(?:billions|millions|thousands|hundreds)\b"
+    r"|(?:billions|millions|thousands|hundreds)(?:\s+of\s+dollars)?$"
+    r"|(?:per share amounts?|except per share)\b"
+    r"|(?:(?:fiscal|three|six|nine|twelve)\s+)?"
+    r"(?:years?|quarters?|months?|periods?)\s+(?:ended|ending)\b"
+    r"|as\s+(?:of|at)\b)"
+)
+
+
+def _holds_letter(text):
+    return any(char.isalpha() for char in text)
+
+
+def _section_heading(rows, row):
+    for previous in range(row - 1, max(-1, row - 16), -1):
+        texts = [text for _, text, _, _ in rows.get(previous, ()) if text.strip()]
+        if 1 <= len(texts) <= 2 and all(
+            _holds_letter(text)
+            and not any(char.isnumeric() for char in text)
+            and not _HEADING_NOTE.match(normalise(text))
+            for text in texts
+        ):
+            return texts[0]
+    return ""
+
+
+def _printed_table(db, accession, block, last_row):
+    # Figure locations have no table index. The accession is the primary-key prefix.
+    first_tagged_row, = db.execute(
+        """SELECT MIN(row) FROM figure
+           WHERE accession = ? AND block = ? AND position IS NOT NULL""",
+        (accession, block),
+    ).fetchone()
+    rows = {}
+    spanning = {}
+    previous_row = None
+    column = 0
+    for row, position, text, colspan, rowspan in db.execute(
+        """SELECT row, position, text, colspan, rowspan FROM cell
+           WHERE accession = ? AND block = ? AND row <= ?
+           ORDER BY row, position""",
+        (accession, block, last_row),
+    ):
+        if row != previous_row:
+            previous_row = row
+            rows[row] = []
+            spanning = {col: end_row for col, end_row in spanning.items() if end_row > row}
+            column = 0
+        while column in spanning:
+            column += 1
+        end = column + colspan
+        rows[row].append((position, text, column, end))
+        if rowspan > 1:
+            spanning.update((col, row + rowspan) for col in range(column, end))
+        column = end
+    column_headings = [
+        (text, start, end)
+        for row, cells in rows.items() if row < first_tagged_row
+        for _, text, start, end in cells if _holds_letter(text)
+    ]
+    return rows, column_headings
+
+
+def printed_places(db, fact_id) -> list:
+    fact = db.execute("SELECT accession FROM fact WHERE fact_id = ?", (fact_id,)).fetchone()
+    if fact is None:
+        return []
+    accession, = fact
+    locations = db.execute(
+        """SELECT f.ordinal, f.block, f.row, f.position
+           FROM fact_figure AS ff
+           JOIN figure AS f ON f.accession = ? AND f.ordinal = ff.ordinal
+           WHERE ff.fact_id = ? AND f.position IS NOT NULL
+           ORDER BY ff.ordinal""",
+        (accession, fact_id),
+    ).fetchall()
+    last_rows = {}
+    for _, block, row, _ in locations:
+        last_rows[block] = max(row, last_rows.get(block, row))
+    tables = {
+        block: _printed_table(db, accession, block, last_row)
+        for block, last_row in last_rows.items()
+    }
+
+    places = []
+    for ordinal, block, row, position in locations:
+        rows, column_headings = tables[block]
+        cells = rows[row]
+        _, _, start, end = cells[position]
+        # With exclusive ends, equal endpoints mean the spans are directly beside each other.
+        places.append({
+            "ordinal": ordinal,
+            "block": block,
+            "row": row,
+            "position": position,
+            "row_label": next((text for _, text, _, _ in cells if _holds_letter(text)), ""),
+            "heading": _section_heading(rows, row),
+            "column_headings": [
+                text for text, left, right in column_headings if left <= end and start <= right
+            ],
+        })
+    return places
