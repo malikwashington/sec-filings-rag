@@ -215,7 +215,7 @@ class FactRenderingTests(RecordTestCase):
             }])
             self.assertEqual(set(built["ledger"][0]), {
                 "call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256", "handles",
-                "matched", "admitted", "recorded",
+                "matched", "admitted", "recorded", "index_sha256",
             })
             self.assertEqual(built["ledger"][0]["call_id"], "call-record")
             self.assertEqual(built["ledger"][0]["sequence"], 1)
