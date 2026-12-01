@@ -2,7 +2,7 @@ import argparse
 import json
 import sqlite3
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
@@ -156,6 +156,62 @@ def _compare(readings_path, selected_path):
     return exit_code
 
 
+def _labels(store_path, known_path, write_known):
+    metrics_path = Path(facts.__file__).with_name("resources") / "metrics.json"
+    metrics = facts.load_metrics(metrics_path)
+    try:
+        known = json.loads(known_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        known = {}
+
+    accepted = {}
+    has_new = False
+    with closing(store.open_store(store_path)) as db:
+        annual = defaultdict(list)
+        for period_end, ticker in db.execute(
+            "SELECT DISTINCT period_end, ticker FROM filing "
+            "WHERE form = '10-K' AND period_end IS NOT NULL ORDER BY period_end, ticker"
+        ):
+            annual[period_end].append(ticker)
+
+        for metric, definition in sorted(metrics.items()):
+            if definition["kind"] not in {"duration", "instant"}:
+                continue
+            served = 0
+            refused = Counter()
+            refused_labels = defaultdict(set)
+            labels = set()
+            for period_end, tickers in annual.items():
+                for item in facts.get_facts(db, tickers, metric, "year", period_end, ["10-K"]):
+                    if item["kind"] == "evidence":
+                        served += 1
+                        label = meaning.check(db, definition, item["handle"])["label"]
+                        if label is not None:
+                            labels.add(label)
+                    else:
+                        status = item["status"]
+                        cause = status.partition(": ")[0]
+                        refused[cause] += 1
+                        if cause in {"label mismatch", "not in statement", "no printed label"}:
+                            refused_labels[status].add(item["ticker"])
+
+            accepted[metric] = sorted(labels)
+            new_labels = sorted(labels.difference(known.get(metric, ())))
+            has_new |= bool(new_labels)
+            print(canonical({
+                "metric": metric,
+                "served": served,
+                "refused": dict(refused),
+                "refused_labels": {status: sorted(tickers) for status, tickers in refused_labels.items()},
+                "new_labels": new_labels,
+            }).decode("utf-8"))
+
+    if write_known:
+        known_path.write_bytes(canonical(accepted))
+        return 0
+    return int(has_new)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -166,9 +222,15 @@ def main(argv=None) -> int:
     compare = commands.add_parser("compare")
     compare.add_argument("--readings", type=Path, required=True)
     compare.add_argument("--selected", type=Path, required=True)
+    labels = commands.add_parser("labels")
+    labels.add_argument("--store", type=Path, required=True)
+    labels.add_argument("--known", type=Path, required=True)
+    labels.add_argument("--write-known", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "compare":
         return _compare(args.readings, args.selected)
+    if args.command == "labels":
+        return _labels(args.store, args.known, args.write_known)
     return _select(args.store, args.sample, args.out)
 
 
