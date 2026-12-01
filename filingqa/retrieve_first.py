@@ -1,5 +1,6 @@
 import re
 
+from . import standin
 from .search import query_words
 
 
@@ -42,3 +43,49 @@ def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]
             "arguments": {"query": query, "tickers": list(tickers[:20]), "k": 8},
         })
     return calls[:max_calls]
+
+
+class RetrieveFirstProvider:
+    def __init__(self, inner, tickers, metrics, max_calls=8, all_words=False):
+        self.inner = inner
+        self.tickers = tickers
+        self.metrics = metrics
+        self.max_calls = max_calls
+        self.all_words = all_words
+
+    @property
+    def last_error(self):
+        return self.inner.last_error
+
+    @property
+    def calls(self):
+        return self.inner.calls
+
+    def create_response(self, request: dict) -> dict:
+        given_input = request["input"]
+        question = re.sub(
+            r"\n\nCompanies in scope: [^\n]*\.\nForms in scope: [^\n]*\.\Z",
+            "",
+            given_input,
+        )
+        planned = plan(question, self.tickers, self.metrics, self.max_calls, self.all_words)
+        tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
+        output = standin.run_calls(tool, planned)
+
+        completed = (
+            item for item in output
+            if item["type"] == "mcp_call" and item["status"] == "completed"
+        )
+        evidence = "\n".join(
+            f"call {number}: {item['name']} {item['arguments']}\n{item['output']}"
+            for number, item in enumerate(completed, 1)
+        )
+        inner_request = request.copy()
+        del inner_request["tools"]
+        inner_request["input"] = f"{given_input}\n\nEvidence served:\n{evidence or '(none)'}"
+        response = self.inner.create_response(inner_request)
+        messages = [
+            item for item in response["output"]
+            if isinstance(item, dict) and item.get("type") == "message"
+        ]
+        return {"output": [*output, *messages], "usage": response.get("usage")}
