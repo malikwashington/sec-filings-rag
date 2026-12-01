@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -29,9 +30,10 @@ def load_metrics(path: Path) -> dict:
             continue
         if metric["rule"] not in ("first", "largest"):
             raise ValueError(f"metric {name!r} has invalid rule")
-        for flag in ("positive", "annual_only"):
+        for flag in ("positive", "annual_only", "statement_required", "label_strict"):
             if flag in metric and not isinstance(metric[flag], bool):
                 raise ValueError(f"metric {name!r} {flag} must be a boolean")
+        _validate_label_rule(name, metric)
 
         candidates = metric["candidates"]
         if not isinstance(candidates, list) or not candidates or not all(
@@ -48,6 +50,34 @@ def load_metrics(path: Path) -> dict:
         if metric["kind"] == "calculated":
             _validate_calculated_metric(name, metric, tagged_names)
     return metrics
+
+
+def _validate_label_rule(name: str, metric: dict) -> None:
+    if "label" in metric:
+        label = metric["label"]
+        if not isinstance(label, dict):
+            raise ValueError(f"metric {name!r} label must be an object")
+        for key in ("accept", "reject"):
+            patterns = label.get(key)
+            if not isinstance(patterns, list) or (key == "accept" and not patterns) or not all(
+                isinstance(pattern, str) for pattern in patterns
+            ):
+                requirement = "a non-empty list" if key == "accept" else "a list"
+                raise ValueError(f"metric {name!r} label.{key} must be {requirement} of strings")
+            for pattern in patterns:
+                try:
+                    re.compile(pattern)
+                except (re.error, OverflowError, RecursionError) as exc:
+                    raise ValueError(f"metric {name!r} label.{key} has an invalid pattern: {exc}") from exc
+
+    if "statements" in metric:
+        statements = metric["statements"]
+        if not isinstance(statements, list) or not statements or not all(
+            statement in ("income", "balance_sheet", "cash_flow") for statement in statements
+        ):
+            raise ValueError(f"metric {name!r} statements must be a non-empty list of statement names")
+    elif metric.get("statement_required"):
+        raise ValueError(f"metric {name!r} statement_required needs statements")
 
 
 def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str]) -> None:
