@@ -21,7 +21,7 @@ const NOT_SEC = ['javascript:alert(1)', 'https://example.com/filing.htm', 'http:
 
 // The CSV names of D2, in its order.
 const CSV_NAMES = ['n', 'section', 'claim', 'handle', 'kind', 'company', 'form', 'filed', 'accession', 'sec_url', 'link',
-                   'metric', 'tag', 'period_start', 'period_end', 'unit', 'value', 'display', 'scale', 'display_source',
+                   'metric', 'tag', 'label', 'period_start', 'period_end', 'unit', 'value', 'display', 'scale', 'display_source',
                    'block', 'row', 'position', 'start', 'end', 'quote', 'call_sequence', 'call_tool', 'call_arguments',
                    'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id'];
 const CALL_NAMES = ['call_sequence', 'call_tool', 'call_arguments', 'call_id', 'call_recorded', 'payload_sha256'];
@@ -277,7 +277,11 @@ describe('citations (RN7)', () => {
 
   test('DELIBERATE PIN: renderReport is unchanged (passes today)', () => {
     const digest = (value) => createHash('sha256').update(value).digest('hex');
-    assert.equal(digest(renderReport(fixture)), 'fb25d098ae83bb365174be046920ca6a8539d6f9cbbc04d2b376b9730fd1c02c');
+    // The digest is that of the fixture before its figure carried a printed label (S4b): without `label` the
+    // report is byte for byte what it was.
+    const unlabelled = copy();
+    delete unlabelled.sections[0].blocks[0].parts[1].rendered.label;
+    assert.equal(digest(renderReport(unlabelled)), 'fb25d098ae83bb365174be046920ca6a8539d6f9cbbc04d2b376b9730fd1c02c');
     assert.equal(digest(renderReport(failed())), 'e0f838437716948c58907d0cebe8b2e6ff632fae551cef1798ef1fc03f202a2c');
     assert.equal(digest(renderReport(null)), 'dae23ba185a8c10cfd0a2eb0b158f937a9617852ae89eed3a32610327d3bf0e1');
     // "renderReport and its helpers are not changed" (C3): the two helpers stay exported, as they are today.
@@ -292,12 +296,12 @@ describe('citations (RN7)', () => {
 });
 
 describe('figureRows and renderFigures (RN8)', () => {
-  test('a row has exactly the eight keys, each from the rendered fact', () => {
+  test('a row has exactly the nine keys, each from the rendered fact', () => {
     const rows = render.figureRows(fixture);
     assert.equal(rows.length, 1);
     const [row] = rows;
     assert.deepEqual(Object.keys(row).sort(),
-      ['as_printed', 'company', 'filed', 'measure', 'n', 'period', 'sec_url', 'value']);
+      ['as_printed', 'company', 'filed', 'label', 'measure', 'n', 'period', 'sec_url', 'value']);
     assert.equal(row.n, 1);
     assert.equal(row.company, 'NVDA');
     assert.equal(row.measure, 'revenue');
@@ -332,13 +336,13 @@ describe('figureRows and renderFigures (RN8)', () => {
     assert.equal(render.figureRows(other).find((row) => row.n === 1).as_printed, 'value from tag');
   });
 
-  test('the table stands under "Figures cited" with the eight columns of C4', () => {
+  test('the table stands under "Figures cited" with the eight columns of C4 and "Printed label"', () => {
     const html = render.renderFigures(rich());
     assert.equal(count(words(html), 'Figures cited'), 1);
     inOrder(html, ['Figures cited', '<table']);
     const [rows] = tables(html);
     assert.equal(tables(html).length, 1);
-    assert.deepEqual(rows[0].cells, ['Company', 'Measure', 'Period', 'Value', 'As printed', 'Filed', 'Source', 'Lineage']);
+    assert.deepEqual(rows[0].cells, ['Company', 'Measure', 'Period', 'Value', 'As printed', 'Printed label', 'Filed', 'Source', 'Lineage']);
     assert.equal(rows.length, 1 + 5);
   });
 
@@ -349,15 +353,16 @@ describe('figureRows and renderFigures (RN8)', () => {
     const expected = render.figureRows(record);
     body.forEach((row, index) => {
       const want = expected[index];
-      assert.equal(row.cells.length, 8);
+      assert.equal(row.cells.length, 9);
       assert.equal(row.cells[0], want.company);
       assert.equal(row.cells[1], want.measure);
       assert.equal(row.cells[2], want.period);
       assert.equal(row.cells[3], want.value.replace(/\s+/g, ' '));
       assert.equal(row.cells[4], want.as_printed);
-      assert.equal(row.cells[5], want.filed);
-      assert.equal(row.cells[6], 'SEC filing');
-      assert.equal(row.cells[7], `[${want.n}]`);
+      assert.equal(row.cells[5], want.label);
+      assert.equal(row.cells[6], want.filed);
+      assert.equal(row.cells[7], 'SEC filing');
+      assert.equal(row.cells[8], `[${want.n}]`);
       assert.deepEqual(anchors(row.html).map(({href, text: label}) => [href, label]),
         [[want.sec_url, 'SEC filing'], [`#L${want.n}`, `[${want.n}]`]]);
     });
@@ -379,7 +384,7 @@ describe('figureRows and renderFigures (RN8)', () => {
     assert.equal(bodyRows.length, 5);
     for (const [, row] of bodyRows) {
       const cells = [...row.matchAll(/<td\b([^>]*)>/gi)].map((match) => match[1]);
-      assert.equal(cells.length, 8);
+      assert.equal(cells.length, 9);
       assert.equal(columnRule || rightAligned(cells[3]), true, 'the value cell');
     }
   });
@@ -515,6 +520,7 @@ describe('lineageRows (RN10)', () => {
       n: '1', section: 'summary', claim: 'Revenue for the fiscal year was [1].', handle: 'F-ae489bc72e80a651',
       kind: 'tagged fact', company: 'NVDA', form: '10-K (from the scope)', filed: '2026-02-25',
       accession: '0001045810-26-000021', sec_url: baseFact.sec_url, link: '', metric: 'revenue', tag: 'not recorded',
+      label: 'Revenue',
       period_start: '2025-01-27', period_end: '2026-01-25', unit: 'USD', value: '215938000000', display: '215,938',
       scale: 'millions', display_source: 'cell', block: '41', row: '3', position: '2', start: '', end: '', quote: '',
       call_sequence: '1', call_tool: 'get_facts',
@@ -531,7 +537,8 @@ describe('lineageRows (RN10)', () => {
       handle: 'S-0001045810-26-000021/12@36899-37199', kind: 'text',
       // No company on a quotation: it is the company of the figure cited from the same filing.
       company: 'NVDA', form: '10-K (from the scope)', filed: '2026-02-25', accession: '0001045810-26-000021',
-      sec_url: baseText.sec_url, link: baseText.link, metric: '', tag: '', period_start: '', period_end: '', unit: '',
+      sec_url: baseText.sec_url, link: baseText.link, metric: '', tag: '', label: '', period_start: '', period_end: '',
+      unit: '',
       value: '', display: '', scale: '', display_source: '', block: '12', row: '', position: '', start: '36899',
       end: '37199', quote: baseText.quote, call_sequence: '2', call_tool: 'search_text',
       call_arguments: '{"query":"export control restrictions","tickers":["NVDA"],"k":10}', call_id: 'call-002',
@@ -785,7 +792,7 @@ describe('lineageCsv (RN11)', () => {
     const line = render.lineageCsv(fixture).split('\r\n')[1];
     assert.equal(line, '"1","summary","Revenue for the fiscal year was [1].","F-ae489bc72e80a651","tagged fact","NVDA",'
       + '"10-K (from the scope)","2026-02-25","0001045810-26-000021",'
-      + `"${baseFact.sec_url}","","revenue","not recorded","2025-01-27","2026-01-25","USD","215938000000","215,938",`
+      + `"${baseFact.sec_url}","","revenue","not recorded","Revenue","2025-01-27","2026-01-25","USD","215938000000","215,938",`
       + '"millions","cell","41","3","2","","","","1","get_facts",'
       + '"{""tickers"":[""NVDA""],""metric"":""revenue"",""span"":""year"",""period_end"":""2026-01-25""}",'
       + `"call-001","2026-11-30T19:00:01Z","${'1'.repeat(64)}","${fixture.store_sha256}","","q-s1-fixture"`);
