@@ -298,6 +298,62 @@ def _match_passages(db, words, tickers, forms, k, operator, keyed):
     ).fetchall()
 
 
+def _without_name_words(text, names):
+    if not names:
+        return text
+    stripped = _WORD_PATTERN.sub(
+        lambda match: "" if match[0].lower() in names else match[0], text
+    )
+    if stripped != text and _WORD_PATTERN.search(stripped):
+        return " ".join(stripped.split())
+    return text
+
+
+def _vector_passages(db, text, tickers, forms, limit, keyed, index, embedder):
+    from filingqa.index import nearest
+
+    conditions = []
+    params = []
+    for column, values in (("ticker", tickers), ("form", forms)):
+        if values is None:
+            continue
+        if not values:
+            return []
+        placeholders = ", ".join("?" for _ in values)
+        conditions.append(f"{column} IN ({placeholders})")
+        params.extend(values)
+
+    accessions = None
+    if conditions:
+        accessions = [
+            accession for (accession,) in db.execute(
+                f"SELECT accession FROM filing WHERE {' AND '.join(conditions)}", params
+            )
+        ]
+        if not accessions:
+            return []
+    elif db.execute("SELECT 1 FROM filing LIMIT 1").fetchone() is None:
+        return []
+
+    vector = embedder.embed([text], "query")[0]
+    key_column = "p.text_key" if keyed else "NULL"
+    passage_sql = f"""
+        SELECT p.passage_id, p.accession, p.block, p.start, p.end,
+               b.text, f.ticker, f.form, f.filed, {key_column}
+        FROM passage AS p
+        JOIN filing AS f ON f.accession = p.accession
+        JOIN block AS b ON b.accession = p.accession AND b.ordinal = p.block
+        WHERE p.passage_id = ?
+    """
+    candidates = []
+    for passage_id, _ in nearest(index, vector, accessions, limit):
+        row = db.execute(passage_sql, (passage_id,)).fetchone()
+        if row is not None:
+            start, end, block_text = row[3:6]
+            candidates.append((*row[:5], block_text[start:end], *row[6:]))
+    return candidates
+
+
 def _exact_copy(db, ticker, key, forms, preferred, keep):
     form_filter = ""
     params = [ticker, key]
@@ -399,8 +455,9 @@ def search_text(
     db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all",
     drop_names=False, period=None, period_window=50, depth=100,
     collapse="none", keep="latest", near_share=0.6,
+    index=None, embedder=None, vector_query=None,
 ) -> list[dict]:
-    if mode not in ("all", "any"):
+    if mode not in ("all", "any", "vector"):
         raise ValueError(f"unknown mode: {mode}")
     if collapse not in ("none", "exact", "near"):
         raise ValueError(f"unknown collapse: {collapse}")
@@ -419,20 +476,39 @@ def search_text(
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"bad {name}: {value}")
 
+    if mode == "vector":
+        if index is None or embedder is None:
+            raise ValueError("vector search needs an index and an embedder")
+        if embedder.name != index.embedder or embedder.dims != index.dims:
+            from filingqa.index import IndexMismatch
+
+            raise IndexMismatch("embedder")
+
     keyed = collapse != "none"
     if keyed and not any(row[1] == "text_key" for row in db.execute("PRAGMA table_info(passage)")):
         raise ValueError("store has no text keys")
 
     words = query_words(query)
-    if not words:
+    if mode == "vector":
+        text = query if vector_query is None else vector_query
+        if not _WORD_PATTERN.search(text):
+            return []
+    elif not words:
         return []
+    names = frozenset()
     if drop_names:
         names = name_words(db, tickers)
         words = [word for word in words if word not in names] or words
 
-    operator = "AND" if mode == "all" else "OR"
-    limit = max(k, depth) if keyed or period is not None else k
-    candidates = _match_passages(db, words, tickers, forms, limit, operator, keyed)
+    if mode == "vector":
+        candidates = _vector_passages(
+            db, _without_name_words(text, names), tickers, forms, max(k, depth),
+            keyed, index, embedder,
+        )
+    else:
+        operator = "AND" if mode == "all" else "OR"
+        limit = max(k, depth) if keyed or period is not None else k
+        candidates = _match_passages(db, words, tickers, forms, limit, operator, keyed)
     preferred = set()
     if period is not None and candidates:
         scoped_tickers = tickers
@@ -452,15 +528,15 @@ def search_text(
             results = _collapse_near(results, near_share)
         results = results[:k]
     else:
-        if period is not None:
+        if period is not None or mode == "vector":
             candidates = candidates[:k]
         results = [_PassageGroup(passage) for passage in candidates]
 
-    pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
+    pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE) if words else None
     items = []
     for group in results:
         passage_id, accession, block, start, end, text, ticker, form, filed, _ = group.passage
-        match = pattern.search(text)
+        match = pattern.search(text) if pattern else None
         offset = match.start() if match else 0
         while offset > 0 and text[offset - 1].isalnum():
             offset -= 1
