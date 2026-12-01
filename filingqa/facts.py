@@ -43,6 +43,13 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     if not tickers or not forms:
         return []
 
+    instant = definition["kind"] == "instant"
+    if instant:
+        report_form = {"year": "10-K", "quarter": "10-Q"}.get(span)
+        if report_form not in forms:
+            return []
+        forms = (report_form,)
+
     ranks = {}
     for rank, tag in enumerate(definition["candidates"]):
         ranks.setdefault(tag, rank)
@@ -50,7 +57,7 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     form_slots = ", ".join("?" for _ in forms)
     tag_slots = ", ".join("?" for _ in ranks)
     query = f"""
-        SELECT fact.fact_id AS handle, filing.ticker, fact.span,
+        SELECT fact.fact_id AS handle, filing.ticker, ? AS span,
                fact.period_start, fact.period_end, ? AS unit, fact.value,
                fact.name AS tag, fact.accession, filing.filed
         FROM fact
@@ -62,7 +69,18 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
           AND fact.members = '[]' AND fact.conflict = 0 AND fact.span = ?
     """
     numerator = canonical([["http://www.xbrl.org/2003/iso4217", definition["unit"]]]).decode("utf-8")
-    params = [definition["unit"], *tickers, *forms, *ranks, numerator, span]
+    params = [span, definition["unit"], *tickers, *forms, *ranks, numerator,
+              "instant" if instant else span]
+    if instant:
+        query += f"""
+          AND filing.is_amendment = 0
+          AND fact.period_start IS NULL AND fact.period_end = filing.period_end
+          AND fact.period_end IN (
+              SELECT period_end FROM filing
+              WHERE ticker IN ({ticker_slots}) AND form = ? AND is_amendment = 0
+          )
+        """
+        params.extend((*tickers, report_form))
     if period_end is not None:
         query += " AND fact.period_end = ?"
         params.append(period_end)
@@ -94,8 +112,11 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     if metric not in metrics:
         raise ValueError(f"unknown metric {metric!r}")
     definition = metrics[metric]
+    annual_only = span == "quarter" and definition.get("annual_only", False)
+    status = "not available by quarter" if annual_only else "no tag found"
+    picks = [] if annual_only else _filing_picks(db, tickers, definition, span, period_end, forms)
     periods = {}
-    for pick in _filing_picks(db, tickers, definition, span, period_end, forms):
+    for pick in picks:
         key = (pick["ticker"], pick["period_end"])
         periods.setdefault(key, []).append(pick)
     if period_end is not None:
@@ -106,7 +127,7 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     for (ticker, end), picks in sorted(periods.items()):
         if not picks:
             items.append({
-                "kind": "status", "status": "no tag found", "ticker": ticker,
+                "kind": "status", "status": status, "ticker": ticker,
                 "metric": metric, "span": span, "period_end": end,
             })
             continue
