@@ -219,6 +219,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
     ledger = [
         {
             **{field: entry[field] for field in ledger_fields},
+            "index_sha256": entry.get("index_sha256"),
             "matched": entry["disposition"] == "served"
             and (entry["call_id"], entry["payload_sha256"]) in received,
         }
