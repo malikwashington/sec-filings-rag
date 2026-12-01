@@ -18,6 +18,40 @@ def _load_progress(done: int, total: int, accession: str) -> None:
         print(f"loaded {done}/{total}", file=sys.stderr, flush=True)
 
 
+def _index(args) -> int:
+    from filingqa import embed, index
+
+    if not Path(args.store).is_file():
+        print(f"no store: {args.store}", file=sys.stderr)
+        return 1
+    store_path = Path(args.store)
+    out = args.out
+    had_output = out.exists()
+    if had_output and out.samefile(store_path):
+        print("index output is the store", file=sys.stderr)
+        return 1
+
+    embedded = False
+
+    def progress(done: int, total: int) -> None:
+        nonlocal embedded
+        embedded = True
+        if args.progress:
+            print(f"embedded {done}/{total}", file=sys.stderr, flush=True)
+
+    try:
+        embedder = embed.load_embedder(args.embedder)
+        report = index.build(store_path, out, embedder, batch=args.batch, progress=progress)
+    except (ValueError, RuntimeError, embed.EmbedError, OSError, sqlite3.Error, KeyboardInterrupt) as exc:
+        if not had_output and not embedded and out.is_file():
+            out.unlink()
+        print(str(exc) or "index build interrupted", file=sys.stderr)
+        return 1
+
+    print(canonical(report).decode("utf-8"))
+    return 0
+
+
 def _serve_mcp(args) -> int:
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
@@ -252,6 +286,12 @@ def main(argv=None) -> int:
     selection.add_argument("--all", action="store_true")
     load.add_argument("--root", type=Path)
     load.add_argument("--progress", action="store_true")
+    index_command = commands.add_parser("index")
+    index_command.add_argument("--store", required=True)
+    index_command.add_argument("--out", type=Path, required=True)
+    index_command.add_argument("--embedder", required=True)
+    index_command.add_argument("--batch", type=int, default=256)
+    index_command.add_argument("--progress", action="store_true")
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
     serve_mcp.add_argument("--ledger", type=Path, required=True)
@@ -308,6 +348,8 @@ def main(argv=None) -> int:
         return _serve_page(args)
     if args.command == "score":
         return _score(args)
+    if args.command == "index":
+        return _index(args)
     if args.command == "search":
         if not 1 <= args.k <= 50:
             print("--k must be between 1 and 50", file=sys.stderr)
