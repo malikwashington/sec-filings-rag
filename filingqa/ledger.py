@@ -227,11 +227,21 @@ class Ledger:
             call_id = uuid4().hex
             bounded_arguments = {}
             argument_items = arguments.items() if isinstance(arguments, dict) else ()
-            for name, value in argument_items:
+            sorted_items = sorted(
+                ((_replace_surrogates(name), value) for name, value in argument_items),
+                key=lambda item: item[0],
+            )
+            for name, value in sorted_items:
+                if len(name) > 64:
+                    name = name[:64] + "…"
+                if name in bounded_arguments:
+                    continue
                 if isinstance(value, list):
                     bounded_arguments[name] = [_bound_argument_scalar(item) for item in value[:20]]
                 else:
                     bounded_arguments[name] = _bound_argument_scalar(value)
+                if len(bounded_arguments) == 20:
+                    break
             arguments_json = canonical(bounded_arguments).decode("utf-8")
             db.execute(
                 """
