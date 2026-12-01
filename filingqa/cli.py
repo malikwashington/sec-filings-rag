@@ -121,7 +121,10 @@ def _live_ask_provider(args, api_key, tickers):
     prices = json.loads((resources / "prices.json").read_text(encoding="utf-8"))
     metrics = list(json.loads((resources / "metrics.json").read_text(encoding="utf-8")))
     instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
-    version = "s3-1r" if args.mode == "retrieve" else "s3-1"
+    suffix = "1r" if args.mode == "retrieve" else "1"
+    version = f"s4-{suffix}"
+    if version not in instructions:
+        version = f"s3-{suffix}"
     prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
     prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
     settings = {
