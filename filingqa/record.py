@@ -256,10 +256,12 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
         "key_sha256": key_sha256,
-        "store_sha256": next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None),
-        "provider_calls": (
-            provider_request.get("provider_calls", 1)
-            if provider_response is not None or status == "failed" else 0
+        "store_sha256": (
+            provider_request["store_sha256"] if "store_sha256" in provider_request
+            else next((entry["store_sha256"] for entry in entries if entry["store_sha256"]), None)
+        ),
+        "provider_calls": provider_request.get(
+            "provider_calls", 1 if provider_response is not None or status == "failed" else 0,
         ),
         "seconds": seconds,
         "tokens": response.get("usage"),
