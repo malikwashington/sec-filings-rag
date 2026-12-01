@@ -27,6 +27,18 @@ export function renderFact(rendered) {
   return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
 }
 
+export function renderCalc(rendered) {
+  const { display, unit, metric, company, period_start, period_end, inputs } = rendered;
+  const period = period_start
+    ? `${escape(period_start)} to ${escape(period_end)}`
+    : escape(period_end);
+  const formula = inputs.map(({ role, rendered: fact }) =>
+    `${escape(role)} ${fact === null ? "input not recorded" : renderFact(fact)}`).join("; ");
+
+  return `<span class="calc">${escape(display)} ${escape(unit)} (computed by us: `
+    + `${escape(metric)}, ${escape(company)}, ${period}; ${formula})</span>`;
+}
+
 export function renderText(rendered) {
   const { quote, accession, filed, block, link, context } = rendered;
   const passageLink = link?.startsWith("https://www.sec.gov/")
@@ -95,6 +107,7 @@ function renderRecord(record) {
         if (text !== undefined) {
           return escape(text);
         }
+        if (rendered.kind === "calc") return renderCalc(rendered);
         return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
       }).join("");
       return `<p>${content}</p>`;
@@ -153,7 +166,7 @@ export function citations(record) {
         if (!Array.isArray(parts)) return [];
         for (const [part, { ref, start, end, rendered, text }] of parts.entries()) {
           if (ref === undefined && typeof text === "string") continue;
-          if (typeof ref !== "string" || (rendered?.kind !== "fact" && rendered?.kind !== "text")) return [];
+          if (typeof ref !== "string" || !["fact", "text", "calc"].includes(rendered?.kind)) return [];
           found.push({ n: found.length + 1, section, block, part, ref, start: start ?? null, end: end ?? null, rendered });
         }
       }
@@ -487,6 +500,8 @@ function renderAnswer(record, cited) {
         const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
         if (rendered.kind === "fact") {
           paragraph += renderFact(rendered) + link;
+        } else if (rendered.kind === "calc") {
+          paragraph += renderCalc(rendered) + link;
         } else {
           if (paragraph) content += `<p>${paragraph}</p>`;
           content += renderText(rendered) + link;
