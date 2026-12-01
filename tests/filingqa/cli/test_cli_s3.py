@@ -471,14 +471,14 @@ class AskLiveTests(AskTestCase):
     def test_the_settings_of_loop_mode(self):
         fake = self.fake_ask()
         invoke(self.arguments(), BOTH)
-        self.assert_settings(fake.calls[0]["settings"], "s3-1")
+        self.assert_settings(fake.calls[0]["settings"], "s4-1")
         self.assertIn("at most 12 tool calls", fake.calls[0]["settings"]["instructions"])
 
     def test_the_settings_of_retrieve_mode(self):
         fake = self.fake_ask()
         code, _, stderr = invoke(self.arguments(mode="retrieve"), BOTH)
         self.assertEqual((code, stderr), (0, ""))
-        self.assert_settings(fake.calls[0]["settings"], "s3-1r")
+        self.assert_settings(fake.calls[0]["settings"], "s4-1r")
 
     def test_retrieve_mode_gives_ask_the_retrieving_provider_around_the_live_adapter(self):
         fake = self.fake_ask()
@@ -509,7 +509,7 @@ class AskLiveTests(AskTestCase):
         fake = self.fake_ask()
         code, _, _ = invoke(self.arguments("--max-tool-calls", "5", "--max-result-chars", "9000"), BOTH)
         self.assertEqual(code, 0)
-        self.assert_settings(fake.calls[0]["settings"], "s3-1", max_tool_calls=5, max_result_chars=9000)
+        self.assert_settings(fake.calls[0]["settings"], "s4-1", max_tool_calls=5, max_result_chars=9000)
         self.assertIn("at most 5 tool calls", fake.calls[0]["settings"]["instructions"])
 
     def test_no_output_cap_drops_the_cap_and_keeps_the_calls_sequential(self):
@@ -819,7 +819,7 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual(record["question"], QUESTION)
         self.assertEqual(record["submission_id"], SUBMISSION)
         self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
-        self.assertEqual(record["instructions_version"], "s3-1")
+        self.assertEqual(record["instructions_version"], "s4-1")
         self.assertEqual(record["settings"], {"max_tool_calls": 12, "max_result_chars": 40000})
         self.assertEqual(record["tokens"], USAGE)
         self.assertEqual(record["provider_calls"], 1)
@@ -830,7 +830,7 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.recorders.requests), 1)
         sent = self.recorders.requests[0]
-        self.assertEqual(sent["instructions"], instructions("s3-1", 12))
+        self.assertEqual(sent["instructions"], instructions("s4-1", 12))
         self.assertEqual(sent["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
         self.assertEqual(sent["text"]["format"]["schema"], strict_schema())
         self.assertIs(sent["store"], False)
@@ -842,8 +842,8 @@ class AskThroughTheRealAskTests(AskTestCase):
         code, stdout, stderr = invoke(self.arguments(mode="retrieve"), BOTH)
         self.assertEqual((code, stderr), (0, ""))
         record = json.loads(Path(json.loads(stdout)["record"]).read_text(encoding="utf-8"))
-        self.assertEqual(record["instructions_version"], "s3-1r")
-        self.assertEqual(self.recorders.requests[0]["instructions"], instructions("s3-1r", 12))
+        self.assertEqual(record["instructions_version"], "s4-1r")
+        self.assertEqual(self.recorders.requests[0]["instructions"], instructions("s4-1r", 12))
 
     def test_the_store_is_fingerprinted_through_the_cache(self):
         seen = []
@@ -1159,7 +1159,7 @@ class ServePageAskingTests(ServePageTestCase):
         self.assertEqual(Path(given["records"]), self.records)
         self.assertEqual(given["mcp_url"], MCP_URL)
         self.assertEqual(given["bearer_token"], TOKEN)
-        self.assert_settings(given["settings"], "s3-1")
+        self.assert_settings(given["settings"], "s4-1")
         self.assertIsNot(fake.threads[0], threading.current_thread())
 
     def test_the_provider_is_the_live_adapter_made_for_that_question(self):
@@ -1199,7 +1199,7 @@ class ServePageAskingTests(ServePageTestCase):
         self.assertEqual(list(wrapper.given["tickers"]), ["MCD", "NVDA"])
         self.assertEqual(list(wrapper.given["metrics"]), metric_names())
         self.assertIs(wrapper.given["all_words"], False)
-        self.assert_settings(fake.calls[0]["settings"], "s3-1r")
+        self.assert_settings(fake.calls[0]["settings"], "s4-1r")
         self.assertEqual(fake.calls[0]["scope"], Scope(("MCD", "NVDA"), ("10-K",)))
 
     def test_the_budget_flags_reach_the_settings_and_the_adapter(self):
@@ -1207,7 +1207,7 @@ class ServePageAskingTests(ServePageTestCase):
         app = self.serve("--max-tool-calls", "5", "--max-result-chars", "9000", "--timeout", "30")
         self.post(app)
         self.finish(fake)
-        self.assert_settings(fake.calls[0]["settings"], "s3-1", max_tool_calls=5, max_result_chars=9000)
+        self.assert_settings(fake.calls[0]["settings"], "s4-1", max_tool_calls=5, max_result_chars=9000)
         self.assertEqual(self.recorders.providers[0].given["timeout_seconds"], 30)
 
     def test_without_model_the_model_is_gpt_6_2_sol(self):
@@ -1365,7 +1365,7 @@ class ServePageThroughTheRealAskTests(ServePageTestCase):
         self.assertEqual(record["submission_id"], SUBMISSION)
         self.assertEqual(record["question"], QUESTION)
         self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
-        self.assertEqual(record["instructions_version"], "s3-1")
+        self.assertEqual(record["instructions_version"], "s4-1")
         self.assertEqual(record["tokens"], USAGE)
         self.assertEqual(record["provider_calls"], 1)
         self.assertIn(state["question_id"], [item["id"] for item in self.get(app, "/api/records")])
@@ -1592,7 +1592,7 @@ class AskThroughTheRealAdapterTests(RealAdapter, AskArguments, CommandTestCase):
         self.assertEqual(body["max_output_tokens"], 8000)
         self.assertEqual(body["reasoning"], {"effort": "medium"})
         self.assertIs(body["store"], False)
-        self.assertEqual(body["instructions"], instructions("s3-1", 12))
+        self.assertEqual(body["instructions"], instructions("s4-1", 12))
         self.assertEqual(body["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
         self.assertEqual(body["text"]["format"]["schema"], strict_schema())
         self.assertNotIn(API_KEY, canonical_text(body))
