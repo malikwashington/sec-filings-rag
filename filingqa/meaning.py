@@ -143,8 +143,11 @@ def printed_places(db, fact_id) -> list:
     places = []
     for ordinal, block, row, position in locations:
         rows, column_headings = tables[block]
-        cells = rows[row]
-        _, _, start, end = cells[position]
+        cells = rows.get(row, ())
+        cell = next((cell for cell in cells if cell[0] == position), None)
+        if cell is None:
+            continue
+        _, _, start, end = cell
         # With exclusive ends, equal endpoints mean the spans are directly beside each other.
         places.append({
             "ordinal": ordinal,
