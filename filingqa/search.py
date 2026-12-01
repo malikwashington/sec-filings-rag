@@ -130,7 +130,8 @@ def _match_passages(db, words, tickers, forms, k, operator):
 
 
 def search_text(
-    db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all"
+    db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all",
+    drop_names=False,
 ) -> list[dict]:
     if mode not in ("all", "any"):
         raise ValueError(f"unknown mode: {mode}")
@@ -138,6 +139,9 @@ def search_text(
     words = query_words(query)
     if not words:
         return []
+    if drop_names:
+        names = name_words(db, tickers)
+        words = [word for word in words if word not in names] or words
 
     operator = "AND" if mode == "all" else "OR"
     pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
