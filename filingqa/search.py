@@ -1,5 +1,6 @@
 import re
 from calendar import monthrange
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from hashlib import sha256
 
@@ -108,6 +109,22 @@ def build_passages(db, max_chars: int = 1500) -> int:
 
 def query_words(query) -> list[str]:
     return list(dict.fromkeys(word.lower() for word in _WORD_PATTERN.findall(query)))
+
+
+def _shingles(text: str) -> set[tuple[str, ...]]:
+    words = _WORD_PATTERN.findall(text.casefold())
+    if len(words) < 5:
+        return {tuple(words)} if words else set()
+    return {tuple(words[start:start + 5]) for start in range(len(words) - 4)}
+
+
+def _shingle_share(left, right) -> float:
+    smaller = min(len(left), len(right))
+    return len(left & right) / smaller if smaller else 0.0
+
+
+def shingle_share(a: str, b: str) -> float:
+    return _shingle_share(_shingles(a), _shingles(b))
 
 
 def name_words(db, tickers) -> frozenset[str]:
@@ -327,20 +344,55 @@ def _exact_copy(db, ticker, key, forms, preferred, keep):
             "last_filed": max(dates.values()),
             "same_as_previous": previous is not None and previous[0] in dates,
         }
-    return passage, repeats
+    return _PassageGroup(passage, repeats, set(dates))
+
+
+@dataclass
+class _PassageGroup:
+    passage: tuple
+    repeats: dict | None = None
+    exact_filings: set[str] = field(default_factory=set)
+    candidate_filings: dict[str, str] = field(default_factory=dict)
+    similar_filings: dict[str, str] = field(default_factory=dict)
 
 
 def _collapse_exact(db, candidates, forms, preferred, keep):
     groups = []
-    seen = set()
+    keyed_groups = {}
     for passage in candidates:
-        ticker, key = passage[6], passage[9]
+        accession, ticker, filed, key = passage[1], passage[6], passage[8], passage[9]
         if key is None:
-            groups.append((passage, None))
-        elif (ticker, key) not in seen:
-            seen.add((ticker, key))
-            groups.append(_exact_copy(db, ticker, key, forms, preferred, keep))
+            groups.append(_PassageGroup(passage))
+            continue
+        identity = (ticker, key)
+        if identity not in keyed_groups:
+            keyed_groups[identity] = _exact_copy(db, ticker, key, forms, preferred, keep)
+            groups.append(keyed_groups[identity])
+        keyed_groups[identity].candidate_filings[accession] = filed
     return groups
+
+
+def _collapse_near(groups, near_share):
+    kept = []
+    by_ticker = {}
+    for group in groups:
+        passage = group.passage
+        if passage[9] is None:
+            kept.append(group)
+            continue
+        shingles = _shingles(passage[5])
+        earlier_groups = by_ticker.setdefault(passage[6], [])
+        for earlier, earlier_shingles in earlier_groups:
+            if _shingle_share(shingles, earlier_shingles) >= near_share:
+                earlier.similar_filings.update(
+                    (accession, filed) for accession, filed in group.candidate_filings.items()
+                    if accession not in earlier.exact_filings
+                )
+                break
+        else:
+            earlier_groups.append((group, shingles))
+            kept.append(group)
+    return kept
 
 
 def search_text(
@@ -395,16 +447,19 @@ def search_text(
             candidates[:period_window], key=lambda passage: passage[1] not in preferred
         )
     if keyed:
-        results = _collapse_exact(db, candidates, forms, preferred, keep)[:k]
+        results = _collapse_exact(db, candidates, forms, preferred, keep)
+        if collapse == "near":
+            results = _collapse_near(results, near_share)
+        results = results[:k]
     else:
         if period is not None:
             candidates = candidates[:k]
-        results = [(passage, None) for passage in candidates]
+        results = [_PassageGroup(passage) for passage in candidates]
 
     pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
     items = []
-    for passage, repeats in results:
-        passage_id, accession, block, start, end, text, ticker, form, filed, _ = passage
+    for group in results:
+        passage_id, accession, block, start, end, text, ticker, form, filed, _ = group.passage
         match = pattern.search(text)
         offset = match.start() if match else 0
         while offset > 0 and text[offset - 1].isalnum():
@@ -421,7 +476,14 @@ def search_text(
             "filed": filed,
             "passage_id": passage_id,
         }
-        if repeats is not None:
-            item["repeats"] = repeats
+        if group.repeats is not None:
+            item["repeats"] = group.repeats
+        if group.similar_filings:
+            dates = group.similar_filings.values()
+            item["similar"] = {
+                "filings": len(dates),
+                "first_filed": min(dates),
+                "last_filed": max(dates),
+            }
         items.append(item)
     return items
