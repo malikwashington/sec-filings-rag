@@ -69,14 +69,16 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     cursor.row_factory = None
     cursor.execute(query, params)
     columns = [column[0] for column in cursor.description]
+    largest = definition["rule"] == "largest"
     picks = {}
     for row in cursor:
         fact = dict(zip(columns, row))
         key = (fact["accession"], fact["period_end"])
+        priority = (Decimal(fact["value"]) if largest else 0, -ranks[fact["tag"]])
         current = picks.get(key)
-        if current is None or ranks[fact["tag"]] < ranks[current["tag"]]:
-            picks[key] = fact
-    return list(picks.values())
+        if current is None or priority > current[0]:
+            picks[key] = (priority, fact)
+    return [fact for _, fact in picks.values()]
 
 
 def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: str | None,
