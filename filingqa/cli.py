@@ -53,9 +53,18 @@ def _index(args) -> int:
 
 
 def _serve_mcp(args) -> int:
+    from filingqa import embed, index
+
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
         print("FILINGQA_TOKEN is required", file=sys.stderr)
+        return 1
+
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.index is not None and not args.index.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
         return 1
 
     try:
@@ -63,11 +72,39 @@ def _serve_mcp(args) -> int:
 
         from filingqa import server_mcp
         from filingqa.ledger import Ledger
+        from filingqa.tools import SearchSettings
 
-        app = server_mcp.build_app(args.store, Ledger(args.ledger), token)
+        search_options = {
+            name: getattr(args, name)
+            for name in ("mode", "collapse", "keep", "drop_names", "read_period")
+            if getattr(args, name) is not None
+        }
         report = {"serving": "mcp", "host": args.host, "port": args.port}
+        app_options = {}
+        if search_options or args.index is not None:
+            embedder = embed.load_embedder(args.embedder) if args.embedder is not None else None
+            settings = SearchSettings(**search_options, embedder=embedder)
+            app_options.update(settings=settings, index_path=args.index)
+        app = server_mcp.build_app(args.store, Ledger(args.ledger), token, **app_options)
+        if app_options:
+            report["search"] = {
+                "mode": settings.mode,
+                "collapse": settings.collapse,
+                "keep": settings.keep,
+                "drop_names": settings.drop_names,
+                "read_period": settings.read_period,
+                "depth": settings.depth,
+                "period_window": settings.period_window,
+                "near_share": settings.near_share,
+                "rrf_k": settings.rrf_k,
+                "embedder": embedder.name if embedder is not None else None,
+                "index_sha256": index.fingerprint(args.index) if args.index is not None else None,
+            }
         print(canonical(report).decode("utf-8"), flush=True)
         uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -348,6 +385,13 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--ledger", type=Path, required=True)
     serve_mcp.add_argument("--port", type=int, required=True)
     serve_mcp.add_argument("--host", default="127.0.0.1")
+    serve_mcp.add_argument("--index", type=Path)
+    serve_mcp.add_argument("--embedder")
+    serve_mcp.add_argument("--mode", choices=("all", "any", "vector", "hybrid"))
+    serve_mcp.add_argument("--collapse", choices=("none", "exact", "near"))
+    serve_mcp.add_argument("--keep", choices=("latest", "earliest"))
+    serve_mcp.add_argument("--drop-names", action="store_true", default=None)
+    serve_mcp.add_argument("--read-period", action="store_true", default=None)
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path, required=True)
     ask.add_argument("--question", required=True)
