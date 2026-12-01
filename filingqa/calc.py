@@ -1,4 +1,5 @@
 import re
+from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
 
@@ -73,3 +74,51 @@ def recompute(item):
 def calc_id(item):
     body = {key: value for key, value in item.items() if key not in ("handle", "kind", "filed")}
     return "C-" + sha256(canonical(body)).hexdigest()[:16]
+
+
+def filing_values(picks, definition) -> dict:
+    """Select from each metric's `current` picks and, for growth, its `prior` candidates.
+
+    Both lists contain per-filing picks for one company and the requested span.
+    `current` is restricted to the requested period end. `prior` can include
+    multiple period ends per filing. Return {} when no filing is complete.
+    """
+    rule = definition["rule"]
+    current = {
+        metric: {pick["accession"]: pick for pick in periods["current"]}
+        for metric, periods in picks.items()
+    }
+    if rule == "growth":
+        metric = definition["of"]
+        roles = [("current", metric), ("prior", metric)]
+        prior = {
+            (pick["accession"], pick["period_end"]): pick
+            for pick in picks.get(metric, {}).get("prior", ())
+        }
+    else:
+        roles = [(role, metric) for role in _ROLES[rule] for metric in definition.get(role, ())]
+
+    first_metric = roles[0][1]
+    filings = sorted(current.get(first_metric, {}).values(), key=lambda pick: (pick["filed"], pick["accession"]))
+    for first in filings:
+        accession = first["accession"]
+        if rule == "growth":
+            period_start = first["period_start"]
+            if period_start is None or period_start == date.min.isoformat():
+                continue
+            prior_end = (date.fromisoformat(period_start) - timedelta(days=1)).isoformat()
+            selected = [first, prior.get((accession, prior_end))]
+        else:
+            selected = [current.get(metric, {}).get(accession) for _, metric in roles]
+        if any(pick is None for pick in selected):
+            continue
+        return {
+            "accession": accession,
+            "filed": first["filed"],
+            "period_start": first["period_start"],
+            "inputs": [
+                {"role": role, "metric": metric, "handle": pick["handle"], "value": pick["value"]}
+                for (role, metric), pick in zip(roles, selected)
+            ],
+        }
+    return {}
