@@ -249,7 +249,7 @@ def period_filings(db, ticker: str, period: str) -> list[str]:
     ]
 
 
-def _match_passages(db, words, tickers, forms, k, operator):
+def _match_passages(db, words, tickers, forms, k, operator, keyed):
     if not words:
         return []
 
@@ -265,10 +265,11 @@ def _match_passages(db, words, tickers, forms, k, operator):
         conditions.append(f"f.{column} IN ({placeholders})")
         params.extend(values)
 
+    key_column = "p.text_key" if keyed else "NULL"
     return db.execute(
         f"""
         SELECT p.passage_id, p.accession, p.block, p.start, p.end,
-               passage_fts.text, f.ticker, f.form, f.filed
+               passage_fts.text, f.ticker, f.form, f.filed, {key_column}
         FROM passage_fts
         JOIN passage AS p ON p.passage_id = passage_fts.passage_id
         JOIN filing AS f ON f.accession = p.accession
@@ -280,19 +281,95 @@ def _match_passages(db, words, tickers, forms, k, operator):
     ).fetchall()
 
 
+def _exact_copy(db, ticker, key, forms, preferred, keep):
+    form_filter = ""
+    params = [ticker, key]
+    if forms is not None:
+        placeholders = ", ".join("?" for _ in forms)
+        form_filter = f"AND f.form IN ({placeholders})"
+        params.extend(forms)
+    direction = "DESC" if keep == "latest" else "ASC"
+    copies = db.execute(
+        f"""
+        SELECT p.passage_id, p.accession, p.block, p.start, p.end,
+               f.form, f.filed, f.is_amendment
+        FROM passage AS p
+        JOIN filing AS f ON f.accession = p.accession
+        WHERE f.ticker = ? AND p.text_key = ? {form_filter}
+        ORDER BY f.filed {direction}, f.accession {direction}, p.block, p.start
+        """,
+        params,
+    ).fetchall()
+    served = next((copy for copy in copies if copy[1] in preferred), copies[0])
+    passage_id, accession, block, start, end, form, filed, amended = served
+    (block_text,) = db.execute(
+        "SELECT text FROM block WHERE accession = ? AND ordinal = ?", (accession, block)
+    ).fetchone()
+    passage = (passage_id, accession, block, start, end, block_text[start:end], ticker, form, filed, key)
+
+    dates = {copy[1]: copy[6] for copy in copies}
+    repeats = None
+    if len(dates) > 1:
+        previous = None
+        if not amended:
+            previous = db.execute(
+                """
+                SELECT accession FROM filing
+                WHERE ticker = ? AND form = ? AND is_amendment = 0
+                  AND (filed, accession) < (?, ?)
+                ORDER BY filed DESC, accession DESC LIMIT 1
+                """,
+                (ticker, form, filed, accession),
+            ).fetchone()
+        repeats = {
+            "filings": len(dates),
+            "first_filed": min(dates.values()),
+            "last_filed": max(dates.values()),
+            "same_as_previous": previous is not None and previous[0] in dates,
+        }
+    return passage, repeats
+
+
+def _collapse_exact(db, candidates, forms, preferred, keep):
+    groups = []
+    seen = set()
+    for passage in candidates:
+        ticker, key = passage[6], passage[9]
+        if key is None:
+            groups.append((passage, None))
+        elif (ticker, key) not in seen:
+            seen.add((ticker, key))
+            groups.append(_exact_copy(db, ticker, key, forms, preferred, keep))
+    return groups
+
+
 def search_text(
     db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300, mode="all",
     drop_names=False, period=None, period_window=50, depth=100,
+    collapse="none", keep="latest", near_share=0.6,
 ) -> list[dict]:
     if mode not in ("all", "any"):
         raise ValueError(f"unknown mode: {mode}")
+    if collapse not in ("none", "exact", "near"):
+        raise ValueError(f"unknown collapse: {collapse}")
+    if keep not in ("latest", "earliest"):
+        raise ValueError(f"unknown keep: {keep}")
     if period is not None and (
         not isinstance(period, str) or _FILING_PERIOD.fullmatch(period) is None
     ):
         raise ValueError(f"bad period: {period}")
+    if (
+        not isinstance(near_share, (int, float)) or isinstance(near_share, bool)
+        or not 0 < near_share <= 1
+    ):
+        raise ValueError(f"bad near_share: {near_share}")
     for name, value in (("period_window", period_window), ("depth", depth)):
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"bad {name}: {value}")
+
+    keyed = collapse != "none"
+    if keyed and not any(row[1] == "text_key" for row in db.execute("PRAGMA table_info(passage)")):
+        raise ValueError("store has no text keys")
 
     words = query_words(query)
     if not words:
@@ -302,8 +379,9 @@ def search_text(
         words = [word for word in words if word not in names] or words
 
     operator = "AND" if mode == "all" else "OR"
-    limit = k if period is None else max(k, depth)
-    candidates = _match_passages(db, words, tickers, forms, limit, operator)
+    limit = max(k, depth) if keyed or period is not None else k
+    candidates = _match_passages(db, words, tickers, forms, limit, operator, keyed)
+    preferred = set()
     if period is not None and candidates:
         scoped_tickers = tickers
         if scoped_tickers is None:
@@ -316,18 +394,24 @@ def search_text(
         candidates[:period_window] = sorted(
             candidates[:period_window], key=lambda passage: passage[1] not in preferred
         )
-        candidates = candidates[:k]
+    if keyed:
+        results = _collapse_exact(db, candidates, forms, preferred, keep)[:k]
+    else:
+        if period is not None:
+            candidates = candidates[:k]
+        results = [(passage, None) for passage in candidates]
 
     pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
     items = []
-    for passage_id, accession, block, start, end, text, ticker, form, filed in candidates:
+    for passage, repeats in results:
+        passage_id, accession, block, start, end, text, ticker, form, filed, _ = passage
         match = pattern.search(text)
         offset = match.start() if match else 0
         while offset > 0 and text[offset - 1].isalnum():
             offset -= 1
         snippet_start = start + offset
         snippet_end = min(snippet_start + snippet_chars, end)
-        items.append({
+        item = {
             "kind": "evidence",
             "handle": f"S-{accession}/{block}@{snippet_start}-{snippet_end}",
             "text": text[offset:offset + snippet_end - snippet_start],
@@ -336,5 +420,8 @@ def search_text(
             "form": form,
             "filed": filed,
             "passage_id": passage_id,
-        })
+        }
+        if repeats is not None:
+            item["repeats"] = repeats
+        items.append(item)
     return items
