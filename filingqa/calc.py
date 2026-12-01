@@ -1,9 +1,10 @@
 import re
+from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
 
-from filingqa import canonical
+from filingqa import canonical, facts
 
 
 _DECIMAL = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
@@ -122,3 +123,74 @@ def filing_values(picks, definition) -> dict:
             ],
         }
     return {}
+
+
+def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
+    definition = metrics[name]
+    rule = definition["rule"]
+    growth = rule == "growth"
+    inputs = ([definition["of"]] if growth else
+              [metric for role in _ROLES[rule] for metric in definition.get(role, ())])
+
+    def status(ticker, reason):
+        return {"kind": "status", "status": reason, "ticker": ticker, "metric": name,
+                "span": span, "period_end": period_end}
+
+    if span == "quarter" and (growth or any(metrics[metric].get("annual_only") for metric in inputs)):
+        if period_end is None:
+            return []
+        return [status(ticker, "not available by quarter") for ticker in sorted(set(tickers))]
+
+    by_metric = {}
+    periods = set()
+    for metric in dict.fromkeys(inputs):
+        picks, _ = facts._filing_picks(db, tickers, metrics[metric], span,
+                                      None if growth else period_end, forms)
+        by_period = defaultdict(list)
+        for pick in picks:
+            by_period[pick["ticker"], pick["period_end"]].append(pick)
+        by_metric[metric] = by_period
+        periods.update(by_period)
+    if period_end is not None:
+        periods = {(ticker, period_end) for ticker in tickers}
+
+    items = []
+    for ticker, end in sorted(periods):
+        picks = {metric: {"current": by_period.get((ticker, end), [])}
+                 for metric, by_period in by_metric.items()}
+        if growth:
+            source = picks[inputs[0]]
+            prior_ends = {
+                (date.fromisoformat(pick["period_start"]) - timedelta(days=1)).isoformat()
+                for pick in source["current"]
+                if pick["period_start"] and pick["period_start"] != date.min.isoformat()
+            }
+            source["prior"] = [
+                pick for prior_end in sorted(prior_ends)
+                for pick in by_metric[inputs[0]].get((ticker, prior_end), ())
+            ]
+
+        selected = filing_values(picks, definition)
+        if selected:
+            item = {
+                "kind": "evidence", "ticker": ticker, "metric": name, "span": span,
+                "period_end": end, "unit": definition["unit"], "rule": rule,
+                "version": 1, "places": definition.get("places"), **selected,
+            }
+            value = recompute(item)
+            if value is not None:
+                item["value"] = value
+                item["handle"] = calc_id(item)
+                items.append(item)
+            elif period_end is not None:
+                items.append(status(ticker, "zero denominator"))
+        elif period_end is not None:
+            missing = [metric for metric in inputs if not picks[metric]["current"]]
+            if growth and not source["prior"]:
+                missing = inputs
+            if missing:
+                reason = "inputs missing: " + ", ".join(missing)
+            else:
+                reason = "inputs not in one filing: " + ", ".join(inputs)
+            items.append(status(ticker, reason))
+    return items
