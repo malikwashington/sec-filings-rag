@@ -258,12 +258,25 @@ def _score_commit() -> str | None:
 
 
 def _score(args) -> int:
-    from filingqa import scorer
+    from filingqa import embed, index, scorer
+
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.index is not None and not args.index.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
+        return 1
 
     try:
+        index_options = {}
+        if args.index is not None:
+            index_options = {
+                "index_path": args.index,
+                "embedder": embed.load_embedder(args.embedder),
+            }
         result = scorer.run(
             args.store, args.questions, cases_path=args.cases, gold_path=args.gold,
-            aliases_path=args.aliases, ks=args.k, variants=args.variants,
+            aliases_path=args.aliases, ks=args.k, variants=args.variants, **index_options,
         )
         cases = result["cases"]
         gold = result["gold"]
@@ -282,6 +295,9 @@ def _score(args) -> int:
             "gold": gold["entries"] if gold is not None else None,
             "out": args.out,
         }
+        if args.index is not None:
+            audit["index_sha256"] = result["index_sha256"]
+            audit["embedder"] = result["embedder"]
         if args.variants is not None:
             audit["variants"] = {
                 name: {
@@ -297,6 +313,9 @@ def _score(args) -> int:
             args.audit.parent.mkdir(parents=True, exist_ok=True)
             with args.audit.open("ab") as audit_file:
                 audit_file.write(line)
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
     except (FileNotFoundError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -370,6 +389,8 @@ def main(argv=None) -> int:
     score.add_argument("--audit", type=Path)
     score.add_argument("--k", type=int, nargs="+", default=(5, 10))
     score.add_argument("--variants", nargs="+", metavar="NAME")
+    score.add_argument("--index", type=Path)
+    score.add_argument("--embedder")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
