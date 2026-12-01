@@ -401,9 +401,9 @@ def _read_questions(raw: bytes) -> list[dict]:
     return questions
 
 
-def _hit_measure(rows, key):
+def _hit_measure(rows, key, hit_field="hit"):
     count = len(rows)
-    hits = sum(row["hit"][key] for row in rows)
+    hits = sum(row[hit_field][key] for row in rows)
     return {"hits": hits, "of": count, "rate": hits / count if count else None}
 
 
@@ -425,12 +425,7 @@ def _run_cases(db, cases, ks, aliases):
     }
 
 
-def _run_gold(db, entries, ks, aliases):
-    scored = [
-        (entry, score_gold(db, entry, ks=ks, aliases=aliases))
-        for entry in entries if entry["gold"]
-    ]
-
+def _gold_measures(scored, ks):
     def measures(group):
         passages = set()
         rows = []
@@ -453,7 +448,54 @@ def _run_gold(db, entries, ks, aliases):
         "entries": measures(scored),
         "by_style": grouped_measures("style"),
         "by_topic": grouped_measures("topic"),
-        "gold_no_answer": len(entries) - len(scored),
+    }
+
+
+def _run_gold(db, entries, ks, aliases):
+    scored = [
+        (entry, score_gold(db, entry, ks=ks, aliases=aliases))
+        for entry in entries if entry["gold"]
+    ]
+    return dict(_gold_measures(scored, ks), gold_no_answer=len(entries) - len(scored))
+
+
+def _run_variant(db, entries, ks, aliases, options):
+    scored = [
+        (entry, score_gold(db, entry, ks=ks, aliases=aliases, options=options))
+        for entry in entries if entry["gold"]
+    ]
+    repeat_k = min(5, max(ks))
+    measured = []
+    period_rows = {}
+    for entry, row in scored:
+        style = entry.get("style")
+        if style == "paraphrase":
+            measured.append(repetition(db, row["results"], k=repeat_k))
+        if style is not None and row["period"] is not None:
+            period_rows.setdefault(style, []).append(row)
+
+    return {
+        "options": options.copy(),
+        "gold": _gold_measures(scored, ks),
+        "repetition": {
+            "style": "paraphrase",
+            "k": repeat_k,
+            "lists": len(measured),
+            "with_repeat": sum(item["repeat"] for item in measured),
+            "with_near": sum(item["near"] for item in measured),
+            "mean_distinct": sum(item["distinct"] for item in measured) / len(measured)
+            if measured else None,
+        },
+        "period": {
+            style: {
+                "of": len(rows),
+                "gold": {key: _hit_measure(rows, key) for key in map(str, ks)},
+                "primary_filing": {
+                    key: _hit_measure(rows, key, "primary_filing_hit") for key in map(str, ks)
+                },
+            }
+            for style, rows in period_rows.items()
+        },
     }
 
 
@@ -464,7 +506,18 @@ def run(
     gold_path: Path | None = None,
     aliases_path: Path | None = None,
     ks=(5, 10),
+    variants=None,
 ) -> dict:
+    variant_names = dict.fromkeys(variants or ())
+    for name in variant_names:
+        if name not in VARIANTS:
+            raise ValueError(f"unknown variant: {name}")
+    if variant_names and gold_path is None:
+        raise ValueError("variants need a gold file")
+    for name in variant_names:
+        if VARIANTS[name].get("mode") in ("vector", "hybrid"):
+            raise ValueError(f"variant {name} needs an index")
+
     ks = tuple(ks)
     store_sha256 = store.fingerprint(store_path)
     questions_raw = questions_path.read_bytes()
@@ -482,8 +535,12 @@ def run(
         rows = [score_question(db, question, ks=ks, aliases=aliases) for question in questions]
         case_result = _run_cases(db, cases, ks, aliases) if cases is not None else None
         gold_result = _run_gold(db, gold, ks, aliases) if gold is not None else None
+        variant_results = {
+            name: _run_variant(db, gold, ks, aliases, VARIANTS[name])
+            for name in variant_names
+        }
 
-    return {
+    result = {
         "scorer_version": 1,
         "mode": "any",
         "ks": list(ks),
@@ -496,3 +553,6 @@ def run(
         "cases": case_result,
         "gold": gold_result,
     }
+    if variant_results:
+        result["variants"] = variant_results
+    return result
