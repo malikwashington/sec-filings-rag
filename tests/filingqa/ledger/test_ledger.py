@@ -15,6 +15,7 @@ from filingqa.tools import Scope  # noqa: E402
 ENTRY_KEYS = {
     "question_id", "call_id", "sequence", "tool", "arguments", "disposition",
     "payload_sha256", "payload", "handles", "store_sha256", "admitted", "recorded",
+    "index_sha256",
 }
 
 
@@ -233,6 +234,7 @@ class LedgerTests(unittest.TestCase):
             "store_sha256": "store-a",
             "admitted": entries[0]["admitted"],
             "recorded": entries[0]["recorded"],
+            "index_sha256": None,
         })
         self.assertEqual(datetime.fromisoformat(entries[0]["admitted"]), self.t0)
         self.assertEqual(
