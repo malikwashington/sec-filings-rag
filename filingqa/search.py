@@ -40,14 +40,15 @@ def build_passages(db, max_chars: int = 1500) -> int:
             for start, end in cut_passages(text, max_chars):
                 identity = f"{accession}|{block}|{start}|{end}".encode("utf-8")
                 passage_id = "P-" + sha256(identity).hexdigest()[:16]
+                passage_text = text[start:end]
                 db.execute(
-                    "INSERT INTO passage (passage_id, accession, block, start, end) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (passage_id, accession, block, start, end),
+                    "INSERT INTO passage (passage_id, accession, block, start, end, text_key) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (passage_id, accession, block, start, end, text_key(passage_text)),
                 )
                 db.execute(
                     "INSERT INTO passage_fts (passage_id, text) VALUES (?, ?)",
-                    (passage_id, text[start:end]),
+                    (passage_id, passage_text),
                 )
                 made += 1
     except BaseException:
