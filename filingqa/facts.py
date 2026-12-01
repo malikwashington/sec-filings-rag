@@ -16,13 +16,17 @@ def load_metrics(path: Path) -> dict:
 
     owners = {}
     for name, metric in metrics.items():
-        for field in ("kind", "unit", "rule", "candidates"):
+        calculated = isinstance(metric, dict) and metric.get("kind") == "calculated"
+        required = ("kind", "unit", "rule") if calculated else ("kind", "unit", "rule", "candidates")
+        for field in required:
             if not isinstance(metric, dict) or field not in metric:
                 raise ValueError(f"metric {name!r} is missing {field}")
-        if metric["kind"] not in ("duration", "instant"):
+        if metric["kind"] not in ("duration", "instant", "calculated"):
             raise ValueError(f"metric {name!r} has invalid kind")
         if not isinstance(metric["unit"], str) or not metric["unit"]:
             raise ValueError(f"metric {name!r} unit must be a non-empty string")
+        if calculated:
+            continue
         if metric["rule"] not in ("first", "largest"):
             raise ValueError(f"metric {name!r} has invalid rule")
         for flag in ("positive", "annual_only"):
@@ -39,7 +43,40 @@ def load_metrics(path: Path) -> dict:
             if owner != name:
                 raise ValueError(f"duplicate candidate {tag!r} in metrics {owner!r} and {name!r}")
 
+    tagged_names = {name for name, metric in metrics.items() if metric["kind"] in ("duration", "instant")}
+    for name, metric in metrics.items():
+        if metric["kind"] == "calculated":
+            _validate_calculated_metric(name, metric, tagged_names)
     return metrics
+
+
+def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str]) -> None:
+    rule = metric["rule"]
+    if rule not in ("sum", "ratio", "growth"):
+        raise ValueError(f"metric {name!r} has invalid rule")
+    if "candidates" in metric:
+        raise ValueError(f"metric {name!r} cannot have candidates")
+
+    inputs = []
+    for field in ("plus", "minus", "over"):
+        names = metric.get(field, [])
+        if not isinstance(names, list) or not all(isinstance(item, str) for item in names):
+            raise ValueError(f"metric {name!r} {field} must be a list of metric names")
+        inputs.extend(names)
+    if rule in ("sum", "ratio") and not (metric.get("plus") or metric.get("minus")):
+        raise ValueError(f"metric {name!r} needs a plus or minus input")
+    if rule == "ratio" and not metric.get("over"):
+        raise ValueError(f"metric {name!r} needs an over input")
+    if rule == "growth" or "of" in metric:
+        source = metric.get("of")
+        if not isinstance(source, str):
+            raise ValueError(f"metric {name!r} 'of' must be a metric name")
+        inputs.append(source)
+    if (rule in ("ratio", "growth") or "places" in metric) and type(metric.get("places")) is not int:
+        raise ValueError(f"metric {name!r} places must be a whole number")
+    for source in inputs:
+        if source not in tagged_names:
+            raise ValueError(f"metric {name!r} input {source!r} must name a duration or instant metric")
 
 
 def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str]]:
