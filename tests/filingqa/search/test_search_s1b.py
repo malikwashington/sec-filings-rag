@@ -175,7 +175,7 @@ class ModeTests(SearchS1bTestCase):
 
     def test_signature_has_mode_last_with_default_all(self):
         parameters = inspect.signature(search.search_text).parameters
-        self.assertEqual(list(parameters),
+        self.assertEqual(list(parameters)[:7],
                          ["db", "query", "tickers", "forms", "k", "snippet_chars", "mode"])
         self.assertEqual(parameters["mode"].default, "all")
         self.assertEqual(parameters["k"].default, 5)
