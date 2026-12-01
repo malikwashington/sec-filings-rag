@@ -2,6 +2,11 @@ import re
 from hashlib import sha256
 
 
+def text_key(text: str) -> str:
+    normalized = " ".join(text.split()).casefold()
+    return "K-" + sha256(normalized.encode("utf-8")).hexdigest()[:16]
+
+
 def cut_passages(text: str, max_chars: int = 1500) -> list[tuple[int, int]]:
     if text and max_chars < 1:
         raise ValueError("max_chars must be positive")
