@@ -152,3 +152,52 @@ def setup(asker, server_setups) -> dict:
 
     fingerprint = None if errors else sha256(canonical({"v": 1, "parts": parts})).hexdigest()
     return {"fingerprint": fingerprint, "parts": parts, "errors": errors}
+
+
+def sources(db, sections, fetch_times) -> list:
+    if db is None:
+        return []
+
+    from .record import _sec_url
+
+    accessions = set()
+    for section in sections:
+        for block in section["blocks"]:
+            for part in block["parts"]:
+                rendered = part.get("rendered")
+                if rendered is None:
+                    continue
+                accessions.add(rendered["accession"])
+                if rendered["kind"] == "calc":
+                    for entry in rendered["inputs"]:
+                        if entry["rendered"] is not None:
+                            accessions.add(entry["rendered"]["accession"])
+
+    fields = ("sec_url", "document_sha256", "extraction_sha256")
+    result = []
+    for accession in sorted(accessions):
+        row = db.execute(
+            "SELECT sec_url, page_sha256, extraction_sha256 FROM filing WHERE accession = ?",
+            (accession,),
+        ).fetchone()
+        values = dict.fromkeys(fields)
+        errors = {}
+        if row is None:
+            errors.update(dict.fromkeys(fields, "not in the store"))
+        else:
+            for field, value in zip(fields, row):
+                if value is None or value == "":
+                    errors[field] = f"{field} is missing in the store"
+                elif field == "sec_url" and _sec_url(value) is None:
+                    errors[field] = "the stored URL is not an SEC HTTPS address"
+                else:
+                    values[field] = value
+        errors["fetched_at"] = "fetch time was not recorded when this corpus was fetched"
+        result.append({
+            "accession": accession,
+            **values,
+            "fetched_at": None,
+            "fetched_at_basis": None,
+            "errors": errors,
+        })
+    return result
