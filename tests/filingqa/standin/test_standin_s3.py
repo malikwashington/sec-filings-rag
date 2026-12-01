@@ -41,7 +41,7 @@ SEARCH = {"tool": "search_text", "arguments": {"query": "operating", "tickers": 
 NO_MATCH = {"tool": "search_text", "arguments": {"query": "zzqqxxjj", "tickers": ["NVDA"], "k": 3}}
 OTHER_KEY = "standin-s3-request-key-of-another-question"
 UNKNOWN_METRIC = {"tool": "get_facts", "arguments": {
-    "tickers": ["NVDA"], "metric": "ebitda", "span": "year",
+    "tickers": ["NVDA"], "metric": "no_such_metric_ever", "span": "year",
 }}
 LIST_KEYS = {"type", "id", "server_label", "tools", "error"}
 CALL_KEYS = {"type", "id", "server_label", "status", "name", "arguments", "output", "error"}
