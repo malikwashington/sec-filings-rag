@@ -232,9 +232,14 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
         return calc.calculate(db, metrics, metric, tickers, span, period_end, forms)
     annual_only = span == "quarter" and definition.get("annual_only", False)
     default_status = "not available by quarter" if annual_only else "no tag found"
-    picks, missing, _ = ([], {}, []) if annual_only else _filing_picks_with_refused(
+    picks, missing, refused = ([], {}, []) if annual_only else _filing_picks_with_refused(
         db, tickers, definition, span, period_end, forms
     )
+    refused_by_ticker = {}
+    if period_end is not None:
+        # Refusals follow filing order, then candidate priority within each filing.
+        for refusal in refused:
+            refused_by_ticker.setdefault(refusal["ticker"], refusal)
     periods = {}
     for pick in picks:
         key = (pick["ticker"], pick["period_end"])
@@ -246,8 +251,14 @@ def get_facts(db, tickers: Sequence[str], metric: str, span: str, period_end: st
     items = []
     for (ticker, end), picks in sorted(periods.items()):
         if not picks:
+            refusal = refused_by_ticker.get(ticker)
+            status = missing.get(ticker, default_status)
+            if refusal is not None:
+                status = refusal["cause"]
+                if refusal["label"] is not None:
+                    status += f': "{refusal["label"]}"'
             items.append({
-                "kind": "status", "status": missing.get(ticker, default_status), "ticker": ticker,
+                "kind": "status", "status": status, "ticker": ticker,
                 "metric": metric, "span": span, "period_end": end,
             })
             continue
