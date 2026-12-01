@@ -22,6 +22,9 @@ def load_metrics(path: Path) -> dict:
             raise ValueError(f"metric {name!r} unit must be a non-empty string")
         if metric["rule"] not in ("first", "largest"):
             raise ValueError(f"metric {name!r} has invalid rule")
+        for flag in ("positive", "annual_only"):
+            if flag in metric and not isinstance(metric[flag], bool):
+                raise ValueError(f"metric {name!r} {flag} must be a boolean")
 
         candidates = metric["candidates"]
         if not isinstance(candidates, list) or not candidates or not all(
@@ -70,11 +73,15 @@ def _filing_picks(db, tickers, definition, span, period_end, forms) -> list[dict
     cursor.execute(query, params)
     columns = [column[0] for column in cursor.description]
     largest = definition["rule"] == "largest"
+    positive = definition.get("positive", False)
     picks = {}
     for row in cursor:
         fact = dict(zip(columns, row))
+        value = Decimal(fact["value"]) if largest or positive else 0
+        if positive and value <= 0:
+            continue
         key = (fact["accession"], fact["period_end"])
-        priority = (Decimal(fact["value"]) if largest else 0, -ranks[fact["tag"]])
+        priority = (value if largest else 0, -ranks[fact["tag"]])
         current = picks.get(key)
         if current is None or priority > current[0]:
             picks[key] = (priority, fact)
