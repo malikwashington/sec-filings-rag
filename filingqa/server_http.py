@@ -11,6 +11,12 @@ from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from filingqa import canonical, store
+from filingqa.facts import load_metrics
+
+
+_RESOURCES = Path(__file__).with_name("resources")
+_DEFAULT_FORMS = ("10-K", "10-Q")
+_DEFAULT_LIMITS = {"max_tickers": 12, "max_question_chars": 500, "max_period_chars": 40}
 
 
 def _read_companies(path: Path) -> dict:
@@ -53,6 +59,8 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
     records_root = records.resolve()
     if store_path is not None:
         store_path = Path(store_path)
+    options = {} if options is None else options
+    limits = options.get("limits", _DEFAULT_LIMITS)
     companies_cache = None
     media_types = {
         ".html": "text/html",
@@ -104,6 +112,24 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             return json_response({"error": "no_store", "message": "The filing store is unavailable."}, 503)
         return json_response(value)
 
+    async def get_options(request: Request) -> Response:
+        if request.method != "GET":
+            raise HTTPException(405, headers={"Allow": "GET"})
+        companies = company_list()
+        forms = list(_DEFAULT_FORMS) if companies is None else sorted({
+            form for company in companies["companies"] for form in company["forms"]
+        })
+        asking = asker is not None
+        return json_response({
+            "asking": asking,
+            "mode": options.get("mode") if asking else None,
+            "model": options.get("model") if asking else None,
+            "limits": limits,
+            "forms": forms,
+            "metrics": list(load_metrics(_RESOURCES / "metrics.json")),
+            "examples": json.loads((_RESOURCES / "examples.json").read_text(encoding="utf-8")),
+        })
+
     async def list_records(request: Request) -> Response:
         if request.method != "GET":
             raise HTTPException(405, headers={"Allow": "GET"})
@@ -139,6 +165,7 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
 
     app = Starlette(routes=[
         Route("/api/companies", list_companies, methods=["GET"]),
+        Route("/api/options", get_options, methods=["GET"]),
         Route("/api/records", list_records, methods=["GET"]),
         Route("/api/record/{id:path}", get_record, methods=["GET"]),
         Route("/{path:path}", serve_file, methods=["GET"]),
