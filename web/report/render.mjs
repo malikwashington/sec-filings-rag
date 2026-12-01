@@ -83,14 +83,7 @@ function renderRecord(record) {
 
   const question = escape(record.question).replaceAll("&#39;", "'");
   const heading = `<h1>${question}</h1><p>Status: ${escape(record.status)}</p>`;
-  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
-    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
-      const served = handles.map(escape).join(", ");
-      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
-      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
-        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
-    }).join("");
-  const lookup = `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
+  const lookup = renderLookup(record);
   if (record.status === "failed") {
     return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p>${lookup}</article>`;
   }
@@ -109,18 +102,33 @@ function renderRecord(record) {
     return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
   }).join("");
 
-  const notFound = record.not_found.length > 0
+  const notFound = renderNotFound(record);
+  const rejected = record.rejected.length > 0
+    ? `<p>Rejected claims: ${record.rejected.length}</p>`
+    : "";
+
+  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
+}
+
+function renderLookup(record) {
+  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
+    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
+      const served = handles.map(escape).join(", ");
+      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
+      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
+        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
+    }).join("");
+  return `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
+}
+
+function renderNotFound(record) {
+  return record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
       const { reason, subject, wording } = entry;
       const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
       return `<li>${escape(subject)}: ${escape(message)}</li>`;
     }).join("")}</ul></section>`
     : "";
-  const rejected = record.rejected.length > 0
-    ? `<p>Rejected claims: ${record.rejected.length}</p>`
-    : "";
-
-  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
 }
 
 export function citations(record) {
@@ -422,4 +430,243 @@ export function renderLineage(record) {
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
+}
+
+const outcomeBadges = {
+  answered: ["Answered", "green"],
+  partial: ["Partly answered", "amber"],
+  not_found: ["Not found", "amber"],
+  failed: ["Failed", "red"],
+};
+
+function formatReportCost(value) {
+  const decimal = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(value));
+  if (!decimal) return escape(value);
+
+  const [, sign, whole, fraction = ""] = decimal;
+  const digits = Array.from("0" + whole + fraction.padEnd(4, "0").slice(0, 4));
+  if (fraction[4] >= "5") {
+    let at = digits.length - 1;
+    while (digits[at] === "9") {
+      digits[at] = "0";
+      at -= 1;
+    }
+    digits[at] = String(+digits[at] + 1);
+  }
+  const integer = digits.slice(0, -4).join("").replace(/^0+(?=\d)/, "");
+  return `${sign}${integer}.${digits.slice(-4).join("")}`;
+}
+
+function renderUsage(tokens) {
+  if (tokens?.input_tokens == null || tokens.output_tokens == null) return "";
+  const grouped = (value) => escape(String(value).replace(/^\d+$/, (digits) =>
+    digits.replace(/\B(?=(?:\d{3})+$)/g, ",")));
+  const cost = tokens.cost_usd == null ? "" : ` · Cost: $${formatReportCost(tokens.cost_usd)}`;
+  return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost}</p>`;
+}
+
+function renderAnswer(record, cited) {
+  let next = 0;
+  return record.sections.map(({ kind, blocks }) => {
+    const claims = blocks.map(({ parts }) => {
+      let content = "";
+      let paragraph = "";
+      for (const part of parts) {
+        if (part.ref === undefined) {
+          paragraph += escape(part.text);
+          continue;
+        }
+        const { n, rendered } = cited[next++];
+        const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
+        if (rendered.kind === "fact") {
+          paragraph += renderFact(rendered) + link;
+        } else {
+          if (paragraph) content += `<p>${paragraph}</p>`;
+          content += renderText(rendered) + link;
+          paragraph = "";
+        }
+      }
+      if (paragraph) content += `<p>${paragraph}</p>`;
+      return `<div class="claim">${content}</div>`;
+    }).join("");
+    const title = Object.hasOwn(sectionHeadings, kind) ? sectionHeadings[kind] : "Answer";
+    return `<section><h2>${title}</h2>${claims}</section>`;
+  }).join("");
+}
+
+export function renderBody(record) {
+  const legacy = renderReport(record);
+  if (legacy.startsWith('<p class="error">')) return legacy;
+
+  try {
+    const { status, outcome, scope, question, created, model, instructions_version, tokens } = record;
+    const failed = status === "failed";
+    const badge = failed ? "failed" : outcome;
+    const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
+    const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
+      + `<p>Companies: ${escape(scope.tickers.join(", "))} · Filings: ${escape(scope.forms.join(", "))}`
+      + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
+      + renderUsage(tokens) + "</header>";
+    const lookup = renderLookup(record);
+    if (failed) {
+      return `<article class="report">${header}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+    }
+
+    const count = record.rejected.length;
+    const omitted = count ? `<p>Left out: ${count} statement${count === 1 ? "" : "s"} the evidence did not support.</p>` : "";
+    const answer = renderAnswer(record, citations(record));
+    const sources = renderSources(record);
+    const filings = sources ? `<div class="sources">${sources}</div>` : "";
+    return `<article class="report">${header}${answer}${renderFigures(record)}${renderNotFound(record)}${omitted}`
+      + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
+      + `${lookup}</article>`;
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+const reportTheme = {
+  brand: { name: "Your Organisation", reportLabel: "RCA Report" },
+  fonts: {
+    body: "'Segoe UI',Arial,sans-serif",
+    mono: "'Cascadia Code','Consolas','Courier New',monospace",
+  },
+  colors: {
+    primary: "#1F4E79",
+    primaryDark: "#163A5C",
+    accent: "#0F8B8D",
+    navLink: "#CFE3FF",
+    navText: "#ffffff",
+    pageBg: "#F3F5F8",
+    surface: "#ffffff",
+    surfaceTint: "#F7F9FC",
+    border: "#DDE3EC",
+    rowBorder: "#E6EAF0",
+    text: "#1A1A1A",
+    muted: "#888888",
+    detail: "#555555",
+    inlineCodeBg: "#EEF2F7",
+    highlight: "#fff9c4",
+    neutralTint: "#f8f9fa",
+    shadow: "rgba(31,78,121,0.10)",
+  },
+  tones: {
+    green: { fg: "#28a745", bg: "#d4edda" },
+    amber: { fg: "#e6a817", bg: "#fff3cd" },
+    red: { fg: "#dc3545", bg: "#f8d7da" },
+  },
+};
+
+function themeValue(value, fallback) {
+  return typeof value === "string" && !/[{}<>;\\]|\/\/|\/\*|url\(|@import|expression\(|image(?:-set)?\(/i.test(value)
+    ? value
+    : fallback;
+}
+
+function themeGroup(values, defaults) {
+  return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) =>
+    [key, themeValue(values?.[key], fallback)]));
+}
+
+function reportStyles(theme) {
+  const fonts = themeGroup(theme?.fonts, reportTheme.fonts);
+  fonts.heading = themeValue(theme?.fonts?.heading, fonts.body);
+  const colors = themeGroup(theme?.colors, reportTheme.colors);
+  const groups = [["font", fonts], ["color", colors], ...Object.entries(reportTheme.tones)
+    .map(([tone, defaults]) => [tone, themeGroup(theme?.tones?.[tone], defaults)])];
+  const variables = groups.flatMap(([group, values]) => Object.entries(values)
+    .map(([key, value]) => `  --${group}-${key}: ${value};`)).join("\n");
+  return `
+:root {
+${variables}
+}
+body { margin: 0; background: var(--color-pageBg); color: var(--color-text); font-family: var(--font-body); }
+h1, h2 { font-family: var(--font-heading); color: var(--color-primaryDark); }
+main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: border-box; }
+.report-bar { padding: 1rem; background: var(--color-primary); color: var(--color-navText); }
+.report-bar span { color: var(--color-navLink); margin-left: 1rem; }
+.report > header, .report section {
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: .5rem; padding: 1rem; margin-bottom: 1rem;
+  box-shadow: 0 2px 8px var(--color-shadow); overflow-x: auto;
+}
+a { color: var(--color-primary); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-rowBorder); }
+th { background: var(--color-surfaceTint); }
+.fact, td { font-variant-numeric: tabular-nums; }
+blockquote { border-left: .25rem solid var(--color-accent); margin-left: 0; padding-left: 1rem; }
+details { background: var(--color-neutralTint); }
+code { font-family: var(--font-mono); background: var(--color-inlineCodeBg); }
+footer, .lineage-legend { color: var(--color-detail); }
+#lineage, .sources { overflow-wrap: anywhere; }
+tr:target { background: var(--color-highlight); }
+.badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
+.badge.green { color: var(--green-fg); background: var(--green-bg); }
+.badge.amber { color: var(--amber-fg); background: var(--amber-bg); }
+.badge.red { color: var(--red-fg); background: var(--red-bg); }
+@page { margin: 14mm }
+@media print {
+  .report-bar, .csv-download { display: none; }
+  body { font-size: 10pt; }
+  * { background: transparent !important; box-shadow: none !important; color: black !important; }
+  .report section, #lineage { overflow: visible; }
+  tr, blockquote, .claim { break-inside: avoid; }
+  #lineage { break-before: page; font-size: 7.5pt; }
+  #lineage th, #lineage td { padding: .15rem; }
+  .sources a[href^="https://www.sec.gov/"]::after { content: " (" attr(href) ")" }
+  details:not([open]) > :not(summary) { display: none; }
+}
+`;
+}
+
+function encodeReportCsv(csv) {
+  let encoded = "";
+  const byte = (value) => "%" + value.toString(16).toUpperCase().padStart(2, "0");
+  for (const character of csv.toWellFormed()) {
+    if (/^[A-Za-z0-9_.~-]$/.test(character)) {
+      encoded += character;
+      continue;
+    }
+    const point = character.codePointAt(0);
+    if (point < 0x80) encoded += byte(point);
+    else if (point < 0x800) encoded += byte(0xc0 | (point >> 6)) + byte(0x80 | (point & 0x3f));
+    else if (point < 0x10000) {
+      encoded += byte(0xe0 | (point >> 12)) + byte(0x80 | ((point >> 6) & 0x3f)) + byte(0x80 | (point & 0x3f));
+    } else {
+      encoded += byte(0xf0 | (point >> 18)) + byte(0x80 | ((point >> 12) & 0x3f))
+        + byte(0x80 | ((point >> 6) & 0x3f)) + byte(0x80 | (point & 0x3f));
+    }
+  }
+  return encoded;
+}
+
+export function renderDocument(record, theme) {
+  const body = renderBody(record);
+  let title = "";
+  let footer = "";
+  let download = "";
+  let brand = reportTheme.brand;
+  let styles = reportStyles();
+  try {
+    const themedStyles = reportStyles(theme);
+    brand = themeGroup(theme?.brand, reportTheme.brand);
+    styles = themedStyles;
+    title = escape(Array.from(String(record?.question ?? "")).slice(0, 80).join(""));
+    if (!body.startsWith('<p class="error">')) {
+      const id = escape(record.question_id);
+      const store = escape(String(record.store_sha256 ?? "").slice(0, 12));
+      const csv = encodeReportCsv(lineageCsv(record));
+      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a></p>`;
+      footer = `<footer>Generated from record ${id}. Store ${store}. `
+        + "Every figure and quotation on this page is printed by code from the filing data.</footer>";
+    }
+  } catch {
+    // The report body can still be shown when document metadata is malformed.
+  }
+  return (`<!doctype html><html lang="en"><head><meta charset="utf-8">`
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + `<title>Filing report: ${title}</title><style>${styles}</style></head><body>`
+    + `<header class="report-bar">${escape(brand.name)} <span>${escape(brand.reportLabel)}</span></header>`
+    + `<main>${body}${download}</main>${footer}</body></html>`).toWellFormed();
 }
