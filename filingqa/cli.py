@@ -111,7 +111,61 @@ def _serve_mcp(args) -> int:
     return 0
 
 
+def _live_ask_provider(args, api_key, tickers):
+    from filingqa import openai_provider
+
+    resources = Path(__file__).with_name("resources")
+    prices = json.loads((resources / "prices.json").read_text(encoding="utf-8"))
+    metrics = list(json.loads((resources / "metrics.json").read_text(encoding="utf-8")))
+    instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
+    version = "s3-1r" if args.mode == "retrieve" else "s3-1"
+    prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
+    prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
+    settings = {
+        "instructions": prompt,
+        "instructions_version": version,
+        "reply_schema": openai_provider.live_reply_schema(),
+        "model": args.model,
+        "max_tool_calls": args.max_tool_calls,
+        "max_result_chars": args.max_result_chars,
+        "key_ttl_seconds": 300,
+        "scope_in_input": True,
+        "fingerprint": store.cached_fingerprint,
+    }
+    extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+    if not args.no_output_cap:
+        extra["max_output_tokens"] = 8000
+    provider = openai_provider.OpenAIProvider(
+        api_key, args.model, prices=prices, timeout_seconds=args.timeout,
+        transport=openai_provider.post_json, extra=extra,
+    )
+    if args.mode == "retrieve":
+        from filingqa import retrieve_first
+
+        provider = retrieve_first.RetrieveFirstProvider(
+            provider, tickers, metrics, max_calls=min(8, args.max_tool_calls), all_words=args.all_words,
+        )
+    return provider, settings
+
+
 def _ask(args) -> int:
+    if (args.script is None) == (args.mode is None):
+        print("give one of --script or --mode", file=sys.stderr)
+        return 1
+
+    live = args.mode is not None
+    for name in ("question", "store", "ledger", "records", "mcp_url", "tickers"):
+        if getattr(args, name) is None and (live or name != "tickers"):
+            suffix = " with --mode" if live else ""
+            print(f"--{name.replace('_', '-')} is required{suffix}", file=sys.stderr)
+            return 1
+
+    if live:
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if not api_key:
+            print("OPENAI_API_KEY is required", file=sys.stderr)
+            return 1
+
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
         print("FILINGQA_TOKEN is required", file=sys.stderr)
@@ -122,27 +176,36 @@ def _ask(args) -> int:
         from filingqa.ledger import Ledger
         from filingqa.tools import Scope
 
-        script = json.loads(args.script.read_text(encoding="utf-8"))
-        result = ask.ask(
-            args.question,
-            Scope(("NVDA",), ("10-K",)),
-            args.submission_id if args.submission_id is not None else str(uuid4()),
-            standin.ScriptedProvider(script),
-            args.store,
-            Ledger(args.ledger),
-            args.records,
-            args.mcp_url,
-            token,
-            {
+        tickers = tuple(args.tickers or ("NVDA",))
+        forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
+        if live:
+            provider, settings = _live_ask_provider(args, api_key, tickers)
+        else:
+            script = json.loads(args.script.read_text(encoding="utf-8"))
+            provider = standin.ScriptedProvider(script)
+            settings = {
                 "max_tool_calls": 8,
                 "max_result_chars": 24000,
                 "key_ttl_seconds": 300,
                 "model": "stand-in",
                 "instructions_version": "s1-1",
-            },
+            }
+        result = ask.ask(
+            args.question,
+            Scope(tickers, forms),
+            args.submission_id if args.submission_id is not None else str(uuid4()),
+            provider,
+            args.store,
+            Ledger(args.ledger),
+            args.records,
+            args.mcp_url,
+            token,
+            settings,
         )
         if result["status"] != "ok":
-            print(result.get("failure") or result["status"], file=sys.stderr)
+            failure = result.get("failure") or result["status"]
+            detail = provider.last_error if live and failure == "provider_error" else None
+            print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
             return 1
         question_id = result["question_id"]
         report = {
@@ -151,6 +214,8 @@ def _ask(args) -> int:
             "outcome": result["outcome"],
             "record": str(args.records / f"{question_id}.json"),
         }
+        if live:
+            report["tokens"] = result.get("tokens")
         print(canonical(report).decode("utf-8"))
     except Exception as exc:
         print(str(exc), file=sys.stderr)
@@ -393,12 +458,21 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--drop-names", action="store_true", default=None)
     serve_mcp.add_argument("--read-period", action="store_true", default=None)
     ask = commands.add_parser("ask")
-    ask.add_argument("--script", type=Path, required=True)
-    ask.add_argument("--question", required=True)
-    ask.add_argument("--store", type=Path, required=True)
-    ask.add_argument("--ledger", type=Path, required=True)
-    ask.add_argument("--records", type=Path, required=True)
-    ask.add_argument("--mcp-url", required=True)
+    ask.add_argument("--script", type=Path)
+    ask.add_argument("--mode", choices=("loop", "retrieve"))
+    ask.add_argument("--model", default="gpt-6.2-sol")
+    ask.add_argument("--tickers", nargs="+")
+    ask.add_argument("--forms", nargs="+")
+    ask.add_argument("--timeout", type=float, default=180.0)
+    ask.add_argument("--max-tool-calls", type=int, default=12)
+    ask.add_argument("--max-result-chars", type=int, default=40000)
+    ask.add_argument("--no-output-cap", action="store_true")
+    ask.add_argument("--all-words", action="store_true")
+    ask.add_argument("--question")
+    ask.add_argument("--store", type=Path)
+    ask.add_argument("--ledger", type=Path)
+    ask.add_argument("--records", type=Path)
+    ask.add_argument("--mcp-url")
     ask.add_argument("--submission-id")
     serve_page = commands.add_parser("serve-page")
     serve_page.add_argument("--records", type=Path, required=True)
