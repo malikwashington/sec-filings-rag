@@ -12,6 +12,9 @@ from filingqa import canonical, store, tools
 from filingqa.ledger import Ledger, Refused
 
 
+_BUDGET_SPENT = b'{"v":1,"error":{"code":"budget_spent"}}'
+
+
 async def _inspect_post(receive):
     body = bytearray()
     while True:
@@ -86,7 +89,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             if error.reason != "budget_spent":
                 raise
             return CallToolResult(
-                content=[TextContent(type="text", text='{"v":1,"error":{"code":"budget_spent"}}')],
+                content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
                 isError=True,
             )
         with closing(store.open_store(store_path)) as db:
@@ -96,14 +99,22 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     db, scope, tool, arguments, call_id, max_chars=allowance,
                 )
             except tools.ToolError as error:
-                payload = canonical({
-                    "v": 1,
-                    "call_id": call_id,
-                    "error": {"code": error.code, "message": error.message},
-                })
+                disposition = "refused"
+                payload = _BUDGET_SPENT
+                if error.code != "too_small":
+                    error_payload = canonical({
+                        "v": 1,
+                        "call_id": call_id,
+                        "error": {"code": error.code, "message": error.message},
+                    })
+                    if len(error_payload.decode("utf-8")) <= min(600, allowance):
+                        disposition = "error"
+                        payload = error_payload
                 ledger.record(
-                    call_id, "error", payload, [], store.fingerprint(store_path), clock(),
+                    call_id, disposition, payload, [], store.fingerprint(store_path), clock(),
                 )
+                if disposition == "refused":
+                    ledger.mark_spent(ledger.question_of(key))
                 return CallToolResult(
                     content=[TextContent(type="text", text=payload.decode("utf-8"))],
                     isError=True,
