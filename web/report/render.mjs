@@ -181,10 +181,12 @@ function compareText(first, second) {
   return first < second ? -1 : first > second ? 1 : 0;
 }
 
+const computedFigureLabel = "computed by us";
+
 export function figureRows(record) {
   try {
     return citations(record)
-      .filter(({ rendered }) => rendered.kind === "fact")
+      .filter(({ rendered }) => rendered.kind === "fact" || rendered.kind === "calc")
       .sort((first, second) => {
         const a = first.rendered;
         const b = second.rendered;
@@ -195,13 +197,16 @@ export function figureRows(record) {
       })
       .map(({ n, rendered }) => {
         const { company, metric, period_start, period_end, display, scale, unit, display_source, filed, sec_url } = rendered;
+        const computed = rendered.kind === "calc";
+        const scaleLabel = computed || scale === "units" ? "" : ` ${scale}`;
+        const factLabel = display_source === "cell" ? "as printed in the filing" : "value from tag";
         return {
           n,
           company,
           measure: metric,
           period: period_start ? `${period_start} to ${period_end}` : period_end,
-          value: scale === "units" ? `${display} ${unit}` : `${display} ${scale} ${unit}`,
-          as_printed: display_source === "cell" ? "as printed in the filing" : "value from tag",
+          value: `${display}${scaleLabel} ${unit}`,
+          as_printed: computed ? computedFigureLabel : factLabel,
           filed,
           sec_url,
         };
@@ -228,10 +233,14 @@ export function renderFigures(record) {
         + `<td>${source}</td><td><a href="#L${n}">[${n}]</a></td></tr>`;
     }).join("");
 
+    const note = rows.some(({ as_printed }) => as_printed === computedFigureLabel)
+      ? "<p>Computed figures are our arithmetic on the filing's tagged figures. "
+        + "They are not the company's own adjusted measures.</p>"
+      : "";
     return '<section><h2>Figures cited</h2><table><thead><tr>'
       + '<th>Company</th><th>Measure</th><th>Period</th><th style="text-align: right">Value</th>'
       + '<th>As printed</th><th>Filed</th><th>Source</th><th>Lineage</th></tr></thead>'
-      + `<tbody>${body}</tbody></table></section>`;
+      + `<tbody>${body}</tbody></table>${note}</section>`;
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
