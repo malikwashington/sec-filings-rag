@@ -117,6 +117,33 @@ def render_text(db, item, start=None, end=None) -> dict:
     }
 
 
+def extract_reply(provider_response: dict | None) -> object | None:
+    output = provider_response.get("output") if isinstance(provider_response, dict) else None
+    if not isinstance(output, list):
+        return None
+
+    message = next(
+        (item for item in reversed(output)
+         if isinstance(item, dict) and item.get("type") == "message"),
+        {},
+    )
+    content = message.get("content")
+    if not isinstance(content, list):
+        return None
+
+    reply_text = next(
+        (part.get("text") for part in content
+         if isinstance(part, dict) and part.get("type") == "output_text"),
+        None,
+    )
+    if not isinstance(reply_text, str):
+        return None
+    try:
+        return json.loads(reply_text)
+    except (ValueError, RecursionError):
+        return None
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -172,23 +199,6 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
     if recorded:
         admitted = min(datetime.fromisoformat(entry["admitted"]) for entry in entries)
         seconds = (max(recorded) - admitted).total_seconds()
-
-    reply = None
-    message = next(
-        (item for item in reversed(output)
-         if isinstance(item, dict) and item.get("type") == "message"),
-        {},
-    )
-    reply_text = next(
-        (content.get("text") for content in message.get("content", [])
-         if isinstance(content, dict) and content.get("type") == "output_text"),
-        None,
-    )
-    if isinstance(reply_text, str):
-        try:
-            reply = json.loads(reply_text)
-        except (ValueError, RecursionError):
-            pass
 
     sections = []
     rejected = []
@@ -250,7 +260,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "seconds": seconds,
         "tokens": response.get("usage"),
         "ledger": ledger,
-        "reply": reply,
+        "reply": extract_reply(provider_response),
         "sections": sections,
         "rejected": rejected,
         "not_found": not_found,
