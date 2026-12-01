@@ -376,6 +376,19 @@ class Ledger:
             )
             return cursor.rowcount == 1
 
+    def is_reserved(self, submission_id: str) -> bool:
+        if not isinstance(submission_id, str):
+            return False
+        try:
+            uri = Path(self.path).absolute().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                row = db.execute(
+                    "SELECT 1 FROM submissions WHERE submission_id = ?", (submission_id,),
+                ).fetchone()
+        except (sqlite3.Error, OSError, ValueError):
+            return False
+        return row is not None
+
     def submission_matches(self, submission_id: str, question: str, scope: Scope) -> bool:
         digest = _submission_digest(question, scope)
         with closing(sqlite3.connect(self.path)) as db:
