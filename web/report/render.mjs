@@ -215,3 +215,36 @@ export function renderFigures(record) {
     return '<p class="error">Malformed report record.</p>';
   }
 }
+
+export function renderSources(record) {
+  const cited = citations(record);
+  if (cited.length === 0) {
+    const report = renderReport(record);
+    return report.startsWith('<p class="error">') ? report : "";
+  }
+
+  try {
+    const filings = Object.create(null);
+    for (const { n, rendered: { accession, filed, sec_url } } of cited) {
+      filings[accession] ??= { accession, filed, sec_url, numbers: [] };
+      filings[accession].numbers.push(n);
+    }
+
+    const rows = Object.values(filings).sort((first, second) =>
+      compareText(second.filed, first.filed) || compareText(first.accession, second.accession));
+    const body = rows.map(({ accession, filed, sec_url, numbers }) => {
+      const source = typeof sec_url === "string" && sec_url.startsWith("https://www.sec.gov/")
+        ? `<a href="${escape(sec_url)}">Open on sec.gov</a>`
+        : "";
+      const links = numbers.map((n) => `<a href="#L${n}">[${n}]</a>`).join(" ");
+      return `<tr><td>${escape(accession)}</td><td>${escape(filed)}</td><td>${source}</td>`
+        + `<td>${numbers.length}</td><td>${links}</td></tr>`;
+    }).join("");
+
+    return '<section><h2>Filings cited</h2><table><thead><tr>'
+      + '<th>Accession</th><th>Filed</th><th>Source</th><th>Citations</th><th>Lineage</th></tr></thead>'
+      + `<tbody>${body}</tbody></table></section>`;
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
