@@ -125,6 +125,17 @@ def filing_values(picks, definition) -> dict:
     return {}
 
 
+def _missing_input(metric, refusals):
+    # The facts layer returns each filing's refusals in candidate rank order.
+    first = min(refusals, key=lambda refusal: (refusal["filed"], refusal["accession"]), default=None)
+    if first is None:
+        return metric
+    cause = first["cause"]
+    if first["label"] is not None:
+        cause += f': "{first["label"]}"'
+    return f"{metric} ({cause})"
+
+
 def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
     definition = metrics[name]
     rule = definition["rule"]
@@ -142,10 +153,15 @@ def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
         return [status(ticker, "not available by quarter") for ticker in sorted(set(tickers))]
 
     by_metric = {}
+    refusals = defaultdict(list)
     periods = set()
     for metric in dict.fromkeys(inputs):
-        picks, _ = facts._filing_picks(db, tickers, metrics[metric], span,
-                                      None if growth else period_end, forms)
+        picks, _, refused = facts._filing_picks_with_refused(
+            db, tickers, metrics[metric], span, None if growth else period_end, forms
+        )
+        if period_end is not None:
+            for refusal in refused:
+                refusals[metric, refusal["ticker"], refusal["period_end"]].append(refusal)
         by_period = defaultdict(list)
         for pick in picks:
             by_period[pick["ticker"], pick["period_end"]].append(pick)
@@ -185,9 +201,14 @@ def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
             elif period_end is not None:
                 items.append(status(ticker, "zero denominator"))
         elif period_end is not None:
-            missing = [metric for metric in inputs if not picks[metric]["current"]]
-            if growth and not source["prior"]:
-                missing = inputs
+            missing = [_missing_input(metric, refusals.get((metric, ticker, end), ()))
+                       for metric in inputs if not picks[metric]["current"]]
+            if growth and not missing and not source["prior"]:
+                metric = inputs[0]
+                missing = [_missing_input(
+                    metric, (refusal for prior_end in sorted(prior_ends)
+                             for refusal in refusals.get((metric, ticker, prior_end), ()))
+                )]
             if missing:
                 reason = "inputs missing: " + ", ".join(missing)
             else:
