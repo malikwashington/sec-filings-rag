@@ -191,6 +191,7 @@ def ask(
             "sections": [],
             "rejected": [],
             "not_found": [],
+            "unavailable": [],
         }
         ledger.store_record(submission_id, minimal)
         return minimal
