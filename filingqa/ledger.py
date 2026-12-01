@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -16,14 +17,29 @@ def _submission_digest(question: str, scope: Scope) -> str:
     return hashlib.sha256(canonical([question, scope.tickers, scope.forms])).hexdigest()
 
 
+def _replace_surrogates(text: str) -> str:
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", text)
+
+
 def _stored_tool_name(tool: str) -> str:
-    return re.sub(r"[\ud800-\udfff]", "\ufffd", tool[:64])
+    return _replace_surrogates(tool[:64])
 
 
-def _bound_argument_string(value: object) -> object:
-    if isinstance(value, str) and len(value) > 200:
-        return value[:200] + "…"
-    return value
+def _bound_argument_scalar(value: object) -> object:
+    if isinstance(value, str):
+        text = _replace_surrogates(value[:200])
+        return text + "…" if len(value) > 200 else text
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        try:
+            text = str(value)
+        except ValueError:
+            return "…"
+        return text[:40] + "…" if len(text) > 40 else value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return "…"
 
 
 class Refused(Exception):
@@ -210,11 +226,12 @@ class Ledger:
 
             call_id = uuid4().hex
             bounded_arguments = {}
-            for name, value in arguments.items():
+            argument_items = arguments.items() if isinstance(arguments, dict) else ()
+            for name, value in argument_items:
                 if isinstance(value, list):
-                    bounded_arguments[name] = [_bound_argument_string(item) for item in value[:20]]
+                    bounded_arguments[name] = [_bound_argument_scalar(item) for item in value[:20]]
                 else:
-                    bounded_arguments[name] = _bound_argument_string(value)
+                    bounded_arguments[name] = _bound_argument_scalar(value)
             arguments_json = canonical(bounded_arguments).decode("utf-8")
             db.execute(
                 """
