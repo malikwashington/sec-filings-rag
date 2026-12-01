@@ -2,6 +2,13 @@ import re
 from hashlib import sha256
 
 
+_WORD_PATTERN = re.compile(r"[^\W_]+")
+_COMPANY_FORM_WORDS = frozenset(
+    "inc corp corporation co company companies the of and group holdings holding "
+    "ltd plc llc lp sa nv de new ny com".split()
+)
+
+
 def text_key(text: str) -> str:
     normalized = " ".join(text.split()).casefold()
     return "K-" + sha256(normalized.encode("utf-8")).hexdigest()[:16]
@@ -60,7 +67,35 @@ def build_passages(db, max_chars: int = 1500) -> int:
 
 
 def query_words(query) -> list[str]:
-    return list(dict.fromkeys(word.lower() for word in re.findall(r"[^\W_]+", query)))
+    return list(dict.fromkeys(word.lower() for word in _WORD_PATTERN.findall(query)))
+
+
+def name_words(db, tickers) -> frozenset[str]:
+    if not tickers:
+        return frozenset()
+
+    words = set()
+    for ticker in tickers:
+        parts = [part.lower() for part in _WORD_PATTERN.findall(ticker)]
+        words.update(parts)
+        if parts:
+            words.add("".join(parts))
+
+    if db.execute("PRAGMA table_info(company)").fetchone() is None:
+        return frozenset(words)
+
+    placeholders = ", ".join("?" for _ in tickers)
+    for (name,) in db.execute(
+        f"SELECT name FROM company WHERE ticker COLLATE BINARY IN ({placeholders})", tickers
+    ):
+        name = re.sub(r"/[A-Za-z]{2}/?\s*\Z", "", name)
+        parts = [part.lower() for part in _WORD_PATTERN.findall(name)]
+        parts = [part for part in parts if part not in _COMPANY_FORM_WORDS]
+        for start in range(len(parts)):
+            for end in range(start + 1, len(parts) + 1):
+                words.add("".join(parts[start:end]))
+
+    return frozenset(words)
 
 
 def _match_passages(db, words, tickers, forms, k, operator):
