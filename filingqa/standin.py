@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from mcp import ClientSession
@@ -28,6 +29,13 @@ async def _raise_on_refusal(response):
     if isinstance(body, dict):
         reason = body.get("error", reason)
     raise ToolServerRefused(reason)
+
+
+@asynccontextmanager
+async def _refusal_aware_client(headers):
+    async with create_mcp_http_client(headers=headers) as http_client:
+        http_client.event_hooks["response"].append(_raise_on_refusal)
+        yield http_client
 
 
 def _substitute_handles(value, calls: list[dict]):
@@ -61,10 +69,8 @@ def run_calls(tool: dict, calls: list[dict]) -> list[dict]:
 
 async def _run_calls(tool: dict, calls: list[dict]) -> list[dict]:
     server_label = tool["server_label"]
-    http_client = create_mcp_http_client(headers=tool["headers"])
-    http_client.event_hooks["response"].append(_raise_on_refusal)
     async with (
-        http_client,
+        _refusal_aware_client(tool["headers"]) as http_client,
         streamable_http_client(tool["server_url"], http_client=http_client) as streams,
         ClientSession(*streams[:2]) as session,
     ):
