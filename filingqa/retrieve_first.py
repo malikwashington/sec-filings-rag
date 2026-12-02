@@ -10,7 +10,7 @@ from importlib.resources import files
 
 from . import canonical, companies, model_steps, standin
 from .facts import load_metrics
-from .search import query_words, read_period
+from .search import _FILING_PERIOD, query_words, read_period
 
 
 @dataclass(frozen=True)
@@ -434,7 +434,9 @@ def _judge_stop(state, bounds, sequence, expired):
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
-    topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
+    needs = {need["id"]: need for need in state["needs"]["items"]}
+    filings = state["settings"].get("filings") or {}
+    restrictions = {(row["need"], row["ticker"]): row for row in round_state.get("restricted", [])}
     limit = min(bounds.candidates, 20)
     graded = set()
     if round_state["n"] == 2:
@@ -489,18 +491,53 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if name != "search_text" or action["need"] is None:
             continue
 
+        need = needs.get(action["need"], {})
+        restriction = need.get("restriction")
+        form = restriction["form"] if restriction else None
+        period = need.get("period")
+        if form:
+            period = None
+        elif period and not _FILING_PERIOD.fullmatch(period):
+            period = read_period(period)
+        lookup = filings.get("latest" if form else "period")
+        rows = {}
+        if lookup is not None and (form or period):
+            tickers = action["arguments"]["tickers"]
+            missing = [ticker for ticker in tickers if (action["need"], ticker) not in restrictions]
+            matches = lookup(missing, form or period) if missing else {}
+            for ticker in missing:
+                match = matches.get(ticker)
+                row = {
+                    "need": action["need"], "ticker": ticker,
+                    "accessions": ([match["accession"]] if match else []) if form else (match or []),
+                    "form": form, "filed": match["filed"] if form and match else None,
+                    "which": "latest" if form else None, "period": period,
+                    "kept": 0, "left_out": 0, "refetched": False,
+                }
+                restrictions[action["need"], ticker] = row
+                round_state.setdefault("restricted", []).append(row)
+            rows = {ticker: restrictions[action["need"], ticker] for ticker in tickers}
+
         by_ticker = {}
         for passage in payload["items"]:
             if passage["kind"] != "evidence":
                 continue
             ticker = passage["ticker"]
+            if rows:
+                row = rows.get(ticker)
+                if row is None:
+                    continue
+                if passage["accession"] not in row["accessions"]:
+                    row["left_out"] += 1
+                    continue
+                row["kept"] += 1
             if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
                 by_ticker.setdefault(ticker, []).append(passage)
                 admitted[ticker] += 1
         evidence = state.get("_passages")
         if evidence is not None:
             evidence[sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
-        topic = topics.get(action["need"]) or action["arguments"]["query"]
+        topic = need.get("topic") or action["arguments"]["query"]
         batches.extend((ticker, sequence, topic, passages) for ticker, passages in by_ticker.items())
     return batches
 
@@ -1024,9 +1061,11 @@ class WorkflowProvider:
                 return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
 
             state["_set_step"] = set_step
+            state["settings"] = gather_state["settings"]
             fact_calls = _run_workflow_rounds(
                 state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
             )
+            state["settings"] = settings
             del state["_set_step"]
             step = "select"
             evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
