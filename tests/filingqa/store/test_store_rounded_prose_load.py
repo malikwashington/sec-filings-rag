@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import check, facts, store  # noqa: E402
+from filingqa import check, facts, record, store  # noqa: E402
 from scripts.extract_filing import extract  # noqa: E402
 from tests.support.s1 import (CUSTOM, ISO4217, LONG_PROSE, UNIT_DECLARATIONS, XBRLI,  # noqa: E402
                               make_corpus, make_filing)
@@ -116,6 +116,22 @@ class LoadedStoreTests(unittest.TestCase):
 
     def test_a_real_disagreement_leaves_no_ebitda(self):
         self.assertEqual(self.ebitda("BADX")[0]["kind"], "status")
+
+    def test_the_summed_lines_render_with_their_printed_labels(self):
+        expected = {
+            "MRKX": [("pretax_income", "Income before taxes", "21,067"), ("interest_expense", "Interest expense", "1,357"),
+                     ("depreciation_amortization", "Depreciation", "2,104"),
+                     ("depreciation_amortization", "Amortization", "2,793")],
+            "ABBX": [("operating_income", "Operating earnings", "15,075"),
+                     ("depreciation_amortization", "Depreciation", "762"),
+                     ("depreciation_amortization", "Amortization of intangible assets", "7,377")],
+        }
+        for ticker, lines in expected.items():
+            with self.subTest(ticker=ticker):
+                [item] = self.ebitda(ticker)
+                rendered = record.render_calc(self.db, item)
+                self.assertEqual([(entry["metric"], entry["rendered"]["label"], entry["rendered"]["display"])
+                                  for entry in rendered["inputs"]], lines)
 
 
 if __name__ == "__main__":
