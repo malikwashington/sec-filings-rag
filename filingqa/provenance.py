@@ -187,7 +187,7 @@ def sources(db, sections, fetch_times) -> list:
         else:
             for field, value in zip(fields, row):
                 if value is None or value == "":
-                    errors[field] = f"{field} is missing in the store"
+                    errors[field] = "not in the store"
                 elif field == "sec_url" and _sec_url(value) is None:
                     errors[field] = "the stored URL is not an SEC HTTPS address"
                 else:
