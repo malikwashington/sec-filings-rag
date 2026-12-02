@@ -154,7 +154,8 @@ def _resolve_tickers(table, inputs):
 
 
 class _QueryEmbedder:
-    def __init__(self, embedder):
+    def __init__(self, embedder, spent=None):
+        self._spent = spent
         self.name = embedder.name
         self.dims = embedder.dims
         self.usage = {"calls": 0, "tokens": 0}
@@ -173,12 +174,17 @@ class _QueryEmbedder:
 
         embed = self._embedder.embed
         calls = self.usage["calls"]
+        start = monotonic()
         try:
-            signature(embed).bind([text], kind, usage=self.usage)
-        except TypeError:
-            vectors = embed([text], kind)
-        else:
-            vectors = embed([text], kind, usage=self.usage)
+            try:
+                signature(embed).bind([text], kind, usage=self.usage)
+            except TypeError:
+                vectors = embed([text], kind)
+            else:
+                vectors = embed([text], kind, usage=self.usage)
+        finally:
+            if self._spent is not None:
+                self._spent[0] += monotonic() - start
         if self.usage["calls"] == calls:
             self.usage["calls"] += 1
             self.usage["tokens"] = None
@@ -186,6 +192,24 @@ class _QueryEmbedder:
             self._cached_text = text
             self._cached_vectors = vectors
         return vectors
+
+
+class _TimedEmbedder:
+    """Adds each embedding call's time to ``spent`` so the store deadline can exclude it."""
+
+    def __init__(self, embedder, spent):
+        self._embedder = embedder
+        self._spent = spent
+
+    def __getattr__(self, name):
+        return getattr(self._embedder, name)
+
+    def embed(self, texts, kind):
+        start = monotonic()
+        try:
+            return self._embedder.embed(texts, kind)
+        finally:
+            self._spent[0] += monotonic() - start
 
 
 def _quota_search(db, query, tickers, forms, requested_k, options):
@@ -226,8 +250,11 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if max_seconds <= 0:
             raise ToolError(*deadline_error)
 
+        # The deadline covers index and store work only; the query embedding has
+        # its own bound, so its time is taken back out of the clock.
         deadline = monotonic() + max_seconds
-        db.set_progress_handler(lambda: monotonic() >= deadline, 1000)
+        embed_spent = [0.0]
+        db.set_progress_handler(lambda: monotonic() - embed_spent[0] >= deadline, 1000)
         notes = []
         query_embedder = None
         if companies is None:
@@ -276,8 +303,10 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     "index": settings.index,
                     "embedder": settings.embedder,
                 }
+                if settings.embedder is not None:
+                    options["embedder"] = _TimedEmbedder(settings.embedder, embed_spent)
                 if settings.mode in ("vector", "hybrid") and callable(getattr(settings.embedder, "embed", None)):
-                    query_embedder = _QueryEmbedder(settings.embedder)
+                    query_embedder = _QueryEmbedder(settings.embedder, embed_spent)
                     options["embedder"] = query_embedder
             if companies is not None:
                 options["snippet_chars"] = validated["chars"]

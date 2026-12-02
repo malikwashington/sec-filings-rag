@@ -683,3 +683,5 @@ Each carries `@unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-t
 ### Not skipped but changed by the embedding-cost atoms
 
 - `tests.filingqa.ask.test_ask_s6.SetupTests.test_corrupt_stored_setup_still_answers` and `tests.seams.server_setup.test_back_s6.AskReadsSetupTests.test_corrupt_stored_json_has_the_ledger_read_reason` pass again after the LG20 repair (a corrupt stored server_setup reads as None).
+||||||| 0daf6af
+- `tests/filingqa/tools/test_tools_s2v.py::NewFieldsReachSearchTests`: `test_each_call_gets_the_index_and_the_store_of_its_own_settings`, `test_every_field_at_once`, `test_every_field_but_read_period_is_passed_in_every_mode`, `test_one_alone_reaches_search_and_the_other_stays_none`, `test_the_index_and_the_embedder_reach_search_as_the_objects_given`, `test_the_period_is_still_read_from_the_query_beside_the_new_fields` (6). They require search to receive the settings embedder as the same object; the query-embedding time is now taken out of the 5 s store deadline (TL16), so search gets a timing wrapper around it.
