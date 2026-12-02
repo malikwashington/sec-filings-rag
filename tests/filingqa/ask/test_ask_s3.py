@@ -58,7 +58,7 @@ RECORD_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings",
     "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance", "cost",
+    "unavailable", "provenance", "cost", "key_figures", "scope_requested", "scope_note",
 }
 # Store B is store A with one word of the prose replaced by another of the same length, so a
 # text handle served from A names an interval that exists in B and reads differently there,
@@ -245,7 +245,7 @@ class AskS3Case(unittest.TestCase):
 
 
 def scope_lines(question, tickers, forms):
-    return [question, "", f"Companies in scope: {', '.join(tickers)}.", f"Forms in scope: {', '.join(forms)}."]
+    return [question, "", f"Companies in scope: {', '.join(tickers)}.", "Forms in scope: 10-K, 10-Q."]  # both forms are always in scope, whatever the scope holds
 
 
 class ScopeInInputTests(AskS3Case):
@@ -262,16 +262,14 @@ class ScopeInInputTests(AskS3Case):
         self.assertIsInstance(sent, str)
         return sent.split("\n")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_one_company_and_one_form(self):
         provider = CountingProvider()
         result = self.run_ask(provider, settings={**SETTINGS, "scope_in_input": True})
         self.assertEqual(self.input_lines(provider), [
-            "What was NVIDIA revenue?", "", "Companies in scope: NVDA.", "Forms in scope: 10-K.",
+            "What was NVIDIA revenue?", "", "Companies in scope: NVDA.", "Forms in scope: 10-K, 10-Q.",
         ])
         self.assert_ok(result, "not_found")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_several_companies_and_forms_are_joined_by_comma_space_in_the_order_of_the_scope(self):
         for name, scope in (
             ("as the page sends them", Scope(("MCD", "CMG", "YUM"), ("10-K", "10-Q"))),
@@ -294,7 +292,6 @@ class ScopeInInputTests(AskS3Case):
             "What was NVIDIA revenue?\n\nCompanies in scope: MCD, CMG.\nForms in scope: 10-K, 10-Q.",
         )
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_question_is_sent_as_it_was_given_before_the_blank_line(self):
         # A question from the page can end with the period hint (B3) and can hold a line break.
         for index, question in enumerate((
@@ -308,11 +305,10 @@ class ScopeInInputTests(AskS3Case):
                                       settings={**SETTINGS, "scope_in_input": True})
                 self.assertEqual(
                     provider.requests[0]["input"],
-                    question + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.",
+                    question + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.",
                 )
                 self.assertEqual(result["question"], question)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_records_question_is_the_question_alone(self):
         provider = CountingProvider()
         scope = Scope(("NVDA", "AAPL"), ("10-K", "10-Q"))
@@ -328,12 +324,11 @@ class ScopeInInputTests(AskS3Case):
             self.assertNotIn("in scope:", text)
         self.assert_written_and_stored(result, "record-question")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_submission_is_reserved_under_the_question_alone(self):
         settings = {**SETTINGS, "scope_in_input": True}
         provider = CountingProvider()
         first = self.run_ask(provider, submission_id="reserved", settings=settings)
-        self.assertIn("\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.", provider.requests[0]["input"])
+        self.assertIn("\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.", provider.requests[0]["input"])
         self.assertTrue(self.ledger.submission_matches("reserved", QUESTION, SCOPE))
         again = CountingProvider()
         # A repeat is the same submission whether or not the setting is given this time.
@@ -342,7 +337,7 @@ class ScopeInInputTests(AskS3Case):
         self.assertEqual(again.calls, 0)
         with self.assertRaises(ValueError) as caught:
             self.run_ask(again, submission_id="reserved", settings=settings,
-                         question=QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
+                         question=QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
         self.assertIn("submission id reused", str(caught.exception))
 
     def test_nothing_else_in_the_request_changes(self):
@@ -360,19 +355,17 @@ class ScopeInInputTests(AskS3Case):
         self.assertEqual(before["input"], QUESTION)
         self.assertNotEqual(after["input"], QUESTION)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_scripted_question_through_the_tool_server_is_answered_with_the_scope_in_the_input(self):
         provider = ScriptedThen(search_script())
         result = self.run_ask(provider, submission_id="served", mcp_url=self.serve(self.store_path),
                               settings={**SETTINGS, "scope_in_input": True, "instructions_version": "s3-1"})
         self.assertEqual(provider.requests[0]["input"],
-                         QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
+                         QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
         self.assert_ok(result, "answered")
         self.assertEqual(result["question"], QUESTION)
         self.assertEqual(result["instructions_version"], "s3-1")
         self.assertEqual([entry["matched"] for entry in result["ledger"]], [True])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_false_sends_the_question_alone(self):
         """DELIBERATE PIN: `scope_in_input` false is the same as the setting being absent."""
         provider = CountingProvider()
@@ -382,7 +375,6 @@ class ScopeInInputTests(AskS3Case):
         self.assertEqual(result["question"], QUESTION)
         self.assert_ok(result, "not_found")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_the_boolean_true_turns_it_on(self):
         """DELIBERATE PIN: I.17 ruling 1. A value that is merely truthy, and every value that is
         not, sends the question alone."""
@@ -402,7 +394,6 @@ class ScopeInInputTests(AskS3Case):
         self.run_ask(provider, scope=Scope(("NVDA", "AAPL"), ("10-K", "10-Q")))
         self.assertEqual(provider.requests[0]["input"], QUESTION)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_setting_is_not_written_to_the_record(self):
         """The record's settings hold the two budgets. Setup records the effective scope flag."""
         result = self.run_ask(CountingProvider(), settings={**SETTINGS, "scope_in_input": True})
@@ -452,7 +443,6 @@ class InjectedFingerprintTests(AskS3Case):
     def settings(self, fingerprint, **more):
         return {**SETTINGS, "fingerprint": fingerprint, **more}
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_it_is_called_three_times_with_the_stores_path_in_todays_order(self):
         fingerprint = RecordingFingerprint(self.events, [FIRST])
         provider = self.noting_provider()
@@ -463,7 +453,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assert_ok(result, "not_found")
         self.assertEqual(provider.calls, 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_records_store_sha256_is_the_functions_value(self):
         fingerprint = RecordingFingerprint(self.events, [FIRST])
         result = self.run_ask(self.noting_provider(), settings=self.settings(fingerprint))
@@ -472,7 +461,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertNotEqual(result["store_sha256"], sha256_file(self.store_path))
         self.assert_written_and_stored(result, "submission-1")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_function_is_not_sent_to_the_provider_and_not_written_to_the_record(self):
         fingerprint = RecordingFingerprint(self.events, [FIRST])
         provider = self.noting_provider()
@@ -489,7 +477,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertNotIn(key, (self.records / f"{result['question_id']}.json").read_text())
         self.assertNotIn(key, json.dumps(self.ledger.stored_record("submission-1")))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_served_entry_is_compared_with_the_functions_value(self):
         # The entry names the function's value: the question is answered. The entry names the
         # store file's real SHA-256, which the function does not give: store_mismatch.
@@ -514,7 +501,6 @@ class InjectedFingerprintTests(AskS3Case):
                 self.assertEqual(len(fingerprint.arguments), 3)
                 self.assertEqual(self.real_fingerprint_calls, [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_tool_servers_real_fingerprint_against_a_made_up_one_is_a_mismatch(self):
         # Through the real tool server, which stamps each entry with the file's SHA-256.
         fingerprint = RecordingFingerprint(self.events, [FIRST])
@@ -530,7 +516,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
         self.assertEqual(self.real_fingerprint_calls, [], "ask called store.fingerprint itself")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_values_that_differ_between_the_three_calls_are_a_mismatch(self):
         for name, values, failure in (
             ("all three equal", [FIRST, FIRST, FIRST], None),
@@ -557,7 +542,6 @@ class InjectedFingerprintTests(AskS3Case):
                 self.assert_key_closed(self.request_key(provider))
                 self.assert_written_and_stored(result, f"values-{name}")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_oserror_from_the_first_call_is_store_unavailable_after_one_provider_request(self):
         fingerprint = RecordingFingerprint(self.events, [PermissionError("denied")])
         provider = self.noting_provider()
@@ -571,7 +555,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assert_key_closed(self.request_key(provider))
         self.assert_written_and_stored(result, "submission-1")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_oserror_from_a_later_call_is_store_unavailable_and_keeps_the_first_value(self):
         for name, values, events in (
             ("the second call", [FIRST, FileNotFoundError("gone")], ["fingerprint", "provider", "fingerprint"]),
@@ -590,7 +573,6 @@ class InjectedFingerprintTests(AskS3Case):
                 self.assertEqual(self.real_fingerprint_calls, [])
                 self.assert_written_and_stored(result, f"oserror-{name}")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_after_a_provider_error_the_function_is_not_called_again(self):
         fingerprint = RecordingFingerprint(self.events, [FIRST, SECOND, THIRD])
         provider = self.noting_provider(error=RuntimeError("provider unavailable"))
@@ -600,7 +582,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertEqual(self.events, ["fingerprint", "provider"])
         self.assertEqual(self.real_fingerprint_calls, [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_function_and_the_scope_lines_work_on_one_question(self):
         # What `filingqa ask --mode` passes (CL18): both settings at once.
         fingerprint = RecordingFingerprint(self.events, [FIRST])
@@ -615,7 +596,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assert_ok(result, "not_found")
         self.assertEqual((result["store_sha256"], result["question"]), (FIRST, QUESTION))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_first_call_comes_before_the_request_is_built(self):
         # 9.11: the record names the store even when building the request fails.
         fingerprint = RecordingFingerprint(self.events, [FIRST])
@@ -641,7 +621,6 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertEqual(self.run_ask(again, settings=self.settings(fingerprint)), first)
         self.assertEqual((self.events, again.calls), ([], 0))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_function_that_is_store_fingerprint_gives_the_record_of_no_function(self):
         def comparable(result):
             return {name: value for name, value in result.items()
@@ -683,7 +662,6 @@ class NoFunctionInjectedTests(AskS3Case):
 
         self.patch(store_module, "fingerprint", fingerprint)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_three_fingerprints_and_one_open_in_todays_order(self):
         """DELIBERATE PIN: fingerprint, the provider, fingerprint, one open, fingerprint, all
         through `store.fingerprint` looked up when it is called (10.6)."""
@@ -695,7 +673,6 @@ class NoFunctionInjectedTests(AskS3Case):
         self.assert_ok(result, "not_found")
         self.assertEqual(result["store_sha256"], sha256_file(self.store_path))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_todays_order_on_the_three_failure_paths(self):
         """DELIBERATE PIN: what today's ask does after a failure, which the tests of the injected
         function repeat: nothing more after a first fingerprint that raised; no open after a
@@ -730,7 +707,6 @@ class NoFunctionInjectedTests(AskS3Case):
                 self.assert_failed(result, failure)
                 self.assertEqual(self.events, events)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_none_is_the_same_as_no_function(self):
         """DELIBERATE PIN: I.17 ruling 1. `"fingerprint": None` uses `store.fingerprint`, three
         times, in today's order."""
@@ -744,7 +720,6 @@ class NoFunctionInjectedTests(AskS3Case):
         self.assertEqual(result["settings"], RECORDED_SETTINGS)
         self.assert_written_and_stored(result, "submission-1")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_cached_fingerprint_is_not_used_unless_it_is_given(self):
         """DELIBERATE PIN: nothing in ask reaches for `store.cached_fingerprint` by itself."""
         def forbidden(path):
@@ -757,7 +732,6 @@ class NoFunctionInjectedTests(AskS3Case):
         self.assert_ok(result, "answered")
         self.assertGreaterEqual(self.events.count("fingerprint"), 3)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_store_replaced_while_the_provider_is_out_is_still_a_mismatch(self):
         """DELIBERATE PIN: the frozen rule of 9.14, run here beside its cached twin below."""
         store_b = build_store(self.root / "b", prose_text=PROSE_B)
@@ -906,7 +880,6 @@ class CachedFingerprintRulesTests(AskS3Case):
 
     # The unchanged store.
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_unchanged_store_is_answered_and_named_by_its_real_sha256(self):
         provider, result = self.ask_served("unchanged")
         self.assert_answered_from_a(result)
@@ -914,13 +887,11 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual([entry["matched"] for entry in result["ledger"]], [True])
         self.assert_written_and_stored(result, "unchanged")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_second_question_on_the_same_store_is_answered_the_same_way(self):
         self.ask_served("first")
         provider, result = self.ask_served("second")
         self.assert_answered_from_a(result)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_with_no_tool_call_the_record_still_names_the_store(self):
         # 9.1, third rule.
         result = self.run_ask(CountingProvider(), settings=self.settings)
@@ -929,7 +900,6 @@ class CachedFingerprintRulesTests(AskS3Case):
 
     # 9.1: the store that renders is the store that served.
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_served_from_store_a_and_asked_to_render_from_store_b(self):
         provider = ScriptedThen(search_script())
         result = self.run_ask(provider, submission_id="other-store", store_path=self.store_b,
@@ -939,7 +909,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual(result["store_sha256"], self.fingerprint_b)
         self.assertNotIn(B_WORD, json.dumps(result))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_one_served_entry_naming_another_store_is_enough(self):
         def respond(request):
             self.add_entry(request, self.fingerprint_a)
@@ -951,7 +920,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assert_failed(result, "store_mismatch")
         self.assertEqual(result["store_sha256"], self.fingerprint_a)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_entry_that_was_not_served_is_not_compared(self):
         # 9.1: only entries whose disposition is `served` are compared.
         def respond(request):
@@ -966,19 +934,16 @@ class CachedFingerprintRulesTests(AskS3Case):
 
     # 9.14 and 10.5: a store replaced while the question runs.
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_new_file_renamed_into_place_after_serving_is_seen(self):
         provider, result = self.ask_served("renamed", then=lambda: self.rename_into_place(self.store_b))
         self.assertEqual(sha256_file(self.store_path), self.fingerprint_b)
         self.assert_mismatch_and_nothing_of_b(provider, result, "renamed")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_same_file_overwritten_after_serving_is_seen(self):
         provider, result = self.ask_served("overwritten", then=lambda: self.overwrite(self.store_b))
         self.assertEqual(sha256_file(self.store_path), self.fingerprint_b)
         self.assert_mismatch_and_nothing_of_b(provider, result, "overwritten")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_replaced_store_with_no_served_entry_is_still_a_mismatch(self):
         kept = self.root / "a-kept.sqlite"
         shutil.copyfile(self.store_path, kept)
@@ -997,7 +962,6 @@ class CachedFingerprintRulesTests(AskS3Case):
                 self.assertEqual(result["store_sha256"], self.fingerprint_a)
                 self.assertEqual((result["provider_calls"], result["ledger"]), (1, []))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_store_swapped_away_and_back_to_the_same_bytes_is_the_same_store(self):
         # 10.5: another file, the same bytes. A store is told apart by its fingerprint.
         kept = self.root / "a-kept.sqlite"
@@ -1011,7 +975,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual(sha256_file(self.store_path), self.fingerprint_a)
         self.assert_answered_from_a(result)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_question_asked_after_the_store_was_replaced_names_the_new_store(self):
         # The cache must not carry one store's fingerprint into a question asked of another.
         kept = self.root / "a-kept.sqlite"
@@ -1044,7 +1007,6 @@ class CachedFingerprintRulesTests(AskS3Case):
 
         return {**SETTINGS, "fingerprint": fingerprint}
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_file_renamed_into_place_just_after_the_second_fingerprint_is_a_mismatch(self):
         # Script r1c of review 09: the open that follows opens B; the fingerprint taken after
         # the open is B's.
@@ -1053,7 +1015,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual(sha256_file(self.store_path), self.fingerprint_b)
         self.assert_mismatch_and_nothing_of_b(provider, result, "swap-after-second")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_file_renamed_into_place_just_before_the_open_is_a_mismatch(self):
         real_open = store_module.open_store
         swapped = []
@@ -1070,7 +1031,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual(swapped, [True])
         self.assert_mismatch_and_nothing_of_b(provider, result, "swap-before-open")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_file_renamed_into_place_after_the_check_does_not_change_what_is_rendered(self):
         # The store ask holds open is A, and that is the one it renders.
         self.watch_open_store()
@@ -1108,7 +1068,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         ]
         self.assertEqual(served_values, ["120"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_figure_is_printed_from_the_store_that_was_open_at_the_check(self):
         """DELIBERATE PIN. A's served and rendered figure survives the rename."""
         # Store C reports another figure for the same period. It is renamed into place after
@@ -1127,7 +1086,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assert_written_and_stored(result, "figure-after-check")
         self.assert_saved_figures(result, [("120", "120")])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_figure_from_a_store_renamed_into_place_before_the_check_is_not_printed(self):
         """DELIBERATE PIN. Only A served a figure, and the failed record renders none."""
         store_c = self.build_store_c()
@@ -1143,7 +1101,6 @@ class CachedFingerprintRulesTests(AskS3Case):
 
     # 9.1, 9.7 and 9.11: a store that cannot be read.
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_missing_store_file_is_unavailable_after_one_provider_request(self):
         missing = self.root / "missing.sqlite"
         provider = CountingProvider()
@@ -1153,7 +1110,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual((provider.calls, result["provider_calls"]), (1, 1))
         self.assert_written_and_stored(result, "submission-1")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_store_path_that_is_a_folder_is_unavailable(self):
         provider = CountingProvider()
         result = self.run_ask(provider, store_path=self.root, settings=self.settings)
@@ -1161,7 +1117,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertIsNone(result["store_sha256"])
         self.assertEqual(provider.calls, 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_store_removed_after_it_served_is_unavailable_and_keeps_the_first_fingerprint(self):
         # The cache holds A's fingerprint for this path; it must not answer for a file that
         # is gone.
@@ -1172,7 +1127,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
         self.assert_written_and_stored(result, "removed")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_store_removed_between_two_questions_is_unavailable_for_the_second(self):
         first = self.run_ask(CountingProvider(), submission_id="before", settings=self.settings)
         self.assertEqual(first["store_sha256"], self.fingerprint_a)
@@ -1183,7 +1137,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertIsNone(second["store_sha256"])
         self.assertEqual(provider.calls, 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_file_that_is_not_a_store_is_unavailable_and_named_by_its_fingerprint(self):
         cases = {"text": self.root / "notes.txt", "sqlite without the tables": self.root / "other.sqlite"}
         cases["text"].write_bytes(b"this is not a store\n" * 10)
@@ -1200,7 +1153,6 @@ class CachedFingerprintRulesTests(AskS3Case):
 
     # 9.7 and 9.11: the first fingerprint is on every failed record; the order of failures.
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_failed_record_names_the_store_whatever_failed(self):
         cases = {
             "provider_error": CountingProvider(error=RuntimeError("provider unavailable")),
@@ -1212,7 +1164,6 @@ class CachedFingerprintRulesTests(AskS3Case):
                 self.assert_failed(result, failure)
                 self.assertEqual(result["store_sha256"], self.fingerprint_a)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_provider_error_is_reported_before_a_replaced_store(self):
         def respond(request):
             self.rename_into_place(self.store_b)
@@ -1222,7 +1173,6 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assert_failed(result, "provider_error")
         self.assertEqual(result["store_sha256"], self.fingerprint_a)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_replaced_store_is_reported_before_a_reply_that_is_not_the_schema(self):
         def respond(request):
             self.rename_into_place(self.store_b)
