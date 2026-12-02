@@ -136,7 +136,7 @@ def render_calc(db, item) -> dict:
                 })
         inputs.append({"role": entry["role"], "metric": entry["metric"], "rendered": rendered})
 
-    return {
+    figure = {
         "kind": "calc",
         "value": item["value"],
         "unit": item["unit"],
@@ -152,6 +152,12 @@ def render_calc(db, item) -> dict:
         "sec_url": _sec_url(sec_url),
         "inputs": inputs,
     }
+    # A figure with more than one route names the route it took, e.g.
+    # "EBITDA (from pre-tax income)"; other calculations carry neither key.
+    for field in ("label", "basis"):
+        if field in item:
+            figure[field] = item[field]
+    return figure
 
 
 def render_text(db, item, start=None, end=None) -> dict:
