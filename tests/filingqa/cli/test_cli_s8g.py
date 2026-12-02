@@ -103,7 +103,9 @@ class WorkflowFilingTests(unittest.TestCase):
         self.assertNotIn("filings", ask_settings)
         self.assertNotIn("filings", ask_settings["retrieve"])
         self.assertEqual({k: v for k, v in settings.items() if k != "filings"}, {
-            "needs_model": "none", "judge_model": "none", "enough_model": "none", "candidates": 7,
+            "needs_model": "claude-opus-5-5", "judge_model": "claude-opus-5-5",
+            "enough_model": "claude-opus-5-5", "candidates": 7,
+            "helpers": {"on": True, "reason": "key", "daily_limit_usd": "20", "note": None},
             "bounds": {"candidate_searches": 3, "companies": 8, "cost_usd": "0.75",
                        "needs_per_company": 4, "per_company": 6, "rounds": 2, "seconds": 60},
             "budget": {"max_tool_calls": 4, "max_result_chars": 12345, "per_call": 32000,
