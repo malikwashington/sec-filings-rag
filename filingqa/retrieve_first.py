@@ -415,7 +415,9 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
-            if counts[ticker] >= bounds.needs_per_company:
+            if need.get("standard") is True:
+                allowed.append(ticker)
+            elif counts[ticker] >= bounds.needs_per_company:
                 needs.setdefault("dropped", []).append({
                     "need": need["id"],
                     "company": ticker,
@@ -937,6 +939,10 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
         if row["state"] not in {"partly", "not_met"} or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
+        if need.get("standard") is True:
+            enough["dropped"].append(row.copy())
+            row["next"] = None
+            continue
         tickers = _need_targets(state, need) if ticker is None else [ticker]
         key = (need_id, ticker)
         if key in retries:
