@@ -24,7 +24,7 @@ _DEFAULT_FORMS = ("10-K", "10-Q")
 _DEFAULT_LIMITS = {"max_tickers": 12, "max_question_chars": 500, "max_period_chars": 40}
 _ASK_BODY_LIMIT = 16_384
 _LINEAGE_BODY_LIMIT = 2_097_152
-_ASK_FIELDS = {"question", "tickers", "forms", "period", "submission_id"}
+_ASK_FIELDS = {"question", "tickers", "forms", "period", "submission_id", "rounds"}
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
@@ -246,8 +246,16 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
         elif not isinstance(submission_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", submission_id):
             return error("bad_submission_id", "Use 8 to 64 letters, digits or hyphens for the submission ID.")
 
+        rounds = value.get("rounds")
+        if rounds is not None and (type(rounds) is not int or not 1 <= rounds <= 5):
+            return error("bad_rounds", "Choose from 1 to 5 rounds.")
+
+        scope = Scope(tuple(tickers), tuple(forms))
         try:
-            asker.start(question, Scope(tuple(tickers), tuple(forms)), submission_id)
+            if rounds is None:
+                asker.start(question, scope, submission_id)
+            else:
+                asker.start(question, scope, submission_id, rounds=rounds)
         except ValueError:
             return error("submission_reused", "This submission ID already belongs to another question or scope.", 409)
         except Busy:
