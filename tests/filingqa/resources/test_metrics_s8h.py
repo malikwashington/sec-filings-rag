@@ -1,4 +1,4 @@
-"""Shipped label rules for net capital spending and stock incentive plans (MJA, MJB)."""
+"""Net capital spending stays refused under G3. Stock incentive plans qualify under MJ15."""
 import hashlib
 import json
 import tempfile
@@ -25,7 +25,8 @@ class LabelRuleTests(unittest.TestCase):
                               expected)
 
     def test_net_capex_labels(self):
-        self.assert_labels("capex", True, [
+        """DELIBERATE PIN. G3 refuses the net spending lines from ADI, HPQ, STT, TSLA and HIG."""
+        self.assert_labels("capex", False, [
             ADI_LABEL,
             "Investment in property, plant and equipment, net",
             "Purchases of premises and equipment, net",
@@ -68,7 +69,7 @@ class LabelRuleTests(unittest.TestCase):
         self.assert_labels("interest_expense", False, ["Interest expense, net (F)", "Interest expense, net"])
 
     def test_existing_capex_and_compensation_labels(self):
-        """DELIBERATE PIN. Both edits preserve the established ways to name each measure."""
+        """DELIBERATE PIN. Established capex and compensation labels still qualify."""
         self.assert_labels("capex", True, ["Capital spending", "Payments to acquire property and equipment"])
         self.assert_labels("stock_compensation", True, ["Share-based compensation", "Noncash compensation"])
 
@@ -82,7 +83,7 @@ class LabelRuleTests(unittest.TestCase):
 
 class CashFlowFigureTests(unittest.TestCase):
     def assert_figure(self, metric, accession, ticker, start, end, filed, caption, heading, label,
-                      tag, printed, outflow=False):
+                      tag, printed, *, outflow=False, cause=None):
         # Keep one real period, its printed sign, and the section that contains the selected row.
         number = f'<ix:nonFraction name="{tag}" contextRef="current" unitRef="usd" scale="3">{printed}</ix:nonFraction>'
         if outflow:
@@ -103,14 +104,16 @@ class CashFlowFigureTests(unittest.TestCase):
             "SELECT fact_id, ordinal FROM fact JOIN fact_figure USING (fact_id) WHERE name = ?", (tag,)
         )
         self.assertEqual(meaning.check(db, facts.load_metrics(METRICS_FILE)[metric], fact_id),
-                         {"ok": True, "cause": None, "label": label, "ordinal": ordinal})
+                         {"ok": cause is None, "cause": cause, "label": label,
+                          "ordinal": ordinal if cause is None else None})
 
     def test_adi_capex(self):
+        """DELIBERATE PIN. ADI's tagged investing outflow is refused on its printed net label."""
         self.assert_figure(
             "capex", "0000006281-26-000089", "ADI", "2025-11-02", "2026-10-31", "2026-11-24",
             "ANALOG DEVICES, INC. CONSOLIDATED STATEMENTS OF CASH FLOWS",
             "Cash flows from investing activities:", ADI_LABEL,
-            "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "732,910", outflow=True,
+            "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "732,910", outflow=True, cause="label mismatch",
         )
 
     def test_wrb_stock_compensation(self):
