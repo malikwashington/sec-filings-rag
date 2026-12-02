@@ -28,15 +28,11 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if [ -n "$PR_HEAD" ]; then
             range="$PR_BASE..$PR_HEAD"
-          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
-            range="$PUSH_BEFORE..$GITHUB_SHA"
           else
-            # A new branch, or a forced push whose old tip is gone: check everything not on the default branch.
             range="origin/$DEFAULT_BRANCH..$GITHUB_SHA"
           fi
           sh scripts/ci/one_file_per_commit.sh "$range"
