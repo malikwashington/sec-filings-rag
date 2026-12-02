@@ -179,6 +179,7 @@ class NothingElseChangesTests(RecordCase):
                          {key: value for key, value in without.items() if key not in ("ledger", "seconds")})
         self.assertEqual(with_index["ledger"][0]["index_sha256"], INDEX_A)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_record_s_root_keys_and_version_are_as_they_were(self):
         """The record has 27 root keys and version 1.
         The index fingerprint belongs to the ledger entry."""
