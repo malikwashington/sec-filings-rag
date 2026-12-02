@@ -15,7 +15,7 @@ from tests.support.s1 import ISO4217, UNIT_DECLARATIONS, XBRLI, make_corpus, mak
 ACC = "0000063908-26-000035"
 G = "us-gaap:"
 CALC_KEYS = {"kind", "handle", "ticker", "metric", "span", "period_start", "period_end",
-             "unit", "value", "rule", "version", "places", "accession", "filed", "inputs"}
+             "unit", "value", "rule", "version", "places", "accession", "filed", "inputs", "label", "basis"}
 TAGGED_KEYS = {"kind", "handle", "ticker", "metric", "span", "period_start", "period_end",
                "unit", "value", "tag", "rule", "accession", "filed", "restated_in"}
 
@@ -48,7 +48,6 @@ def make_store(root):
 
 
 class ToolsBackS4Tests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_calculated_and_instant_results_cross_call_payload_and_handles(self):
         with tempfile.TemporaryDirectory() as folder:
             db = make_store(Path(folder))
