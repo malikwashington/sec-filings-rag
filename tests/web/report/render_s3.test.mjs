@@ -1179,17 +1179,29 @@ describe('renderLineage (RN11)', () => {
 });
 
 describe('renderBody (RN12)', () => {
-  test('the parts come in the order of C6', () => {
-    const record = rich((changed) => {
+  function twoCompanies(change = () => {}) {
+    const record = rich(change);
+    record.sections[0].blocks[1].parts[1].rendered.company = 'ZZCO';
+    record.sections[2].blocks[0].parts[1].rendered.company = 'AACO';
+    record.resolution = {v: 1, table_sha256: 'a'.repeat(64), sectors: [], not_in_corpus: [], companies: [
+      {ticker: 'ZZCO', name: 'Zed Co', how: 'ticker', text: 'ZZCO'},
+      {ticker: 'AACO', name: 'Ace Co', how: 'ticker', text: 'AACO'},
+    ]};
+    return record;
+  }
+
+  test('the parts come in the order of C6 with claims grouped by company', () => {
+    const record = twoCompanies((changed) => {
       changed.outcome = 'partial';
       changed.not_found = [{reason: 'period not covered', subject: 'ZZCO', wording: 'x'}];
       changed.rejected = [{section: 0, block: 9, reason: 'literal_number', parts: [{text: 'REJECTED-TEXT'}]}];
     });
     const html = render.renderBody(record);
-    inOrder(html, ['RICH QUESTION', 'Partly answered', 'Companies:', 'Alpha ', 'Words: ', ' then ', 'Said: ',
+    inOrder(html, ['RICH QUESTION', 'Partly answered', 'Companies:', 'Alpha ', 'Words: ', 'Also ', 'Said: ', ' then ',
                    'Figures cited', 'The filings in scope do not cover that period.', 'Left out:', 'Filings cited',
                    'Data lineage', 'id="L1"', 'What was looked up']);
-    inOrder(words(html), ['Summary', 'Alpha', 'Figures', 'then', 'Discussion', 'Said:', 'Figures cited', 'Not found',
+    inOrder(words(html), ['Summary', 'Alpha', 'Ace Co (AACO)', 'Also', 'Said:', 'Across companies', 'then',
+                          'Figures cited', 'Not found',
                           'Left out:', 'Filings cited', 'Data lineage', 'What was looked up']);
     for (const once of ['Figures cited', 'Filings cited', 'Data lineage', 'What was looked up', 'Left out:']) {
       assert.equal(count(words(html), once), 1, once);
@@ -1287,10 +1299,12 @@ describe('renderBody (RN12)', () => {
   });
 
   test('every figure and quotation is rendered as renderReport renders it, then a superscript [n] to #L<n>', () => {
-    for (const record of [fixture, rich()]) {
+    for (const record of [fixture, twoCompanies()]) {
       const html = render.renderBody(record);
+      const cited = render.citations(record);
+      const ordered = record === fixture ? cited : [1, 2, 3, 6, 7, 4, 5].map(n => cited[n - 1]);
       let from = 0;
-      for (const citation of render.citations(record)) {
+      for (const citation of ordered) {
         const piece = citation.rendered.kind === 'fact' ? renderFact(citation.rendered) : renderText(citation.rendered);
         const at = html.indexOf(piece, from);
         assert.ok(at >= 0, `citation ${citation.n} is rendered in place, in order`);
@@ -1308,11 +1322,11 @@ describe('renderBody (RN12)', () => {
   });
 
   test('each [n] in the answer leads to the lineage row of that very citation', () => {
-    const record = rich();
+    const record = twoCompanies();
     const html = render.renderBody(record);
     const answer = html.slice(0, html.indexOf('Figures cited'));
     const numbers = [...answer.matchAll(/<sup\b[^>]*>([\s\S]*?)<\/sup>/g)].map((match) => anchors(match[1])[0].href);
-    assert.deepEqual(numbers, ['#L1', '#L2', '#L3', '#L4', '#L5', '#L6', '#L7']);
+    assert.deepEqual(numbers, ['#L1', '#L2', '#L3', '#L6', '#L7', '#L4', '#L5']);
     const rows = render.lineageRows(record);
     for (const row of rows) {
       const shown = rowById(html, `L${row.n}`);
@@ -1322,12 +1336,16 @@ describe('renderBody (RN12)', () => {
   });
 
   test('a claim is a paragraph under its section\'s fixed title, never under words from the record', () => {
-    const titled = (kind) => words(render.renderBody(rich((record) => {
-      record.sections = [{kind, blocks: [record.sections[0].blocks[0]]}];
+    const titled = (kind, crossCompany) => words(render.renderBody(rich((record) => {
+      const claim = record.sections[0].blocks[0];
+      if (!crossCompany) claim.parts[3].rendered.company = claim.parts[1].rendered.company;
+      record.sections = [{kind, blocks: [claim]}];
     })));
     const titles = {summary: 'Summary', figures: 'Figures', discussion: 'Discussion', comparison: 'Comparison'};
     for (const [kind, title] of Object.entries(titles)) {
-      assert.match(titled(kind), new RegExp(`\\b${title} Alpha\\b`), kind);
+      assert.match(titled(kind, false), new RegExp(`\\b${title} Alpha\\b`), kind);
+      const groupedTitle = kind === 'summary' ? 'Summary' : 'Across companies';
+      assert.match(titled(kind, true), new RegExp(`\\b${groupedTitle} Alpha\\b`), kind);
     }
     const html = render.renderBody(rich());
     assert.equal([...html.matchAll(/<p\b[^>]*>(?=Alpha |Words: |Also |Said: )/g)].length, 4);
