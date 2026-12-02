@@ -13,9 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import check, receipt, record, store, tools
-from filingqa.ledger import Ledger
-from tests.support.s1 import ACC2, make_corpus, make_filing
+from filingqa import check, receipt, record, store, tools  # noqa: E402
+from filingqa.ledger import Ledger  # noqa: E402
+from tests.support.s1 import ACC2, make_corpus, make_filing  # noqa: E402
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 NODE = shutil.which("node")
