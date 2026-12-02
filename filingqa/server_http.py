@@ -198,9 +198,11 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             return error("bad_question", "Enter a question within the character limit.")
 
         tickers = value.get("tickers")
+        if tickers is None:
+            tickers = []
         if (
             not isinstance(tickers, list)
-            or not 1 <= len(tickers) <= limits["max_tickers"]
+            or len(tickers) > limits["max_tickers"]
             or any(not isinstance(ticker, str) or _SURROGATE.search(ticker) for ticker in tickers)
             or len(set(tickers)) != len(tickers)
         ):
