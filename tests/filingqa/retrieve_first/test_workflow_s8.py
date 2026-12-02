@@ -657,10 +657,12 @@ class SelectionTests(WorkflowCase):
         self.workflow(helpers=helpers, enough_model="none")
         self.assertFalse(helpers.calls["enough"])
         enough = self.trace["rounds"][0]["enough"]
-        self.assertEqual((enough["status"], enough["verdict"], self.trace["stopped"]), ("code", "enough", "enough"))
-        self.assertCountEqual([(r["id"], r["state"]) for r in enough["needs"]], [("n1", "partly"), ("n2", "met")])
-        self.assertEqual(self.trace["unmet"], [])
-        self.assertEqual(self.sent.split(MISSING)[1].strip(), "(none)")
+        self.assertEqual((enough["status"], enough["verdict"]), ("code", "gather_more"))
+        self.assertCountEqual([(r["id"], r["state"]) for r in enough["needs"]], [("n1", "not_met"), ("n2", "met")])
+        # The refetch rule gives "office exposure" again. RF9 requires a different query.
+        self.assertEqual(self.trace["stopped"], "nothing_new")
+        self.assertEqual(self.trace["unmet"], [dict(need="n1", ticker="ZX", topic=TOPIC, metric=None)])
+        self.assertEqual(self.sent.split(MISSING)[1].strip(), "ZX: " + TOPIC)
 
     def test_code_enough_status_without_a_value_leaves_the_fact_unmet(self):
         missing = need(kind="fact", metric="capex", topic=None, period="2026-01-25")
