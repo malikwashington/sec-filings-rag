@@ -832,8 +832,7 @@ def _enough_estimate(model, question, needs, evidence, round_no, rounds_left, ru
         "question": question,
         "needs": {
             need["id"]: {**{key: value for key, value in need.items() if key != "id"},
-                         "evidence": [item for item in evidence[need["id"]]
-                                      if item.get("grade") != "not relevant"]}
+                         "evidence": evidence[need["id"]]}
             for need in needs
         },
         "round_no": round_no,
@@ -863,6 +862,35 @@ def _sufficiency_by_company(state, evidence, rounds_left=0, fallback_topic=""):
             enough = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)
             rows.extend((ticker, row) for row in enough["needs"])
     return rows
+
+
+def _apply_rejected_passage_sufficiency(state, enough, evidence, rounds_left):
+    if enough["status"] != "scored":
+        return set()
+    passages = {need["id"]: need for need in state["needs"]["items"] if need["kind"] == "passage"}
+    overridden = set()
+    for row in enough["needs"]:
+        need_id = row["id"]
+        need = passages.get(need_id)
+        if need is None:
+            continue
+        for ticker in _need_targets(state, need):
+            grades = [item.get("grade") for item in evidence[need_id] if item["ticker"] == ticker]
+            if grades and all(grade == "not relevant" for grade in grades):
+                break
+        else:
+            continue
+        if row["state"] == "met":
+            overridden.add(need_id)
+        row["state"] = "not_met"
+        if rounds_left and row["next"] is None and need["topic"] is not None:
+            query = model_steps.refetch_query(need["topic"])
+            if not model_steps._already_searched(query, need_id, evidence):
+                row["next"] = {"action": "search", "value": query}
+    if enough["verdict"] == "enough" and overridden:
+        enough["verdict"] = "gather_more"
+        enough["overridden"] = enough["verdict"] != enough["model_verdict"]
+    return overridden
 
 
 def _retry_actions(state, enough, evidence, bounds, company_rows=None):
@@ -928,6 +956,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     fact_calls = []
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
     seen = set()
+    retried_rejected_need = False
     limit = min(bounds.rounds, 2)
     model = state["settings"]["enough_model"]
     use_model = bool(model and model != "none")
@@ -951,19 +980,26 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         set_step("enough")
         round_no = round_state["n"]
         rounds_left = max(0, limit - round_no)
-        estimate = (_enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric)
-                    if use_model else 0)
+        estimate = 0
+        if use_model:
+            model_evidence = {**evidence, **{
+                need["id"]: [item for item in evidence[need["id"]] if item.get("grade") != "not relevant"]
+                for need in needs
+            }}
+            estimate = _enough_estimate(model, question, needs, model_evidence, round_no, rounds_left, rubric)
         cost = Decimal(state["cost_usd"])
         ceiling = Decimal(bounds.cost_usd)
         expired = clock() - started >= bounds.seconds
         if expired or cost + estimate > ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
         company_rows = None
+        rejected_needs = set()
         if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
         elif use_model and not state.get("_gather_stopped"):
-            enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
+            enough = model_steps.enough(helpers, model, question, needs, model_evidence, round_no, rounds_left, rubric)
+            rejected_needs = _apply_rejected_passage_sufficiency(state, enough, evidence, rounds_left)
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
@@ -988,6 +1024,9 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
             break
+        if retried_rejected_need and not new_handles - seen:
+            state["stopped"] = "nothing_new"
+            break
         expired = clock() - started >= bounds.seconds
         if expired or cost >= ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
@@ -995,11 +1034,14 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if not rounds_left:
             state["stopped"] = "bounds"
             break
-        if not new_handles - seen:
+        if not new_handles - seen and not rejected_needs:
             state["stopped"] = "nothing_new"
             break
         actions = _retry_actions(state, enough, evidence, bounds, company_rows)
-        if not actions:
+        retried_rejected_need = any(
+            action["need"] in rejected_needs and action["tool"] == "search_text" for action in actions
+        )
+        if not actions or (not new_handles - seen and not retried_rejected_need):
             state["stopped"] = "nothing_new"
             break
         seen.update(new_handles)
