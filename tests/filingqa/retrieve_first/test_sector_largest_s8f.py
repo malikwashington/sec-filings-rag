@@ -325,7 +325,6 @@ class SectorScopeTests(unittest.TestCase):
         self.assertNotIn("largest", trace["scope"])
         self.assertEqual([(call["tool"], call["need"]) for call in calls], [("search_text", None)])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_large_sector_budget_includes_thirteen_sizing_calls(self):
         members = [f"C{i:02}" for i in range(1, 14)]
         resolution = {"companies": [], "sectors": [{"tickers": members}]}
@@ -333,7 +332,7 @@ class SectorScopeTests(unittest.TestCase):
             budget = rf.workflow_budget(SimpleNamespace(), "Which Semiconductors?", [], rf.Bounds())
         self.assertEqual(budget, {
             "companies": 8, "candidate_searches": 3,
-            "max_tool_calls": 88, "max_result_chars": 2816000,
+            "max_tool_calls": 160, "max_result_chars": 5120000,
         })
 
     def test_pharma_example_keeps_large_companies_over_viatris_and_incyte(self):
