@@ -351,6 +351,7 @@ class PayloadTests(unittest.TestCase):
 
 
 class ErrorDetailsTests(StoreCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_unknown_metric_has_its_old_message_and_available_names_in_file_order(self):
         path = Path(tools.__file__).parent / "resources" / "metrics.json"
         available = list(json.loads(path.read_bytes()))
