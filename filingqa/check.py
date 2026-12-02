@@ -120,11 +120,19 @@ def _reference_reason(claim: dict, evidence: dict[str, dict]) -> str | None:
     return None
 
 
-_LITERAL_NUMBER = re.compile(
-    r"[0-9]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+_NUMBER_WORD = (
+    r"(?!one-(?:time|offs?)\b)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
     r"nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
-    r"hundred|thousand|million|billion|trillion|half|double|triple|percent)\b",
+    r"hundred|thousand|million|billion|trillion|half|double|triple|percent)"
+)
+_UNSIGNED_FIGURE = r"[$£€¥]?(?:[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?|\.[0-9]+)"
+_LITERAL_NUMBER = re.compile(
+    rf"(?:(?P<figure>[-+]?{_UNSIGNED_FIGURE})|"
+    rf"(?P<word>\b{_NUMBER_WORD}(?:-{_NUMBER_WORD})*\b))"
+    r"(?P<suffix>(?:\s+(?:hundred|thousand|million|billion|trillion)\b)*"
+    r"(?:\s*%|\s+(?:percent|dollars?|euros?|pounds?|yen|shares?|basis\s+points?)\b)?)"
+    rf"(?:-(?={_UNSIGNED_FIGURE}))?",
     re.IGNORECASE,
 )
 
@@ -132,7 +140,7 @@ _LITERAL_NUMBER = re.compile(
 _COMPANY_COUNT_WORDS = "two three four five six seven eight nine ten eleven twelve".split()
 
 
-def _has_literal_number(claim: dict, company_count: int | None) -> bool:
+def _literal_numbers(claim: dict, company_count: int | None) -> list[str]:
     count_phrase = None
     if company_count is not None and 2 <= company_count <= 12:
         word = _COMPANY_COUNT_WORDS[company_count - 2]
@@ -140,25 +148,27 @@ def _has_literal_number(claim: dict, company_count: int | None) -> bool:
             rf"\b(?:all|the|these|those|each\s+of\s+the)\s+{word}\b", re.IGNORECASE
         )
 
+    matched = []
     for part in claim["parts"]:
         if "text" not in part:
             continue
         text = part["text"]
         if count_phrase is not None:
             text = count_phrase.sub(" ", text)
-        if _LITERAL_NUMBER.search(text) is not None:
-            return True
-    return False
+        for match in _LITERAL_NUMBER.finditer(text):
+            figure, word, suffix = match.groups()
+            matched.append((figure if figure is not None else word.lower()) + suffix)
+    return matched
 
 
-def _has_literal_quote(claim: dict) -> bool:
+def _literal_quote(claim: dict) -> str | None:
     for part in claim["parts"]:
         if "text" not in part:
             continue
         text = part["text"]
         for index, character in enumerate(text):
             if character in '"“”‘':
-                return True
+                return character
             if character not in "'’":
                 continue
             between_letters = (
@@ -174,8 +184,8 @@ def _has_literal_quote(claim: dict) -> bool:
                 and text[index + 2].isalpha()
             )
             if not (between_letters or plural_possessive):
-                return True
-    return False
+                return character
+    return None
 
 
 def _levenshtein(word: str, expected: str) -> int:
@@ -250,11 +260,14 @@ def check(reply: object, evidence: dict[str, dict], spelling=None, *, company_co
         kept = []
         for block_index, claim in enumerate(section["blocks"]):
             reason = _reference_reason(claim, evidence)
+            details = {}
             if reason is None:
-                if _has_literal_number(claim, company_count):
+                if matched := _literal_numbers(claim, company_count):
                     reason = "literal_number"
-                elif _has_literal_quote(claim):
+                    details = {"matched": matched}
+                elif quote := _literal_quote(claim):
                     reason = "literal_quote"
+                    details = {"quote": quote}
 
             if reason is None:
                 if candidates:
@@ -268,6 +281,7 @@ def check(reply: object, evidence: dict[str, dict], spelling=None, *, company_co
                     "block": block_index,
                     "reason": reason,
                     "parts": claim["parts"],
+                    **details,
                 })
 
         if kept:
