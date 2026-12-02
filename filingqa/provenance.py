@@ -154,7 +154,7 @@ def setup(asker, server_setups) -> dict:
     return {"fingerprint": fingerprint, "parts": parts, "errors": errors}
 
 
-def sources(db, sections, fetch_times) -> list:
+def sources(db, sections, fetch_times, source_digests=None) -> list:
     if db is None:
         return []
 
@@ -192,10 +192,27 @@ def sources(db, sections, fetch_times) -> list:
                     errors[field] = "the stored URL is not an SEC HTTPS address"
                 else:
                     values[field] = value
+        canonical_field = "document_canonical_sha256"
+        canonical_sha256 = None
+        document_sha256 = values["document_sha256"]
+        if source_digests is None:
+            errors[canonical_field] = "no source digests given"
+        elif source_digests["reason"] is not None:
+            errors[canonical_field] = source_digests["reason"]
+        elif (entry := source_digests["filings"].get(accession)) is None:
+            errors[canonical_field] = "not in the source digests file"
+        elif document_sha256 is None or document_sha256 != entry["document_sha256"]:
+            errors[canonical_field] = "the source digests file names another document"
+        else:
+            canonical_sha256 = entry["canonical_sha256"]
+
         errors["fetched_at"] = "fetch time was not recorded when this corpus was fetched"
         result.append({
             "accession": accession,
-            **values,
+            "sec_url": values["sec_url"],
+            "document_sha256": document_sha256,
+            canonical_field: canonical_sha256,
+            "extraction_sha256": values["extraction_sha256"],
             "fetched_at": None,
             "fetched_at_basis": None,
             "errors": errors,
