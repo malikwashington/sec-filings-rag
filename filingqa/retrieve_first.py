@@ -62,6 +62,34 @@ class Bounds:
         return self.rounds
 
 
+def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> dict:
+    candidate_searches = 0
+    if scope_tickers:
+        company_count = len(scope_tickers)
+    else:
+        resolution = companies.resolve(table, question)
+        if resolution["companies"]:
+            company_count = len(resolution["companies"])
+        elif resolution["sectors"]:
+            company_count = len({
+                ticker for sector in resolution["sectors"] for ticker in sector["tickers"]
+            })
+            if company_count > bounds.companies:
+                candidate_searches = bounds.candidate_searches
+        else:
+            company_count = bounds.companies
+            candidate_searches = bounds.candidate_searches
+
+    company_count = min(company_count, bounds.companies)
+    max_tool_calls = candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    return {
+        "companies": company_count,
+        "candidate_searches": candidate_searches,
+        "max_tool_calls": max_tool_calls,
+        "max_result_chars": max_tool_calls * per_call,
+    }
+
+
 def new_state(question, scope_tickers, forms):
     bounds = Bounds()
     tickers = list(scope_tickers)
