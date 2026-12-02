@@ -61,7 +61,7 @@ class HelperDailyLimitTests(s8.CommandCase):
                     options.reset_mock()
                     self.workflow(command)
                     args = options.call_args.args[0]
-                    self.assertIsNone(getattr(args, "helper_daily_limit", None))
+                    self.assertIsNone(args.helper_daily_limit)
 
     def test_explicit_limit_below_spend_records_the_fallback(self):
         """DELIBERATE PIN. Both commands expose the same normalized fallback and disable all steps."""
