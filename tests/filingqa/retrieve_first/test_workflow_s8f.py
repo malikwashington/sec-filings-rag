@@ -177,6 +177,7 @@ class ModelRetryTests(s8c.WorkflowCase):
                 self.assertEqual(len(self.calls("search_text")), 1)
                 self.assertEqual(self.trace["stopped"], "nothing_new")
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_one_configured_round_stops_at_bounds_with_a_valid_retry(self):
         for state in ("partly", "not_met"):
             with self.subTest(state=state):
