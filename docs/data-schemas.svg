@@ -6,9 +6,9 @@
     </marker>
   </defs>
   <rect x="0" y="0" width="2180" height="2538" fill="#FAFAF7"/>
-  <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: data schemas</text>
-  <text x="40" y="74" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Every SQLite table with its columns, types and keys, from the CREATE statements on main. PK = primary key column. FK = declared REFERENCES. → = joins on this column (not declared).</text>
-  <text x="40" y="96" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Dashed boxes are a virtual table or a view. Types are SQLite declared types; TEXT columns marked JSON hold canonical JSON.</text>
+  <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: data schemas (SEC 10-K/10-Q question answering)</text>
+  <text x="40" y="74" font-size="16" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">What the system stores: every SQLite database (the store, the ledger, the build-time catalog) with its tables, columns, types and keys, and the vector index file layout.</text>
+  <text x="40" y="98" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">From the CREATE statements on main. PK = primary key column. FK = declared REFERENCES. → = joins on this column (not declared). Dashed boxes: a virtual table or a view. TEXT columns marked JSON hold canonical JSON.</text>
   <rect x="20" y="120" width="2140" height="768" rx="8" fill="#EEF2F6" stroke="none"/>
   <text x="40" y="150" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">store.sqlite  (filingqa/store.py)  written once by filingqa load, then opened read-only</text>
   <text x="40" y="174" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4,507 filings of 228 companies, 13 GB. Filled from the checked extraction JSON and from catalog.sqlite (company names, form, dates, sec.gov URL). Nothing in it is edited after loading.</text>
