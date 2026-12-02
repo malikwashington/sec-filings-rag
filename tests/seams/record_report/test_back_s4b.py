@@ -16,6 +16,7 @@ class TableRows(HTMLParser):
         super().__init__()
         self.tables = []
         self.cell = None
+        self.titles = []
 
     def handle_starttag(self, tag, attrs):
         if tag == "table":
@@ -24,6 +25,7 @@ class TableRows(HTMLParser):
             self.tables[-1].append([])
         elif tag in ("td", "th"):
             self.cell = []
+            self.titles.append(dict(attrs).get("title"))
 
     def handle_data(self, data):
         if self.cell is not None:
@@ -37,7 +39,6 @@ class TableRows(HTMLParser):
 
 @unittest.skipUnless(NODE, "record/report consumer needs Node.js")
 class RecordReportBackS4bTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_present_null_and_older_missing_labels_in_figures_and_lineage(self):
         # The angle brackets are printed text. Treating them as markup loses part
         # of the label when HTMLParser reads the reader-visible table cell.
@@ -63,8 +64,13 @@ class RecordReportBackS4bTests(unittest.TestCase):
                                   (saved["sections"][0]["blocks"][1]["parts"][1]["ref"], "")])
                 parsed = TableRows()
                 parsed.feed(html)
-                table, = [rows for rows in parsed.tables if rows and "As printed" in rows[0]]
+                table, = [rows for rows in parsed.tables if rows and "Value source" in rows[0]]
                 headers, values = table
-                self.assertEqual(len(headers), 9)
-                self.assertEqual(headers[headers.index("As printed") + 1], "Printed label")
-                self.assertEqual(values[headers.index("Printed label")], expected)
+                # The figures table no longer has a label column; the printed label is in the
+                # value cell's hover text, after the figure itself, and only when there is one.
+                self.assertEqual(headers, ["Company", "Measure", "Period", "Value", "Value source", "Source", "Lineage"])
+                hover = next(title for title in parsed.titles if title and "NVDA" in title)
+                if expected in ("", "not recorded"):
+                    self.assertNotIn("printed as", hover)
+                else:
+                    self.assertIn(f'printed as "{expected}"', hover)
