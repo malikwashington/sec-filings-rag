@@ -882,8 +882,8 @@ class ScoreIndexTests(CliCase):
 # CL17: serve-mcp --index --embedder --mode --collapse --keep --drop-names --read-period
 # ---------------------------------------------------------------------------------------
 def build_app_of_mc7(store_path, ledger, bearer_token, clock=None, settings=None, index_path=None,
-                     **unknown):
-    """The arguments of build_app as MC7 states them; never run."""
+                     companies=None, soft_stop=False, quota=False, **unknown):
+    """The MC7 and CL29 build_app arguments captured by the recorder; never run."""
 
 
 class ServeMcpSettingsTests(CliCase):
