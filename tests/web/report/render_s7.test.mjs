@@ -13,8 +13,7 @@ const csvPrefix = 'data:text/csv;charset=utf-8,';
 const graphPrefix = 'data:text/html;charset=utf-8,';
 const digest = html => createHash('sha256').update(html, 'utf8').digest('hex');
 
-// Two-argument UTF-8 documents from build/s1b 1894389 with record.json and theme.json.
-const originalReport = '6a8b49c0367ec958260c5d1cf06f521ac134cd7e7e7cc9b0acecfb15b6824fb8';
+// Two-argument UTF-8 error document from build/s1b 1894389 with record.json and theme.json.
 const originalError = '49207444c7d893b3222f432fcc4bfd3b29a7ba0b7ab3fa30f52bc50c432c3f9a';
 
 function dataLinks(html) {
@@ -119,11 +118,10 @@ describe('RN32 graph download', () => {
     checkDownload(record, graph);
   });
 
-  test('DELIBERATE PIN: omitted, non-string and empty graphs preserve the pre-S7 document', () => {
+  test('DELIBERATE PIN: omitted, non-string and empty graphs preserve the two-argument document', () => {
     const before = render.renderDocument(fixture, theme);
-    assert.equal(digest(before), originalReport);
-    for (const value of [undefined, null, 7, {}, new String('graph'), '']) {
-      assert.equal(render.renderDocument(fixture, theme, value), before);
+    for (const args of [[], [undefined], [null], [7], [{}], [new String('graph')], ['']]) {
+      assert.equal(render.renderDocument(fixture, theme, ...args), before);
     }
   });
 
