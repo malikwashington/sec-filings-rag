@@ -230,3 +230,120 @@ def needs(client_call, model, question, resolution, metrics, labels, forms, rubr
         "unknown_metrics": unknown, "scope_hint": scope, "usage": reply["usage"],
         "cost_usd": reply["cost_usd"], "reason": reason,
     }
+
+
+_ENOUGH_STATES = ("met", "partly", "not_met")
+_ENOUGH_VERDICTS = ("enough", "gather_more", "cannot_answer")
+
+
+def _enough_evidence(items):
+    for item in items:
+        if "text" not in item:
+            yield item
+        elif item.get("grade") in _JUDGE_GRADES:
+            yield {**item, "text": item["text"][:300]}
+
+
+def _readable_enough(value):
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"needs", "verdict"}
+        and value["verdict"] in _ENOUGH_VERDICTS
+        and isinstance(value["needs"], list)
+        and all(
+            isinstance(row, dict)
+            and row.keys() == {"id", "state", "next"}
+            and isinstance(row["id"], str)
+            and row["state"] in _ENOUGH_STATES
+            for row in value["needs"]
+        )
+    )
+
+
+def _valid_enough_action(suggestion, need_id, evidence_by_need):
+    if not isinstance(suggestion, dict) or suggestion.keys() != {"action", "value"}:
+        return False
+    action, value = suggestion["action"], suggestion["value"]
+    if action == "give_up":
+        return value is None or isinstance(value, str)
+    if not isinstance(value, str):
+        return False
+    if action == "search":
+        return 2 <= len(value) <= 80 and not any(
+            entry["need"] == need_id and entry["tool"] == "search_text"
+            and entry["arguments"]["query"] == value
+            for entry in evidence_by_need.get("actions", ())
+        )
+    if action == "other_period":
+        return read_period(value) is not None
+    if action == "other_form":
+        return value in evidence_by_need.get("scope", {}).get("forms", ()) and not any(
+            item.get("form") == value for item in evidence_by_need.get(need_id, ())
+        )
+    return False
+
+
+def enough(client_call, model, question, needs, evidence_by_need, round_no, rounds_left, rubric) -> dict:
+    user = canonical({
+        "question": question,
+        "needs": {
+            need["id"]: {
+                **{key: value for key, value in need.items() if key != "id"},
+                "evidence": list(_enough_evidence(evidence_by_need.get(need["id"], ()))),
+            }
+            for need in needs
+        },
+        "round_no": round_no,
+        "rounds_left": rounds_left,
+    }).decode("utf-8")
+    reply = client_call(model, rubric["text"], user, rubric["schema"])
+    status, reason = reply["status"], reply["reason"]
+    rows, dropped = [], []
+    verdict = None
+    if status == "ok":
+        value = reply["value"]
+        if _readable_enough(value):
+            status, verdict = "scored", value["verdict"]
+            remaining_ids = {need["id"] for need in needs}
+            for row in value["needs"]:
+                need_id, state, suggestion = row["id"], row["state"], row["next"]
+                if need_id not in remaining_ids:
+                    dropped.append(row)
+                    continue
+                remaining_ids.remove(need_id)
+                if suggestion is not None and (
+                    state == "met" or not _valid_enough_action(suggestion, need_id, evidence_by_need)
+                ):
+                    dropped.append(row)
+                    suggestion = None
+                rows.append({"id": need_id, "state": state, "next": suggestion})
+        else:
+            status, reason = "unscored", reason or "invalid enough reply"
+
+    return {
+        "status": status, "needs": rows, "verdict": verdict, "dropped": dropped,
+        "usage": reply["usage"], "cost_usd": reply["cost_usd"], "reason": reason,
+    }
+
+
+def code_enough(needs, evidence_by_need):
+    rows = []
+    for need in needs:
+        need_id = need["id"]
+        items = evidence_by_need.get(need_id, ())
+        state = "not_met"
+        if need["kind"] == "passage":
+            grades = {item.get("grade") for item in items}
+            if grades.intersection(("answers", "part")):
+                state = "met"
+            elif "related" in grades:
+                state = "partly"
+        elif any(item.get("value") is not None for item in items):
+            state = "met"
+        rows.append({"id": need_id, "state": state, "next": None})
+
+    verdict = "enough" if all(row["state"] != "not_met" for row in rows) else "gather_more"
+    return {
+        "status": "code", "needs": rows, "verdict": verdict, "dropped": [],
+        "usage": None, "cost_usd": None, "reason": None,
+    }
