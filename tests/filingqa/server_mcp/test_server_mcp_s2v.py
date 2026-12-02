@@ -327,6 +327,21 @@ class BuildAppSignatureTests(unittest.TestCase):
             self.assertIs(parameters[name].default, inspect.Parameter.empty, name)
 
 
+class BuildAppIndexStateTests(IndexedServerCase):
+    """MC11 gives the caller access to the index opened by build_app."""
+
+    def test_search_index_is_the_open_index_returned_by_open_index(self):
+        with closing(index.open_index(self.index_path)) as opened:
+            with mock.patch.object(index, "open_index", return_value=opened) as opener:
+                app = self.indexed_app()
+            opener.assert_called_once()
+            self.assertIs(app.state.search_index, opened)
+            self.assertFalse(opened._file.closed)
+
+    def test_search_index_is_none_without_an_index(self):
+        self.assertIsNone(self.build_app().state.search_index)
+
+
 # ---------------------------------------------------------------------------------------
 # MC7, G6: the server refuses to be built on a mismatch
 # ---------------------------------------------------------------------------------------
