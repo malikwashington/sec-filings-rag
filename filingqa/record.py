@@ -2,9 +2,10 @@ import hashlib
 import json
 import math
 import os
+import re
 from collections.abc import Sequence
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -249,6 +250,107 @@ def _copy_usage(usage: object) -> dict | None:
     return None
 
 
+def _need_period(period: str | None) -> tuple[str, str | None]:
+    quarter = re.fullmatch(r"(?:FY)?([0-9]{4})-Q([1-4])", period or "")
+    if quarter:
+        year, number = quarter.groups()
+        return "quarter", f"{year}-{('03-31', '06-30', '09-30', '12-31')[int(number) - 1]}"
+    try:
+        return "year", date.fromisoformat(period).isoformat() if period else None
+    except ValueError:
+        return "year", None
+
+
+def _unknown_metric_status(metric, available) -> str:
+    return f"unknown metric: {metric}; available: {', '.join(available)}"
+
+
+def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
+    fields = ("ticker", "metric", "span", "period_end", "status")
+    rows = {}
+
+    def add(ticker, metric, span, period_end, status, sequence):
+        key = (ticker, metric, span, period_end, status)
+        rows.setdefault(key, dict(zip(fields, key), sequence=sequence))
+
+    for company in (resolution or {}).get("not_in_corpus", []):
+        add(company["ticker"], None, None, None,
+            f"company not in the corpus: {company['name']}", None)
+
+    for entry in entries:
+        if entry["disposition"] != "error" or entry["tool"] not in ("get_facts", "search_text"):
+            continue
+        payload = json.loads(entry["payload"]) if entry["payload"] else {}
+        error = payload.get("error", {})
+        arguments = entry["arguments"]
+        tickers = arguments.get("tickers", [])
+        metric = arguments.get("metric")
+        span = arguments.get("span")
+        if error.get("code") == "unknown_metric" and entry["tool"] == "get_facts":
+            for ticker in tickers:
+                add(ticker, metric, span, arguments.get("period_end"),
+                    _unknown_metric_status(metric, error["available"]), entry["sequence"])
+        elif error.get("code") in ("not_in_corpus", "unknown_company") and tickers:
+            add(tickers[0], metric, span, None, error["message"], entry["sequence"])
+
+    workflow = workflow if isinstance(workflow, dict) else {}
+    needs = workflow.get("needs", {})
+    unknown = needs.get("unknown_metrics", [])
+    if unknown:
+        available = facts.load_metrics(Path(__file__).with_name("resources") / "metrics.json")
+        for item in unknown:
+            ticker, metric = (item.get("company") or "", item["metric"]) if isinstance(item, dict) else ("", item)
+            add(ticker, metric, None, None, _unknown_metric_status(metric, available), None)
+
+    statuses = {}
+    for entry in entries:
+        if entry["tool"] == "get_facts" and entry["disposition"] == "served":
+            statuses[entry["sequence"]] = [
+                item for item in json.loads(entry["payload"])["items"] if item["kind"] == "status"
+            ]
+
+    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] == "fact"}
+    actions = [
+        action for round_ in workflow.get("rounds", []) for action in round_["actions"]
+        if action["tool"] == "get_facts"
+    ]
+    for gap in workflow.get("unmet", []):
+        need = fact_needs.get(gap["need"])
+        if need is None:
+            continue
+        ticker, metric = gap["ticker"], gap["metric"]
+        span, need_end = _need_period(need["period"])
+        period_end = need_end
+        status = "not found in the filings searched"
+        sequence = None
+        for action in actions:
+            arguments = action["arguments"]
+            if action["need"] != need["id"] or ticker not in arguments["tickers"]:
+                continue
+            call_sequence = action["sequence"]
+            call_span = arguments["span"]
+            call_end = arguments.get("period_end", need_end)
+            if sequence is None:
+                sequence, span, period_end = call_sequence, call_span, call_end
+            item = next((
+                item for item in statuses.get(call_sequence, [])
+                if (item["ticker"], item["metric"], item["span"]) == (ticker, metric, call_span)
+                and (call_end is None or item["period_end"] == call_end)
+            ), None)
+            if item is not None:
+                sequence, span, period_end = call_sequence, call_span, call_end
+                status = item["status"]
+                break
+        add(ticker, metric, span, period_end, status, sequence)
+
+    for receipt in ledger:
+        if receipt["matched"]:
+            for item in statuses.get(receipt["sequence"], []):
+                if item["period_end"] is not None:
+                    add(*(item[field] for field in fields), receipt["sequence"])
+    return list(rows.values())
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -303,23 +405,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         }
         for entry in ordered_entries
     ]
-    unavailable = []
-    if status != "failed":
-        fields = ("ticker", "metric", "span", "period_end", "status")
-        seen = set()
-        for entry, receipt in zip(ordered_entries, ledger):
-            if not receipt["matched"] or entry["tool"] != "get_facts":
-                continue
-            for item in json.loads(entry["payload"])["items"]:
-                if item["kind"] != "status" or item["period_end"] is None:
-                    continue
-                key = tuple(item[field] for field in fields)
-                if key not in seen:
-                    seen.add(key)
-                    unavailable.append({
-                        **{field: item[field] for field in fields},
-                        "sequence": entry["sequence"],
-                    })
+    unavailable = [] if status == "failed" else _unavailable_rows(resolution, workflow, ordered_entries, ledger)
     recorded = [datetime.fromisoformat(entry["recorded"]) for entry in entries if entry["recorded"]]
     seconds = 0.0
     if recorded:
