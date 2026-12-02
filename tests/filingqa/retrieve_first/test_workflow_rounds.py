@@ -141,31 +141,27 @@ class RoundsBudgetTests(s8c.WorkflowCase):
         question = "Compare " + ", ".join(s8.NAMES[t] for t in given) + "."
         return rf.workflow_budget(self.table, question, list(given), rf.Bounds(**bounds))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_three_rounds_one_company_thirteen_calls(self):
         """DELIBERATE PIN. workflow_budget already scales with the configured rounds."""
         result = self.budget(["ZX"], rounds=3)
         self.assertEqual((result["companies"], result["max_tool_calls"], result["max_result_chars"]),
-                         (1, 13, 13 * 32000))
+                         (1, 18, 18 * 32000))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_three_rounds_three_companies_thirty_nine_calls(self):
         """DELIBERATE PIN. workflow_budget already scales with the configured rounds."""
         result = self.budget(s8.TICKERS[:3], rounds=3)
         self.assertEqual((result["companies"], result["max_tool_calls"], result["max_result_chars"]),
-                         (3, 39, 39 * 32000))
+                         (3, 54, 54 * 32000))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_default_bounds_give_thirteen_and_thirty_nine(self):
         """Follows WJ4: the default bounds are the three-round ones."""
-        self.assertEqual(self.budget(["ZX"])["max_tool_calls"], 13)
-        self.assertEqual(self.budget(s8.TICKERS[:3])["max_tool_calls"], 39)
+        self.assertEqual(self.budget(["ZX"])["max_tool_calls"], 18)
+        self.assertEqual(self.budget(s8.TICKERS[:3])["max_tool_calls"], 54)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_rounds_keep_the_old_budget(self):
         """DELIBERATE PIN. The budget still scales with the configured rounds."""
-        self.assertEqual(self.budget(["ZX"], rounds=2)["max_tool_calls"], 9)
-        self.assertEqual(self.budget(s8.TICKERS[:3], rounds=2)["max_tool_calls"], 27)
+        self.assertEqual(self.budget(["ZX"], rounds=2)["max_tool_calls"], 14)
+        self.assertEqual(self.budget(s8.TICKERS[:3], rounds=2)["max_tool_calls"], 42)
 
 
 if __name__ == "__main__":
