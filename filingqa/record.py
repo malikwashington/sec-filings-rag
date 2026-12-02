@@ -250,6 +250,84 @@ def _copy_usage(usage: object) -> dict | None:
     return None
 
 
+def _decimal_cost(value: object) -> Decimal | None:
+    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?", value):
+        return Decimal(value)
+    return None
+
+
+def _sum_costs(costs: Sequence[Decimal | None]) -> Decimal | None:
+    amounts = [cost for cost in costs if cost is not None]
+    if len(amounts) != len(costs):
+        return None
+    if not amounts:
+        return Decimal(0)
+    with localcontext() as context:
+        places = min(amount.as_tuple().exponent for amount in amounts)
+        digits = max(amount.adjusted() for amount in amounts) - places + 1
+        context.prec = digits + len(str(len(amounts)))
+        return sum(amounts, Decimal(0))
+
+
+def _helper_steps(workflow: dict):
+    yield "needs", workflow.get("needs")
+    for round_ in workflow.get("rounds", []):
+        for judged in round_.get("judged", []):
+            yield "judge", judged
+        yield "enough", round_.get("enough")
+
+
+def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
+    answer_cost = usage.get("cost_usd") if usage is not None else None
+    answer_amount = _decimal_cost(answer_cost)
+    if answer_amount is None:
+        answer_cost = None
+
+    settings = workflow.get("settings", {})
+    models = []
+    step_costs = {}
+    for step, row in _helper_steps(workflow):
+        if row is None or row.get("usage") is None:
+            continue
+        helper_model = settings.get(f"{step}_model")
+        if helper_model is not None and helper_model not in models:
+            models.append(helper_model)
+        step_costs.setdefault(step, []).append(_decimal_cost(row.get("cost_usd")))
+
+    by_step = {}
+    subtotals = []
+    for step, costs in step_costs.items():
+        subtotal = _sum_costs(costs)
+        subtotals.append(subtotal)
+        by_step[step] = {
+            "calls": len(costs),
+            "cost_usd": format(subtotal, "f") if subtotal is not None else None,
+        }
+    helpers_amount = _sum_costs(subtotals)
+    helpers_cost = format(helpers_amount, "f") if helpers_amount is not None else None
+    total_cost = answer_cost
+    if by_step:
+        total = _sum_costs((answer_amount, helpers_amount))
+        total_cost = format(total, "f") if total is not None else None
+
+    workflow_cost = workflow.get("cost_usd")
+    workflow_amount = _decimal_cost(workflow_cost)
+    mismatch = None
+    if workflow_amount is not None and helpers_amount is not None and workflow_amount != helpers_amount:
+        mismatch = {"workflow_cost_usd": workflow_cost, "steps_sum_usd": helpers_cost}
+
+    return {
+        "answer": {"provider": "openai", "model": model, "calls": 1, "cost_usd": answer_cost},
+        "helpers": {
+            "provider": "anthropic", "models": models,
+            "calls": sum(len(costs) for costs in step_costs.values()),
+            "cost_usd": helpers_cost, "by_step": by_step,
+        },
+        "total_usd": total_cost,
+        "mismatch": mismatch,
+    }
+
+
 def _need_period(period: str | None) -> tuple[str, str | None]:
     quarter = re.fullmatch(r"(?:FY)?([0-9]{4})-Q([1-4])", period or "")
     if quarter:
@@ -382,6 +460,50 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
     return list(rows.values())
 
 
+def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
+    if not isinstance(workflow, dict):
+        return None
+
+    from filingqa import retrieve_first
+
+    annual = {}
+    not_reported = set()
+    for entry, receipt in zip(entries, ledger):
+        if entry["tool"] != "get_facts" or not receipt["matched"]:
+            continue
+        payload = _ledger_payload(entry)
+        items = payload.get("items")
+        if not isinstance(items, list):
+            continue
+        arguments = entry["arguments"]
+        if not items and payload.get("left_out") is None and arguments.get("span") == "year":
+            not_reported.update((ticker, arguments["metric"]) for ticker in arguments["tickers"])
+        for item in items:
+            if not isinstance(item, dict) or item.get("span") != "year":
+                continue
+            key = (item["ticker"], item["metric"])
+            if item["kind"] == "status":
+                not_reported.add(key)
+            elif item["kind"] == "evidence" and item["handle"].startswith(("F-", "C-")):
+                annual.setdefault(key, {}).setdefault(item["period_end"], item)
+
+    rows = []
+    for ticker in workflow.get("scope", {}).get("tickers", []):
+        for metric in retrieve_first.KEY_METRICS:
+            key = (ticker, metric)
+            periods = annual.get(key, {})
+            values = []
+            for end in sorted(periods, reverse=True)[:2]:
+                item = periods[end]
+                render = render_calc if item["handle"].startswith("C-") else render_fact
+                values.append(render(db, item))
+            missing = None
+            if not values:
+                missing = "not reported" if key in not_reported else "not served"
+            rows.append({"ticker": ticker, "metric": metric, "values": values, "missing": missing})
+    return rows
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -509,6 +631,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             "errors": {"setup": "not given to build_record"},
         }
 
+    tokens = _copy_usage(response.get("usage"))
     return {
         "record_version": 1,
         "question_id": question_id,
@@ -519,6 +642,8 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "failure": failure,
         "outcome": outcome,
         "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "scope_requested": provider_request.get("scope_requested"),
+        "scope_note": provider_request.get("scope_note"),
         "resolution": resolution,
         "workflow": workflow if isinstance(workflow, dict) else None,
         "instructions_version": provider_request.get("instructions_version"),
@@ -533,10 +658,12 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             "provider_calls", 1 if provider_response is not None or status == "failed" else 0,
         ),
         "seconds": seconds,
-        "tokens": _copy_usage(response.get("usage")),
+        "tokens": tokens,
+        "cost": _record_cost(provider_request.get("model"), tokens, workflow if isinstance(workflow, dict) else {}),
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,
+        "key_figures": _key_figures(db, workflow, ordered_entries, ledger),
         "rejected": rejected,
         "not_found": not_found,
         "unavailable": unavailable,

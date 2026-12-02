@@ -53,6 +53,14 @@ export function buildAskBody(form, submissionId) {
   };
 }
 
+export function reportAddress(id) {
+  return 'report.html?id=' + encodeURIComponent(id);
+}
+
+export function reportIdFrom(search) {
+  return new URLSearchParams(search).get('id') || null;
+}
+
 export function nextState(state, event) {
   switch (event.type) {
     case 'loaded':
@@ -123,6 +131,10 @@ function failureWords(poll) {
   switch (poll?.failure) {
     case 'provider_error':
       return providerWords(poll.detail);
+    case 'ledger_mismatch':
+      return 'The page and the tool server are using different ledger files. Restart both with the same --ledger.';
+    case 'tools_refused':
+      return 'The tool server refused this question (wrong token or expired key). Tell the operator.';
     case 'budget_spent':
       return 'The model asked for more filing data than one question allows. '
         + 'Ask about fewer companies or a narrower topic.';
@@ -143,7 +155,7 @@ export function statusWords(state, poll) {
     case 'loading':
       return 'Loading the company list…';
     case 'view_only':
-      return 'Asking is switched off on this server. Saved reports are below.';
+      return 'Asking is switched off on this server.';
     case 'asking': {
       if (!Number.isFinite(poll?.seconds)) return 'Asking…';
       const seconds = Math.trunc(poll.seconds);

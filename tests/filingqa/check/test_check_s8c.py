@@ -2,6 +2,7 @@
 
 import unittest
 from copy import deepcopy
+from unittest.mock import ANY
 
 from filingqa.check import check
 
@@ -65,8 +66,10 @@ class PluralPossessiveTests(unittest.TestCase):
             self.assertEqual(result["sections"], [{"kind": "discussion", "blocks": [claim]}])
             self.assertEqual(result["outcome"], "answered")
         else:
+            # CK10 adds one detail field to literal rejections only.
+            details = {"literal_number": {"matched": ANY}, "literal_quote": {"quote": ANY}}
             self.assertEqual(result["rejected"], [
-                {"section": 0, "block": 0, "reason": reason, "parts": parts},
+                {"section": 0, "block": 0, "reason": reason, "parts": parts, **details.get(reason, {})},
             ])
             self.assertEqual(result["sections"], [])
             self.assertEqual(result["outcome"], "not_found")
@@ -158,7 +161,7 @@ class PluralPossessiveTests(unittest.TestCase):
         self.assertEqual(result, {
             "schema_ok": True,
             "sections": [{"kind": "discussion", "blocks": [kept]}],
-            "rejected": [{"section": 0, "block": 1, "reason": "literal_quote", "parts": quoted["parts"]}],
+            "rejected": [{"section": 0, "block": 1, "reason": "literal_quote", "parts": quoted["parts"], "quote": "'"}],
             "not_found": [],
             "outcome": "partial",
         })

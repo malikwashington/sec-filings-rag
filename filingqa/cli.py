@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -183,23 +184,26 @@ def _warn_missing_helper_key(args):
         print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
 
 
-def _workflow_options(args, helper_call):
+def _workflow_options(args, helper_call, rounds=None):
     resources = Path(__file__).with_name("resources")
     config = json.loads((resources / "workflow.json").read_text(encoding="utf-8"))
     defaults = config["defaults"]
     steps = ("needs", "judge", "enough")
     key = os.environ.get("ANTHROPIC_API_KEY")
-    limit = Decimal(args.helper_daily_limit)
-    limit_usd = format(limit, "f") if limit else "0"
-    if "." in limit_usd:
-        limit_usd = limit_usd.rstrip("0").rstrip(".")
+    limit = None
+    limit_usd = None
+    if args.helper_daily_limit is not None:
+        limit = Decimal(args.helper_daily_limit)
+        limit_usd = format(limit, "f") if limit else "0"
+        if "." in limit_usd:
+            limit_usd = limit_usd.rstrip("0").rstrip(".")
     if args.no_helpers:
         reason = "disabled"
         note = "--no-helpers was given"
     elif not key:
         reason = "no_key"
         note = "no ANTHROPIC_API_KEY was set"
-    elif _helper_spend_today(args.records, _local_now()) >= limit:
+    elif limit is not None and _helper_spend_today(args.records, _local_now()) >= limit:
         reason = "daily_limit"
         note = f"the daily limit of ${limit_usd} was reached"
     else:
@@ -221,6 +225,10 @@ def _workflow_options(args, helper_call):
         override = getattr(args, name)
         models[name] = (defaults[name] if override is None else override) if helpers else "none"
     bounds = defaults["bounds"].copy()
+    if rounds is None:
+        rounds = getattr(args, "rounds", None)
+    if rounds is not None:
+        bounds["rounds"] = rounds
     if "per_company" not in bounds:
         bounds["per_company"] = defaults["per_company"]
     candidates = defaults["candidates"] if args.judge_candidates is None else args.judge_candidates
@@ -459,6 +467,47 @@ def _ask(args, *, helper_call=None) -> int:
     return 0
 
 
+def _probe_page_ledger(page_ledger, mcp_url, token) -> None:
+    from httpx2 import ConnectError
+
+    from filingqa import standin
+    from filingqa.tools import Scope
+
+    question_id = f"probe-{uuid4().hex}"
+    key = secrets.token_hex(32)
+    page_ledger.open_question(
+        question_id, key, Scope((), ()), max_calls=1, max_chars=1,
+        ttl_seconds=30, now=datetime.now(UTC),
+    )
+    try:
+        standin.run_calls({
+            "server_url": mcp_url,
+            "server_label": "probe",
+            "headers": {"Authorization": f"Bearer {token}", "X-Request-Key": key},
+        }, [])
+    except standin.ToolServerRefused as exc:
+        messages = {
+            "unknown_key": "The tool server does not know this page's ledger key. "
+                           "Start the page and the tool server with the same --ledger file.",
+            "closed": "The tool server's ledger has closed this page's key. "
+                      "Start both with a fresh ledger file.",
+            "expired": "This page's ledger key has expired on the tool server. "
+                       "Start both with a fresh ledger file.",
+            "http_401": f"token mismatch: the tool server at {mcp_url} refused the page's token; "
+                        "check FILINGQA_TOKEN on both",
+        }
+        raise RuntimeError(messages.get(exc.reason, "The tool server refused the startup probe.")) from None
+    except Exception as exc:
+        connection_errors = (ConnectError, OSError)
+        if isinstance(exc, connection_errors) or (
+            isinstance(exc, ExceptionGroup) and exc.subgroup(connection_errors) is not None
+        ):
+            raise RuntimeError(f"tool server not reachable: {mcp_url}") from None
+        raise RuntimeError(str(exc).replace(key, "[redacted]")) from None
+    finally:
+        page_ledger.close(question_id, now=datetime.now(UTC))
+
+
 def _serve_page(args, *, helper_call=None) -> int:
     host = "127.0.0.1"
     app_options = {}
@@ -487,11 +536,14 @@ def _serve_page(args, *, helper_call=None) -> int:
             from filingqa import ask, asker, ledger
 
             page_ledger = ledger.Ledger(args.ledger)
+            _probe_page_ledger(page_ledger, args.mcp_url, token)
             table = _load_company_table(args)
             _warn_missing_helper_key(args)
 
-            def run(question, scope, submission_id):
-                workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
+            def run(question, scope, submission_id, rounds=None):
+                workflow = None
+                if args.mode == "workflow":
+                    workflow = _workflow_options(args, helper_call, rounds=rounds)
                 provider, settings, adapter = _live_ask_provider(
                     args, api_key, question, scope.tickers, table=table, workflow=workflow,
                 )
@@ -751,7 +803,7 @@ def _add_live_options(parser):
     parser.add_argument("--enough-model")
     parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--no-helpers", action="store_true")
-    parser.add_argument("--helper-daily-limit", type=_helper_daily_limit, default="20")
+    parser.add_argument("--helper-daily-limit", type=_helper_daily_limit)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--max-tool-calls", type=int)
@@ -796,6 +848,7 @@ def main(argv=None, *, helper_call=None) -> int:
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path)
     _add_live_options(ask)
+    ask.add_argument("--rounds", nargs="?", const="", metavar="1..5")
     ask.add_argument("--tickers", nargs="+")
     ask.add_argument("--companies", type=Path, metavar="FILE")
     ask.add_argument("--company-aliases", type=Path, metavar="FILE")
@@ -860,6 +913,15 @@ def main(argv=None, *, helper_call=None) -> int:
     if args.command == "serve-mcp":
         return _serve_mcp(args)
     if args.command == "ask":
+        rounds = None
+        if args.rounds is not None:
+            try:
+                rounds = int(args.rounds)
+            except ValueError:
+                pass
+            if rounds not in range(1, 6):
+                print("--rounds must be an integer from 1 to 5", file=sys.stderr)
+                return 1
         if args.script is not None and args.mode is None:
             # Only script mode uses argparse's required-option errors.
             for argument in ask_required:
@@ -868,6 +930,7 @@ def main(argv=None, *, helper_call=None) -> int:
                 args = parser.parse_args(argv)
             except SystemExit as exc:
                 return exc.code
+        args.rounds = rounds
         return _ask(args, helper_call=helper_call)
     if args.command == "serve-page":
         return _serve_page(args, helper_call=helper_call)

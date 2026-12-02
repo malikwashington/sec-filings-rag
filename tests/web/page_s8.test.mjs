@@ -167,59 +167,12 @@ function byId(tree, id) {
 
 const picker = ['company-search', 'company-matches', 'company-count', 'company-chips'];
 describe('PG10 index.html', () => {
-  test('DELIBERATE PIN — the existing ids occur once, with one question box and the local app module', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask page has no resolved companies, report actions, report, or earlier records', () => {
     const tree = pageTree();
-    for (const id of [...picker, 'form-10-K', 'form-10-Q', 'period', 'period-hint', 'question',
-      'question-count', 'examples', 'ask', 'model-line', 'status', 'print', 'download-html',
-      'download-csv', 'report', 'records']) byId(tree, id);
-    if (readFileSync(web('app.js'), 'utf8').includes('download-graph')) byId(tree, 'download-graph');
-    const ids = tree.querySelectorAll('*').map(node => node.id).filter(Boolean);
-    assert.equal(new Set(ids).size, ids.length); // includes download-graph on PG7 pages
-    assert.deepEqual(tree.querySelectorAll('textarea'), [byId(tree, 'question')]);
-    const base = new URL('https://page.invalid/index.html');
-    const scripts = tree.querySelectorAll('script').filter(script =>
-      script.src && new URL(script.src, base).href === new URL('app.js', base).href);
-    assert.deepEqual(scripts.map(script => script.type), ['module']);
-  });
-
-  test('hidden closed picker has its summary and encloses the existing company controls', () => {
-    const tree = pageTree();
-    const narrow = byId(tree, 'narrow');
-    assert.equal(narrow.tag, 'details');
-    assert.equal(narrow.hidden, true);
-    assert.equal(narrow.open, false);
-    const summaries = narrow.children.filter(node => node.tag === 'summary');
-    assert.deepEqual(summaries.map(node => node.textContent.trim()), ['Narrow to companies']);
-    // PG10 moves the existing PG3/PG7 fieldset, label and controls unchanged.
-    for (const id of picker) {
-      const element = byId(tree, id);
-      assert.ok(narrow.contains(element), id);
-      assert.equal(element.tag, id === 'company-search' ? 'input' : 'div', id);
-    }
-    const group = byId(tree, 'company-search').closest('fieldset');
-    assert.ok(group && narrow.contains(group), 'the company fieldset moves with the picker');
-    assert.ok(group.children.some(node => node.tag === 'legend' && node.textContent.trim() === 'Companies'));
-    assert.ok(narrow.querySelectorAll('label').some(label => label.for === 'company-search'
-      && label.textContent.trim() === 'Search by name or ticker'));
-    for (const id of ['form-10-K', 'form-10-Q', 'question', 'period', 'examples', 'ask']) {
-      assert.ok(!narrow.contains(byId(tree, id)), '#' + id + ' stays outside the hidden picker');
-    }
-  });
-
-  test('hidden results immediately follow status and contain the heading and chip container', () => {
-    const tree = pageTree();
-    const status = byId(tree, 'status');
-    const resolved = byId(tree, 'resolved');
-    const siblings = status.parentElement.children;
-    assert.ok(siblings[siblings.indexOf(status) + 1] === resolved, 'next element sibling of #status');
-    assert.equal(resolved.tag, 'section');
-    assert.equal(resolved.hidden, true);
-    const chips = byId(tree, 'resolved-chips');
-    assert.equal(chips.tag, 'div');
-    assert.ok(chips.parentElement === resolved);
-    const headings = resolved.children.filter(node => node.tag === 'h2');
-    assert.deepEqual(headings.map(node => node.textContent.trim()), ['Companies in this answer']);
-    assert.ok(resolved.children.indexOf(headings[0]) < resolved.children.indexOf(chips));
+    const removedIds = ['resolved', 'resolved-chips', 'print', 'download-html', 'download-csv',
+      'download-graph', 'report', 'records'];
+    assert.deepEqual(removedIds.filter(id => tree.querySelector('#' + id)), []);
   });
 });
 
@@ -390,98 +343,4 @@ async function nextPoll(t, job) {
 }
 
 describe('PG11 app.js', () => {
-  test('workflow tickers take precedence and chip labels and buttons use literal text', async t => {
-    const {get} = await openPage(t, [record('workflow', {
-      workflow: {scope: {tickers: ['KEY', 'RF'], how: 'candidate_search',
-        candidates: [{ticker: 'NVDA', hits: 1, best_rank: 12}]}}, resolution: named,
-    })]);
-    checkChips(get, ['KEY', 'RF']);
-  });
-
-  test('saved workflow companies are visible with asking switched off', async t => {
-    const {get} = await openPage(t, [record('saved', {
-      workflow: {scope: {tickers: ['RF', 'KEY']}}, resolution: null,
-    })], {asking: false});
-    checkChips(get, ['RF', 'KEY']);
-  });
-
-  test('resolution supplies named companies and sector members on successive saved records', async t => {
-    const {get, select} = await openPage(t, [record('named', {workflow: null, resolution: named}),
-      record('sector', {workflow: null, resolution: sector})]);
-    checkChips(get, ['HBAN']);
-    await select('sector');
-    checkChips(get, ['KEY', 'RF', 'NVDA']);
-  });
-
-  test('empty workflow scope, null resolution, and older records hide previously visible chips', async t => {
-    const {get, select} = await openPage(t, [record('has-chips', {resolution: named, workflow: null}),
-      record('empty-scope', {workflow: {scope: {tickers: []}}, resolution: named}),
-      record('unavailable', {workflow: null, resolution: {...named, companies: [],
-        not_in_corpus: [{ticker: 'ABC', name: 'Absent', text: 'ABC'}]}}),
-      record('null', {workflow: null, resolution: null}), {...fixture, question_id: 'old'}]);
-    for (const id of ['empty-scope', 'unavailable', 'null', 'old']) {
-      await select('has-chips');
-      checkChips(get, ['HBAN']);
-      await select(id);
-      assert.equal(get('resolved').visible, false, id);
-    }
-  });
-
-  test('viewing covered companies leaves the next Ask unscoped until the reader narrows it', async t => {
-    const page = await openPage(t, [record('sector', {workflow: null, resolution: sector})]);
-    checkChips(page.get, ['KEY', 'RF', 'NVDA']);
-    assert.equal(page.get('narrow').visible, false);
-    await ask(page, 1, []);
-    assert.equal(page.get('resolved').visible, false);
-  });
-
-  test('Remove narrows only the next explicit Ask and hides resolved companies while asking', async t => {
-    const banks = record('banks', {workflow: {scope: {tickers: ['KEY', 'RF', 'HBAN']}}, resolution: null});
-    const narrowed = record('follow-up', {workflow: {scope: {tickers: ['HBAN']}}, resolution: null}, ['HBAN']);
-    const page = await openPage(t, [banks, narrowed], {freshAsk: true});
-    const {get, requests} = page;
-    assert.equal(get('narrow').visible, false, 'picker hidden on startup');
-    const first = await ask(page, 1, []);
-    first.result = banks;
-    first.accept();
-    await nextTurn();
-    if (!first.polls) await nextPoll(t, first);
-    checkChips(get, ['KEY', 'RF', 'HBAN']);
-    assert.equal(get('narrow').visible, false, 'displaying an answer keeps the picker hidden');
-
-    for (const [removed, remaining] of [['RF', ['KEY', 'HBAN']], ['KEY', ['HBAN']]]) {
-      removeChip(get, removed);
-      await nextTurn();
-      t.mock.timers.tick(1500);
-      await nextTurn();
-      assert.equal(requests.length, 1, 'removal does not ask');
-      checkPicker(get, remaining);
-    }
-    const followUp = await ask(page, 2, ['HBAN']);
-    assert.equal(get('resolved').visible, false, 'while waiting for the POST response');
-    followUp.accept();
-    await nextTurn();
-    assert.equal(get('resolved').visible, false, 'after acceptance');
-    if (!followUp.polls) await nextPoll(t, followUp);
-    assert.equal(get('resolved').visible, false, 'after a pending poll');
-    followUp.result = narrowed;
-    await nextPoll(t, followUp);
-    checkChips(get, ['HBAN']);
-  });
-
-  for (const [id, resolution, covered, removed, remaining] of [
-    ['sector', sector, ['KEY', 'RF', 'NVDA'], 'KEY', ['NVDA', 'RF']],
-    ['named', named, ['HBAN'], 'HBAN', []],
-  ]) {
-    test('removing a ' + id + ' resolution chip sends the remaining scope on the next Ask', async t => {
-      const page = await openPage(t, [record(id, {workflow: null, resolution})]);
-      checkChips(page.get, covered);
-      assert.equal(page.get('narrow').visible, false);
-      removeChip(page.get, removed);
-      await nextTurn();
-      assert.equal(page.requests.length, 0, 'removal does not ask');
-      checkPicker(page.get, remaining);
-      await ask(page, 1, remaining);
-    });
-  }
 });

@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2180" height="2452" viewBox="0 0 2180 2452" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="2180" height="2581" viewBox="0 0 2180 2581" font-family="Helvetica, Arial, sans-serif">
   <title>sec-filings-rag JSON schemas: tools, helper steps, answer reply, record, resources</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="2180" height="2452" fill="#FAFAF7"/>
+  <rect x="0" y="0" width="2180" height="2581" fill="#FAFAF7"/>
   <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: JSON schemas (SEC 10-K/10-Q question answering)</text>
   <text x="40" y="74" font-size="16" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Every JSON shape that crosses a boundary: the tool server&#x27;s inputs and outputs, what each model must return, the answer record, and the resource files code reads.</text>
   <text x="40" y="98" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">field: type.  ? = optional.  A | B = one of these values.  [T] = list of T.  Closed = additionalProperties false.  Orange boxes: a model&#x27;s reply; white boxes: written by code.</text>
@@ -152,15 +152,15 @@
   <text x="1655" y="1232" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  subject: ticker or accession }]</text>
   <text x="1655" y="1251" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">DEFAULT_REPLY_SCHEMA; a claim whose text has a</text>
   <text x="1655" y="1270" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">digit, number word or quote mark is rejected</text>
-  <rect x="20" y="1330" width="2140" height="629" rx="8" fill="#EEF2F6"/>
+  <rect x="20" y="1330" width="2140" height="758" rx="8" fill="#EEF2F6"/>
   <text x="40" y="1360" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">3  Answer record: one JSON file per question  ·  filingqa/record.py build_record</text>
   <text x="40" y="1384" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Everything the report page needs, with no store and no network. Written as canonical JSON to &lt;records&gt;/&lt;question_id&gt;.json.</text>
-  <rect x="40" y="1402" width="515" height="535" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="1402" width="515" height="653" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="56" y="1437" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Record, top level</text>
   <text x="56" y="1461" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">record_version: 1</text>
   <text x="56" y="1481" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question_id, submission_id: string</text>
   <text x="56" y="1501" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question, created: string</text>
-  <text x="56" y="1521" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">status: ok | failed,  failure: obj | null</text>
+  <text x="56" y="1521" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">status: ok | failed,  failure: string | null</text>
   <text x="56" y="1541" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">outcome: answered | partial | not_found</text>
   <text x="56" y="1561" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scope: {tickers: [s], forms: [s]}</text>
   <text x="56" y="1581" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">resolution: {companies, sectors,</text>
@@ -173,15 +173,21 @@
   <text x="56" y="1721" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">tokens: {input_tokens, output_tokens,</text>
   <text x="56" y="1741" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  cached_tokens, reasoning_tokens,</text>
   <text x="56" y="1761" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  total_tokens, cost_usd, price_per_million}</text>
-  <text x="56" y="1781" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ledger: [ledger row]</text>
-  <text x="56" y="1801" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">reply: the answer reply as received</text>
-  <text x="56" y="1821" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sections: [{kind, blocks: [{type, parts}]}]</text>
-  <text x="56" y="1841" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rejected: [{section, block, reason, parts}]</text>
-  <text x="56" y="1861" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">not_found: [{reason, subject, wording, need?}]</text>
-  <text x="56" y="1881" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unavailable: [{ticker, metric, span,</text>
-  <text x="56" y="1901" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  period_end, status, sequence}]</text>
-  <text x="56" y="1921" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">provenance: {v, setup, sources}</text>
-  <rect x="573" y="1402" width="515" height="373" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="1781" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cost: {answer, helpers, total_usd, mismatch}</text>
+  <text x="56" y="1801" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">key_figures: [{ticker, metric, values,</text>
+  <text x="56" y="1821" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  missing}] | null</text>
+  <text x="56" y="1841" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scope_requested: {tickers, forms}</text>
+  <text x="56" y="1861" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ledger: [ledger row]</text>
+  <text x="56" y="1881" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">reply: the answer reply as received</text>
+  <text x="56" y="1901" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sections: [{kind, blocks: [{type, parts}]}]</text>
+  <text x="56" y="1921" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rejected: [{section, block, reason, parts}]</text>
+  <text x="56" y="1941" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">not_found: [{reason, subject, wording, need?}]</text>
+  <text x="56" y="1961" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unavailable: [{ticker, metric, span,</text>
+  <text x="56" y="1981" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  period_end, status, sequence}]</text>
+  <text x="56" y="2001" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">provenance: {v, setup, sources}</text>
+  <text x="56" y="2020" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">failure: ledger_mismatch | tools_refused |</text>
+  <text x="56" y="2039" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">provider_error | budget_spent | store_mismatch | ...</text>
+  <rect x="573" y="1402" width="515" height="393" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="589" y="1437" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">record.workflow</text>
   <text x="589" y="1461" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">v: 1</text>
   <text x="589" y="1481" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">settings: {needs_model, judge_model,</text>
@@ -195,10 +201,11 @@
   <text x="589" y="1641" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">selected: [{ticker, sequence, handles}]</text>
   <text x="589" y="1661" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unmet: [{need, ticker, topic, ...}]</text>
   <text x="589" y="1681" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">stopped: enough | bounds | cannot_answer</text>
-  <text x="589" y="1701" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  | nothing_new | no_companies | ...,  stop</text>
-  <text x="589" y="1721" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cost_usd: string,  seconds: number</text>
-  <text x="589" y="1740" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">need: {id, kind, company, topic, metric,</text>
-  <text x="589" y="1759" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">period, restriction}</text>
+  <text x="589" y="1701" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  | nothing_new | no_companies | no_search</text>
+  <text x="589" y="1721" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  | ...,  stop</text>
+  <text x="589" y="1741" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cost_usd: string,  seconds: number</text>
+  <text x="589" y="1760" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">need: {id, kind, company, topic, metric,</text>
+  <text x="589" y="1779" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">period, restriction}</text>
   <rect x="1106" y="1402" width="515" height="353" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="1122" y="1437" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Kept claim parts</text>
   <text x="1122" y="1461" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{text: string}</text>
@@ -239,64 +246,78 @@
   <text x="1655" y="1827" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">document_canonical_sha256,</text>
   <text x="1655" y="1847" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">extraction_sha256, fetched_at,</text>
   <text x="1655" y="1867" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">fetched_at_basis, errors</text>
-  <rect x="20" y="1979" width="2140" height="453" rx="8" fill="#F3EEF5"/>
-  <text x="40" y="2009" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4  Resource files read by code  ·  filingqa/resources/*.json</text>
-  <text x="40" y="2033" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Fixed inputs. metrics.json, the instructions and the reply schema are hashed into the setup fingerprint.</text>
-  <rect x="40" y="2051" width="515" height="359" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
-  <text x="56" y="2086" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">metrics.json  {name: metric}</text>
-  <text x="56" y="2112" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">tagged metric (12)</text>
-  <text x="56" y="2132" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">kind: duration | instant</text>
-  <text x="56" y="2152" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">candidates: [XBRL tag]  in priority order</text>
-  <text x="56" y="2172" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rule: first | largest</text>
-  <text x="56" y="2192" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit: USD</text>
-  <text x="56" y="2212" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">statements: [income | balance_sheet</text>
-  <text x="56" y="2232" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  | cash_flow]</text>
-  <text x="56" y="2252" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label: {accept: [regex], reject: [regex]}</text>
-  <text x="56" y="2272" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label_strict?, statement_required?,</text>
-  <text x="56" y="2292" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">positive?, annual_only?: bool</text>
-  <text x="56" y="2314" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">computed metric (5)</text>
-  <text x="56" y="2334" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">kind: calculated</text>
-  <text x="56" y="2354" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rule: sum | ratio | growth</text>
-  <text x="56" y="2374" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">plus?, minus?, over?: [metric],  of?: metric</text>
-  <text x="56" y="2394" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit: USD | ratio,  places?: int</text>
-  <rect x="573" y="2051" width="515" height="295" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
-  <text x="589" y="2086" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">workflow.json</text>
-  <text x="589" y="2110" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">v: 1</text>
-  <text x="589" y="2130" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">defaults: {</text>
-  <text x="589" y="2150" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  needs_model, judge_model, enough_model,</text>
-  <text x="589" y="2170" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  effort: low, candidates: 20,</text>
-  <text x="589" y="2190" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  chars: 1200, per_company: 6,</text>
-  <text x="589" y="2210" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  bounds: {rounds: 2, companies: 8,</text>
-  <text x="589" y="2230" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    cost_usd: 0.75, seconds: 60,</text>
-  <text x="589" y="2250" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    needs_per_company: 4,</text>
-  <text x="589" y="2270" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    candidate_searches: 3} }</text>
-  <text x="589" y="2290" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">prices: {model: {input, output}}</text>
-  <text x="589" y="2310" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rubrics: {needs-1, judge-1, enough-1:</text>
-  <text x="589" y="2330" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  {text: prompt, schema: JSON Schema}}</text>
-  <rect x="1106" y="2051" width="515" height="234" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
-  <text x="1122" y="2086" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">companies.json</text>
-  <text x="1122" y="2110" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">v: 1</text>
-  <text x="1122" y="2130" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">source: {catalog_sha256, submissions}</text>
-  <text x="1122" y="2150" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">companies: [{</text>
-  <text x="1122" y="2170" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  cik: int, name: string,</text>
-  <text x="1122" y="2190" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  names, former_names: [string],</text>
-  <text x="1122" y="2210" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  tickers, ticker_aliases: [string],</text>
-  <text x="1122" y="2230" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  sector, sub_industry: string,</text>
-  <text x="1122" y="2250" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  sic, sic_label: string }]</text>
-  <text x="1122" y="2269" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">built by scripts/build_companies.py</text>
-  <rect x="1639" y="2051" width="515" height="325" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
-  <text x="1655" y="2086" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Other resources</text>
-  <text x="1655" y="2112" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">company_aliases.json  (kept by hand)</text>
-  <text x="1655" y="2132" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">names: {alias: ticker}</text>
-  <text x="1655" y="2152" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">common_words: [string]</text>
-  <text x="1655" y="2174" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ticker_aliases.json</text>
-  <text x="1655" y="2194" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{ticker: ticker}  e.g. GOOG -&gt; GOOGL</text>
-  <text x="1655" y="2216" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">instructions.json</text>
-  <text x="1655" y="2236" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{version: {mode, text}}</text>
-  <text x="1655" y="2256" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  mode: loop | retrieve | workflow</text>
-  <text x="1655" y="2278" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">prices.json</text>
-  <text x="1655" y="2298" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{model: {input, output, cached_input,</text>
-  <text x="1655" y="2318" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  read, source}}</text>
-  <text x="1655" y="2340" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">examples.json</text>
-  <text x="1655" y="2360" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">[{title, question, tickers, forms, period}]</text>
+  <rect x="1106" y="1773" width="515" height="293" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1122" y="1808" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">record.cost</text>
+  <text x="1122" y="1832" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">answer: {provider: openai, model,</text>
+  <text x="1122" y="1852" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  calls: 1, cost_usd: string | null}</text>
+  <text x="1122" y="1872" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">helpers: {provider: anthropic,</text>
+  <text x="1122" y="1892" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  models: [string], calls: int,</text>
+  <text x="1122" y="1912" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  cost_usd: string | null,</text>
+  <text x="1122" y="1932" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  by_step: {needs | judge | enough:</text>
+  <text x="1122" y="1952" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    {calls, cost_usd}}}</text>
+  <text x="1122" y="1972" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">total_usd: string | null</text>
+  <text x="1122" y="1992" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">mismatch: null | {workflow_cost_usd,</text>
+  <text x="1122" y="2012" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  steps_sum_usd}</text>
+  <text x="1122" y="2031" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">exact decimal strings; null when a part is</text>
+  <text x="1122" y="2050" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">unknown; the report&#x27;s Cost table reads it</text>
+  <rect x="20" y="2108" width="2140" height="453" rx="8" fill="#F3EEF5"/>
+  <text x="40" y="2138" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4  Resource files read by code  ·  filingqa/resources/*.json</text>
+  <text x="40" y="2162" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Fixed inputs. metrics.json, the instructions and the reply schema are hashed into the setup fingerprint.</text>
+  <rect x="40" y="2180" width="515" height="359" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="2215" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">metrics.json  {name: metric}</text>
+  <text x="56" y="2240" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">tagged metric (12)</text>
+  <text x="56" y="2261" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">kind: duration | instant</text>
+  <text x="56" y="2281" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">candidates: [XBRL tag]  in priority order</text>
+  <text x="56" y="2301" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rule: first | largest</text>
+  <text x="56" y="2321" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit: USD</text>
+  <text x="56" y="2341" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">statements: [income | balance_sheet</text>
+  <text x="56" y="2361" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  | cash_flow]</text>
+  <text x="56" y="2381" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label: {accept: [regex], reject: [regex]}</text>
+  <text x="56" y="2401" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label_strict?, statement_required?,</text>
+  <text x="56" y="2421" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">positive?, annual_only?: bool</text>
+  <text x="56" y="2442" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">computed metric (5)</text>
+  <text x="56" y="2463" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">kind: calculated</text>
+  <text x="56" y="2483" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rule: sum | ratio | growth</text>
+  <text x="56" y="2503" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">plus?, minus?, over?: [metric],  of?: metric</text>
+  <text x="56" y="2523" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit: USD | ratio,  places?: int</text>
+  <rect x="573" y="2180" width="515" height="295" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="589" y="2215" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">workflow.json</text>
+  <text x="589" y="2239" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">v: 1</text>
+  <text x="589" y="2259" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">defaults: {</text>
+  <text x="589" y="2279" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  needs_model, judge_model, enough_model,</text>
+  <text x="589" y="2299" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  effort: low, candidates: 20,</text>
+  <text x="589" y="2319" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  chars: 1200, per_company: 6,</text>
+  <text x="589" y="2339" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  bounds: {rounds: 3, companies: 8,</text>
+  <text x="589" y="2359" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    cost_usd: 5.00, seconds: 90,</text>
+  <text x="589" y="2379" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    needs_per_company: 4,</text>
+  <text x="589" y="2399" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">    candidate_searches: 3} }</text>
+  <text x="589" y="2419" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">prices: {model: {input, output}}</text>
+  <text x="589" y="2439" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rubrics: {needs-1, judge-1, enough-1:</text>
+  <text x="589" y="2459" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  {text: prompt, schema: JSON Schema}}</text>
+  <rect x="1106" y="2180" width="515" height="234" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1122" y="2215" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">companies.json</text>
+  <text x="1122" y="2239" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">v: 1</text>
+  <text x="1122" y="2259" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">source: {catalog_sha256, submissions}</text>
+  <text x="1122" y="2279" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">companies: [{</text>
+  <text x="1122" y="2299" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  cik: int, name: string,</text>
+  <text x="1122" y="2319" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  names, former_names: [string],</text>
+  <text x="1122" y="2339" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  tickers, ticker_aliases: [string],</text>
+  <text x="1122" y="2359" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  sector, sub_industry: string,</text>
+  <text x="1122" y="2379" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  sic, sic_label: string }]</text>
+  <text x="1122" y="2398" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">built by scripts/build_companies.py</text>
+  <rect x="1639" y="2180" width="515" height="325" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1655" y="2215" font-size="17" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Other resources</text>
+  <text x="1655" y="2240" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">company_aliases.json  (kept by hand)</text>
+  <text x="1655" y="2261" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">names: {alias: ticker}</text>
+  <text x="1655" y="2281" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">common_words: [string]</text>
+  <text x="1655" y="2302" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ticker_aliases.json</text>
+  <text x="1655" y="2323" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{ticker: ticker}  e.g. GOOG -&gt; GOOGL</text>
+  <text x="1655" y="2344" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">instructions.json</text>
+  <text x="1655" y="2365" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{version: {mode, text}}</text>
+  <text x="1655" y="2385" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  mode: loop | retrieve | workflow</text>
+  <text x="1655" y="2406" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">prices.json</text>
+  <text x="1655" y="2427" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{model: {input, output, cached_input,</text>
+  <text x="1655" y="2447" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">  read, source}}</text>
+  <text x="1655" y="2468" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">examples.json</text>
+  <text x="1655" y="2489" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">[{title, question, tickers, forms, period}]</text>
 </svg>

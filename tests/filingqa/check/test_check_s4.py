@@ -130,11 +130,11 @@ class CheckS4TestCase(unittest.TestCase):
             "outcome": "answered",
         })
 
-    def assert_rejected(self, block, evidence, reason):
+    def assert_rejected(self, block, evidence, reason, **details):
         self.assertEqual(check(reply_with(block), evidence), {
             "schema_ok": True,
             "sections": [],
-            "rejected": [{"section": 0, "block": 0, "reason": reason, "parts": block["parts"]}],
+            "rejected": [{"section": 0, "block": 0, "reason": reason, "parts": block["parts"], **details}],
             "not_found": [],
             "outcome": "not_found",
         })
@@ -556,11 +556,11 @@ class ReasonOrderTests(CheckS4TestCase):
     def test_a_figure_that_recomputes_does_not_excuse_a_typed_number_or_a_quotation(self):
         """DELIBERATE PIN."""
         self.assert_rejected(claim({"text": "EBITDA was 14.6 billion: "}, {"ref": self.good["handle"]}),
-                             self.evidence, "literal_number")
+                             self.evidence, "literal_number", matched=["14.6 billion"])
         self.assert_rejected(claim({"text": "A margin of fifty percent, "}, {"ref": self.good["handle"]}),
-                             self.evidence, "literal_number")
+                             self.evidence, "literal_number", matched=["fifty percent"])
         self.assert_rejected(claim({"text": 'The "computed" figure '}, {"ref": self.good["handle"]}),
-                             self.evidence, "literal_quote")
+                             self.evidence, "literal_quote", quote='"')
 
     def test_a_claim_with_no_reference_is_still_no_reference(self):
         """DELIBERATE PIN."""

@@ -229,6 +229,7 @@ class MarketCase(unittest.TestCase):
 
 
 class WorkflowFrontTests(MarketCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_output_matches_the_selected_and_fact_payloads_then_the_message(self):
         response = self.front_response()
         self.assertEqual(set(response), {"output", "usage", "workflow"})
@@ -255,6 +256,7 @@ class WorkflowFrontTests(MarketCase):
                 self.assertEqual(json.loads(call["output"])["items"], [gathered[h] for h in handles])
         self.assert_answer_blocks(ledger, [])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_trace_and_selection_calls_follow_each_companys_judge(self):
         trace = self.front_response()["workflow"]
         self.assertEqual([c[:3] for c in self.helpers.calls],

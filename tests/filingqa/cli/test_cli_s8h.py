@@ -91,7 +91,7 @@ class HelperCommandTests(s8.CommandCase):
         self.clock = self.enterContext(patch.object(self.cli, "_local_now", return_value=NOW, create=True))
         self.records = self.folder / "records"
 
-    def assert_policy(self, given, reason, limit="20"):
+    def assert_policy(self, given, reason, limit=None):
         notes = {"key": None,
                  "no_key": "helper steps ran in code: no ANTHROPIC_API_KEY was set",
                  "disabled": "helper steps ran in code: --no-helpers was given",
@@ -198,14 +198,15 @@ class HelperCommandTests(s8.CommandCase):
         self.question("workflow", "--helper-daily-limit", "0.01")
         self.page_asker("workflow", "--helper-daily-limit", "0.01")
 
-    def test_ask_compares_todays_sum_below_at_and_above_the_default(self):
+    def test_ask_compares_todays_sum_below_at_and_above_the_explicit_limit(self):
+        """DELIBERATE PIN. The explicit ceiling includes equality."""
         self.records.mkdir()
         (self.records / "first.json").write_text(json.dumps(record("19.9", "2026-12-02T17:00:00Z")))
         for cost, reason in (("0.0999", "key"), ("0.1000", "daily_limit"), ("0.1001", "daily_limit")):
             with self.subTest(cost=cost):
                 (self.records / "second.json").write_text(json.dumps(record(cost, "2026-12-02T17:00:00Z")))
-                given, _ = self.question("workflow")
-                self.assert_policy(given, reason)
+                given, _ = self.question("workflow", "--helper-daily-limit", "20")
+                self.assert_policy(given, reason, "20")
 
     def test_zero_limit_is_off_before_any_records_exist(self):
         given, _ = self.question("workflow", "--helper-daily-limit", "0")
@@ -230,12 +231,13 @@ class HelperCommandTests(s8.CommandCase):
         self.assertNotEqual(fingerprint(*same_models), fingerprint(*same_models, "--no-helpers"))
 
     def test_page_reads_the_first_questions_date_and_resets_the_next_day(self):
-        run, _ = self.page_asker("workflow")
+        """DELIBERATE PIN. The explicit ceiling resets on the next local date."""
+        run, _ = self.page_asker("workflow", "--helper-daily-limit", "20")
         self.records.mkdir(exist_ok=True)
         (self.records / "another-question.json").write_text(json.dumps(record("20", "2026-12-02T17:00:00Z")))
-        self.assert_policy(self.page_question(run, 1), "daily_limit")
+        self.assert_policy(self.page_question(run, 1), "daily_limit", "20")
         self.clock.return_value = NOW + timedelta(days=1)
-        self.assert_policy(self.page_question(run, 2), "key")
+        self.assert_policy(self.page_question(run, 2), "key", "20")
 
     def test_page_rechecks_saved_cost_and_keeps_the_key_out_of_outputs(self):
         # Use the real ask, record writer and ledger. Only the providers and page server are fakes.
@@ -357,7 +359,7 @@ class HelperPricingTests(s8.CommandCase):
         self.assertEqual(reply["cost_usd"], format(cost, ".4f"))
 
     def test_page_charges_first_questions_usage_before_second_question(self):
-        # One needs call costs exactly the default $20 daily ceiling.
+        """DELIBERATE PIN. One needs call costs exactly the explicit $20 ceiling."""
         self.workflow["prices"]["fixture-priced"] = {"input": "198.00", "output": "200.00"}
         self.resource.write_text(json.dumps(self.workflow), encoding="utf-8")
         value = {"companies": [], "sectors": [], "phrases": [], "period": None,
@@ -379,7 +381,7 @@ class HelperPricingTests(s8.CommandCase):
         self.enterContext(patch("uvicorn.run", autospec=True))
 
         self.enterContext(redirect_stderr(io.StringIO()))
-        run, _ = self.page_asker("workflow", "--needs-model", "fixture-priced")
+        run, _ = self.page_asker("workflow", "--needs-model", "fixture-priced", "--helper-daily-limit", "20")
         self.page_question(run, 1)
         transport.assert_called_once()
         saved, = (self.folder / "records").glob("*.json")

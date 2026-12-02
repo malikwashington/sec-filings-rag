@@ -10,7 +10,10 @@ from importlib.resources import files
 
 from . import canonical, companies, model_steps, standin
 from .facts import load_metrics
-from .search import _FILING_PERIOD, query_words, read_period
+from .search import _FILING_PERIOD, query_words, read_latest, read_period
+
+
+KEY_METRICS = ("revenue", "net_income", "ebitda", "ebitda_margin", "operating_margin")
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,7 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
     candidate_searches = 0
     sizing_calls = 0
     if scope_tickers:
-        company_count = len(scope_tickers)
+        company_count = len(companies.effective_scope(companies.resolve(table, question), scope_tickers)['tickers'])
     else:
         resolution = companies.resolve(table, question)
         if resolution["companies"]:
@@ -83,7 +86,9 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             candidate_searches = bounds.candidate_searches
 
     company_count = min(company_count, bounds.companies)
-    max_tool_calls = sizing_calls + candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    max_tool_calls = sizing_calls + candidate_searches + company_count * (
+        bounds.rounds * bounds.needs_per_company + 1 + len(KEY_METRICS)
+    )
     return {
         "companies": company_count,
         "candidate_searches": candidate_searches,
@@ -412,7 +417,9 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
-            if counts[ticker] >= bounds.needs_per_company:
+            if need.get("standard") is True:
+                allowed.append(ticker)
+            elif counts[ticker] >= bounds.needs_per_company:
                 needs.setdefault("dropped", []).append({
                     "need": need["id"],
                     "company": ticker,
@@ -520,10 +527,11 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     restrictions = {(row["need"], row["ticker"]): row for row in round_state.get("restricted", [])}
     limit = min(bounds.candidates, 20)
     graded = set()
-    if round_state["n"] == 2:
+    if round_state["n"] >= 2:
         graded = {
             (batch["ticker"], grade["handle"])
-            for batch in state["rounds"][0]["judged"]
+            for prior_round in state["rounds"][:round_state["n"] - 1]
+            for batch in prior_round["judged"]
             for grade in batch["grades"]
             if grade["grade"] != "unscored"
         }
@@ -934,6 +942,10 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
         if row["state"] not in {"partly", "not_met"} or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
+        if need.get("standard") is True:
+            enough["dropped"].append(row.copy())
+            row["next"] = None
+            continue
         tickers = _need_targets(state, need) if ticker is None else [ticker]
         key = (need_id, ticker)
         if key in retries:
@@ -988,7 +1000,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
     seen = set()
     retried_rejected_need = False
-    limit = min(bounds.rounds, 2)
+    limit = bounds.rounds
     model = state["settings"]["enough_model"]
     use_model = bool(model and model != "none")
     rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
@@ -1041,6 +1053,32 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
 
         enough.setdefault("model_verdict", None)
         enough.setdefault("overridden", False)
+        if rounds_left == 0:
+            needs_by_id = {need["id"]: need for need in needs}
+            rows = company_rows if company_rows is not None else ((None, row) for row in enough["needs"])
+            for ticker, row in rows:
+                if row["state"] not in {"partly", "not_met"}:
+                    continue
+                need = needs_by_id[row["id"]]
+                ticker = row.get("ticker") or ticker
+                if need["company"] != "each":
+                    tickers = [need["company"]]
+                else:
+                    tickers = [ticker] if ticker is not None else state["scope"]["tickers"]
+                suggestion = row["next"]
+                if suggestion is not None:
+                    action, value = suggestion["action"], suggestion["value"]
+                    row["would_search"] = {
+                        "action": action, "query": value if action == "search" else None,
+                        "value": value, "tickers": tickers, "source": "model",
+                    }
+                elif need["kind"] == "passage":
+                    row["would_search"] = {
+                        "action": "search", "query": model_steps.refetch_query(need["topic"] or fallback_topic),
+                        "value": None, "tickers": tickers, "source": "code",
+                    }
+                else:
+                    row["would_search"] = None
         round_state["enough"] = enough
         set_step("loop")
         verdict = enough["verdict"]
@@ -1157,14 +1195,13 @@ class WorkflowProvider:
             given_input = request["input"]
             suffix = _SCOPE_SUFFIX.search(given_input)
             question = given_input[:suffix.start()] if suffix else given_input
-            given, forms = [], []
+            given, forms = [], list(companies.ALL_FORMS)
             if suffix:
-                scope_line, forms_line = suffix.groups()
+                scope_line = suffix.group(1)
                 if not scope_line.startswith("every company in the corpus") and not scope_line.endswith(
                     "(chosen by the workflow from the question)"
                 ):
                     given = scope_line.split(", ") if scope_line else []
-                forms = forms_line.split(", ") if forms_line else []
 
             state = new_state(question, given, forms)
             settings = state["settings"]
@@ -1188,15 +1225,20 @@ class WorkflowProvider:
             resolution.update(question=question, period=period)
             needs = state["needs"]
             scope = state["scope"]
+            effective = companies.effective_scope(resolution, given)
+            scope.update(
+                tickers=effective["tickers"],
+                how={"given": "given", "named_and_given": "given", "named": "resolved"}.get(effective["how"]),
+                set_aside=effective["set_aside"],
+            )
             step = "needs"
             needs_model = settings["needs_model"]
             metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
             if needs_model and needs_model != "none":
-                model_resolution = resolution
-                if given:
-                    model_resolution = {
-                        **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
-                    }
+                model_resolution = {
+                    **resolution,
+                    "companies": [companies.lookup(self.table, ticker) for ticker in scope["tickers"]],
+                }
                 labels = sorted({company["sub_industry"] for company in self.table.companies
                                  if company["sub_industry"]})
                 rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
@@ -1235,6 +1277,27 @@ class WorkflowProvider:
                 needs["items"] = model_steps.code_needs(
                     question, tickers[:bounds.companies], metrics, resolution=resolution,
                 )
+            in_scope = set(tickers[:bounds.companies])
+            if in_scope:
+                restriction = read_latest(question)
+                standard_count = 0
+                for metric in KEY_METRICS:
+                    covered = {need["company"] for need in needs["items"] if need["metric"] == metric}
+                    if "each" in covered or in_scope <= covered:
+                        continue
+                    standard_count += 1
+                    need = {
+                        "id": f"k{standard_count}",
+                        "kind": model_steps._metric_kind(metrics[metric]),
+                        "company": "each",
+                        "topic": None,
+                        "metric": metric,
+                        "period": period,
+                        "standard": True,
+                    }
+                    if restriction is not None:
+                        need["restriction"] = restriction.copy()
+                    needs["items"].append(need)
             step = "gather"
             gather_state = {**state, "settings": {**settings, "filings": self.settings.get("filings")}}
             actions = gather_actions(gather_state, needs, resolution, self.table, bounds)
@@ -1254,6 +1317,25 @@ class WorkflowProvider:
             step = "select"
             evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
             del state["_tool_usage"]
+            if not any(
+                action["tool"] in {"search_text", "get_facts"}
+                for round_state in state["rounds"]
+                for action in round_state["actions"]
+            ):
+                state["stopped"] = "no_search"
+                state["stop"] = {
+                    "step": "gather", "cause": "no_search", "tool": None, "sequence": None,
+                    "calls": 0, "chars": 0,
+                    "limits": {
+                        key: budget[key] for key in ("max_tool_calls", "max_result_chars")
+                    } if budget is not None else {},
+                    "detail": "No search was run, so no answer was asked for.",
+                    "answer_sent": False,
+                }
+                state["seconds"] = clock() - started
+                reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
+                message = {"type": "message", "content": [{"type": "output_text", "text": reply}]}
+                return {"output": [message], "usage": None, "workflow": state}
             evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
             step = "answer"
             names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}

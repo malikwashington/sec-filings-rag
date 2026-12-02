@@ -503,9 +503,7 @@ function lineageSetup(provenance) {
   return `not computed (${reasons.join("; ")})`;
 }
 
-function renderLineageRow(row) {
-  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
-  const unmatched = row.call_sequence === "no matching call";
+function lineageCells(row, isFigure) {
   const block = row.block === "" ? "" : `block ${escape(row.block)}`;
   const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
   const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
@@ -517,15 +515,36 @@ function renderLineageRow(row) {
   const value = isFigure
     ? `${escape(row.display)}${scale} ${escape(row.unit)}`
     : escape(Array.from(row.quote).slice(0, 160).join(""));
+  return { position, value };
+}
+
+function briefLineageCells(row, rendered, isFigure) {
+  const position = [row.block !== "" && `Block ${escape(row.block)}`,
+    row.row !== "" && `row ${escape(row.row)}`, row.position !== "" && `col ${escape(row.position)}`,
+    row.start !== "" && row.end !== "" && `chars ${escape(row.start)}–${escape(row.end)}`]
+    .filter(part => part).join(" · ");
+  const value = isFigure
+    ? `<span title="${escape(figureDescription(rendered))}">${escape(figureValue(rendered))}</span>`
+    : escape(Array.from(row.quote).slice(0, 160).join(""));
+  return { position, value };
+}
+
+function renderLineageRow(row, rendered) {
+  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
+  const unmatched = row.call_sequence === "no matching call";
+  const { position, value } = rendered ? briefLineageCells(row, rendered, isFigure) : lineageCells(row, isFigure);
   const call = unmatched
     ? "no matching call"
     : `${escape(row.call_sequence)} ${escape(row.call_tool)} <code>${escape(row.call_arguments)}</code>`;
   const digest = unmatched ? "no matching call" : String(row.payload_sha256).slice(0, 12);
   const tone = unmatched ? ' style="background-color: #fee2e2; color: #991b1b"' : "";
-  const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
 
+  const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
+  const claim = escape(row.claim);
+  const claimCell = rendered ? `<td title="${claim}"><span class="lineage-claim">${claim}</span></td>`
+    : `<td title="${escape(section)}">${claim}</td>`;
   const number = escape(row.n);
-  return `<tr id="L${number}"${tone}><td>${number}</td><td title="${escape(section)}">${escape(row.claim)}</td>`
+  return `<tr id="L${number}"${tone}><td>${number}</td>${claimCell}`
     + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
     + `<td>${escape(row.form)} · ${escape(row.filed)} · ${escape(row.accession)}`
     + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage")
@@ -535,7 +554,7 @@ function renderLineageRow(row) {
     + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(row.inputs)}</td></tr>`;
 }
 
-export function renderLineage(record) {
+export function renderLineage(record, brief = false) {
   const rows = lineageRows(record);
   if (rows.length === 0) {
     const report = renderReport(record);
@@ -543,8 +562,9 @@ export function renderLineage(record) {
   }
 
   try {
-    const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
-    const body = rows.map(renderLineageRow).join("");
+    const headings = lineageHeadings.map((heading) => `<th>${brief && heading === "Value or quotation" ? "Value or Quotation" : heading}</th>`).join("");
+    const cited = brief ? citations(record) : [];
+    const body = rows.map((row, index) => renderLineageRow(row, cited[index]?.rendered)).join("");
     const check = rows.some((row) => isLineageDigest(row.document_sha256))
       ? "Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
         + "whose address changes over time, just before the end of every HTML page it serves, so a digest "
@@ -557,14 +577,26 @@ export function renderLineage(record) {
         + "documents with the SEC's injected script tag removed. The SEC adds that tag, whose address "
         + "changes over time, to every HTML page it serves, so a digest of the page as served cannot be "
         + "reproduced. <code>filingqa verify-source --record FILE</code> reports such filings as not checked.";
-    return `<p class="lineage-check">${check}</p>`
-      + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
-      + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
-      + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
-      + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
-      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors. "
-      + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
-      + "the record also keeps the digest of the page as served.</p>";
+    if (!brief) {
+      return `<p class="lineage-check">${check}</p>`
+        + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
+        + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
+        + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
+        + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
+        + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors. "
+        + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+        + "the record also keeps the digest of the page as served.</p>";
+    }
+    return `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
+      + '<p class="lineage-legend"><strong>#</strong> the citation number used in the text; '
+      + '<strong>Claim</strong> the sentence that cites it; <strong>Company</strong> the ticker; '
+      + '<strong>Filing</strong> link to the SEC copy of the filing; <strong>Position</strong> where in the filing: '
+      + '<em>Block</em> is the numbered paragraph or table in the filing’s text as extracted, '
+      + '<em>row/col</em> the cell of a table, <em>chars</em> the start and end of the quotation within the block; '
+      + '<strong>Value or Quotation</strong> the figure as printed, or the quoted words.</p>'
+      + `<details><summary>How to verify these sources</summary><p class="lineage-check">${check}</p>`
+      + (record.provenance?.setup ? `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>` : "")
+      + "</details>";
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
@@ -602,12 +634,72 @@ function formatReportCost(value) {
   return `${prefix}${integer}.${digits.slice(-4).join("")}`;
 }
 
-function renderUsage(tokens) {
-  if (tokens?.input_tokens == null || tokens.output_tokens == null) return "";
-  const grouped = (value) => escape(String(value).replace(/^\d+$/, (digits) =>
-    digits.replace(/\B(?=(?:\d{3})+$)/g, ",")));
-  const cost = formatReportCost(tokens.cost_usd);
-  return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost ? ` · Cost: $${cost}` : ""}</p>`;
+function askedAt(created) {
+  // Stored timestamps are UTC. Keep unrecognised legacy dates as supplied.
+  const utc = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|\+00:00)$/.exec(created);
+  if (!utc) return created;
+  const [, year, month, day, time] = utc;
+  const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+  return months[+month - 1] ? `${+day} ${months[+month - 1]} ${year}, ${time} UTC` : created;
+}
+
+const lookupActions = {
+  search_text: "Searched filing text", get_facts: "Looked up figures", select_evidence: "Selected evidence",
+};
+
+function lookupLines(record) {
+  const calls = [...record.ledger].sort((a, b) => a.sequence - b.sequence);
+  const handleCompanies = Object.create(null);
+  const lines = calls.map(({ tool, arguments: args, handles, disposition }) => {
+    const what = args?.query ? `“${args.query}”`
+      : [args?.metric?.replaceAll("_", " "), args?.span].filter(part => part).join(", ");
+    const tickers = args?.tickers ?? (args?.handles ?? []).flatMap(handle => handleCompanies[handle] ?? [])
+      .filter((ticker, index, all) => all.indexOf(ticker) === index);
+    const counts = Object.create(null);
+    for (const handle of handles) {
+      if (args?.tickers) handleCompanies[handle] = args.tickers;
+      const type = handle.startsWith("C-") ? "calculation" : handle.startsWith("F-") ? "figure"
+        : handle.startsWith("S-") || tool === "search_text" ? "passage" : "result";
+      counts[type] = (counts[type] ?? 0) + 1;
+    }
+    if (!handles.length) counts[tool === "search_text" ? "passage" : tool === "get_facts" ? "figure" : "result"] = 0;
+    const result = disposition === "served" ? Object.entries(counts).map(([type, count]) =>
+      `${count} ${type}${count === 1 ? "" : "s"}`).join(", ") : disposition;
+    const action = Object.hasOwn(lookupActions, tool) ? lookupActions[tool] : tool;
+    return `<li>${[action, what, tickers.join(", "), result].map(escape).join(" — ")}</li>`;
+  });
+  return `<section><h2>What was looked up</h2><ol>${lines.join("")}</ol></section>`;
+}
+
+function figureValue(figure) {
+  const scale = figure.scale === "units" ? "" : figure.scale;
+  const unit = figure.unit === "ratio" && figure.display?.endsWith("%") ? "" : figure.unit;
+  return [figure.display, scale, unit].filter(value => value != null && value !== "").join(" ");
+}
+
+function figureDescription(figure) {
+  const { company, metric, label, period_start, period_end, location } = figure;
+  const period = [period_start, period_end].filter(part => part).join(" to ");
+  const description = [company, metric, label && `printed as "${label}"`, period,
+    location?.block != null && `block ${location.block}`, location?.row != null && `row ${location.row}`,
+    location?.position != null && `position ${location.position}`].filter(part => part).join(", ");
+  if (figure.kind !== "calc") return description;
+  const inputs = (figure.inputs ?? []).map(({ role, rendered }) => [role,
+    rendered ? `${figureValue(rendered)} (${figureDescription(rendered)})` : "input not recorded"].filter(part => part).join(" "));
+  return ["computed by us: " + description, ...inputs].join("; ");
+}
+
+function claimEvidence(rendered, forms) {
+  const { quote, context, filed, link, sec_url } = rendered;
+  const full = [quote && !context?.includes(quote) && quote, context]
+    .filter(part => part);
+  const passage = quote ? `<blockquote class="quote-preview">${escape(quote)}</blockquote>` : "";
+  const details = full.length ? `<details><summary>Show full passage</summary>${full
+    .map(text => `<p>${escape(text)}</p>`).join("")}</details>` : "";
+  const form = rendered.form ?? (forms?.length === 1 ? forms[0] : "");
+  const source = [escape(form), filed && `filed ${escape(filed)}`,
+    lineageLink(link || sec_url, "Open in SEC filing ↗").trim()].filter(part => part).join(" · ");
+  return passage + details + (source ? `<p class="claim-source">${source}</p>` : "");
 }
 
 function passageHeadingSuffix(workflow, ledger, ticker) {
@@ -637,9 +729,9 @@ function passageHeadingSuffix(workflow, ledger, ticker) {
     } else if (batches.every(({ model }) => model === "none")) {
       reason = "no judge was configured";
     }
-    return ` · ${gathered} passages gathered, relevance not judged (${escape(reason)})`;
+    return `${gathered} passages gathered, relevance not judged (${escape(reason)})`;
   }
-  return ` · ${gathered} passages gathered, ${relevant} judged relevant`;
+  return `${gathered} passages gathered, ${relevant} judged relevant`;
 }
 
 function renderAnswer(record, cited) {
@@ -658,7 +750,7 @@ function renderAnswer(record, cited) {
   let next = 0;
   const sections = record.sections.map(({ kind, blocks }) => {
     const claims = blocks.map(({ parts, findings }) => {
-      let content = "";
+      const evidence = [];
       let paragraph = "";
       const claimCompanies = [];
       for (const part of parts) {
@@ -671,18 +763,19 @@ function renderAnswer(record, cited) {
           claimCompanies.push(rendered.company);
         }
         const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
-        if (rendered.kind === "fact") {
-          paragraph += renderFact(rendered) + link;
-        } else if (rendered.kind === "calc") {
-          paragraph += renderCalc(rendered) + link;
-        } else {
-          if (paragraph) content += `<p>${paragraph}</p>`;
-          content += renderText(rendered) + link;
-          paragraph = "";
+        if (rendered.kind !== "text") {
+          const value = escape(figureValue(rendered));
+          const linked = rendered.kind === "fact" && lineageLink(rendered.sec_url, value).trim();
+          paragraph += `<span class="${rendered.kind}" title="${escape(figureDescription(rendered))}">${linked || value}</span>`;
         }
+        paragraph += link;
+        if (kind !== "summary") evidence.push(rendered);
       }
-      if (paragraph) content += `<p>${paragraph}</p>`;
-      const claim = `<div class="claim">${content}${renderClaimNotes(findings)}</div>`;
+      const quotes = evidence.filter(item => item.kind === "text");
+      const sources = quotes.length ? quotes : evidence.filter((item, index) =>
+        evidence.findIndex(other => other.sec_url === item.sec_url && other.filed === item.filed) === index);
+      const content = sources.map(item => claimEvidence(item, record.scope.forms)).join("");
+      const claim = `<div class="claim"><p>${paragraph}</p>${content}${renderClaimNotes(findings)}</div>`;
       if (grouped && kind !== "summary") {
         const group = kind !== "comparison" && claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
         group.push(claim);
@@ -700,7 +793,7 @@ function renderAnswer(record, cited) {
   const unavailable = claimless.length ? unavailableRows(record) : [];
   const companySections = companies.concat(claimless).map((ticker) => {
     const name = record.resolution?.companies?.find((company) => company.ticker === ticker)?.name;
-    const title = name ? `${name} (${ticker})` : ticker;
+    const title = name ? `${name.replace(/\bCORP\.?$/, "Corporation")} (${ticker})` : ticker;
     const claims = groups[ticker];
     let content = claims ? claims.join("") : "<p>Nothing in the filings searched answered this.</p>";
     if (!claims) {
@@ -713,7 +806,8 @@ function renderAnswer(record, cited) {
       }
       if (rows.length) content += unavailableTable(rows);
     }
-    return `<section><h2>${escape(title)}${passageHeadingSuffix(workflow, record.ledger, ticker)}</h2>${content}</section>`;
+    const count = passageHeadingSuffix(workflow, record.ledger, ticker);
+    return `<section><h2>${escape(title)}</h2>${count ? `<p class="passage-count">${count}</p>` : ""}${content}</section>`;
   });
   if (across.length) companySections.push(`<section><h2>Across companies</h2>${across.join("")}</section>`);
   return sections + companySections.join("");
@@ -726,14 +820,14 @@ function reportCompanyScope(record) {
   const scope = record.workflow?.scope;
   if (!scope) {
     const named = (record.resolution?.companies ?? []).map(({ ticker }) => ticker);
-    return { companies: named.length ? `${named.join(", ")} (named in the question)` : "every company in the corpus" };
+    return { companies: named.length ? `${named.join(", ")}, named in the question` : "every company in the corpus" };
   }
 
   const { tickers, how } = scope;
   const chosen = tickers.join(", ");
   const sectors = record.resolution?.sectors ?? [];
   const labels = sectors.map(({ label }) => label).join(", ");
-  if (how === "resolved") return { companies: `${chosen} (named in the question)` };
+  if (how === "resolved") return { companies: `${chosen}, named in the question` };
   if (how === "proposed") return { companies: `${chosen} (proposed by the needs step)` };
   if (how === "sector") {
     const sector = labels || (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
@@ -878,30 +972,50 @@ export function renderBody(record) {
   if (legacy.startsWith('<p class="error">')) return legacy;
 
   try {
-    const { status, outcome, scope, question, created, model, instructions_version, tokens } = record;
+    const { status, outcome, scope, question, created, model, instructions_version } = record;
     const failed = status === "failed";
     const badge = failed ? "failed" : outcome;
     const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
     const { companies, notice } = reportCompanyScope(record);
+    const rows = [["Companies", companies], ["Filings", scope.forms.join(", ")], ["Asked", askedAt(created)],
+      ["Model", model], ["Instructions", instructions_version]].filter(([, value]) => value != null && value !== "");
     const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
-      + `<p>Companies: ${escape(companies)} · Filings: ${escape(scope.forms.join(", "))}`
-      + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
-      + (notice ? `<p>${escape(notice)}</p>` : "")
-      + renderUsage(tokens) + "</header>";
+      + (rows.length ? `<table class="details"><tbody>${rows.map(([key, value]) =>
+        `<tr><th scope="row">${key}</th><td>${escape(value)}</td></tr>`).join("")}</tbody></table>` : "")
+      + (notice ? `<p>${escape(notice)}</p>` : "") + "</header>";
     const workflow = renderWorkflow(record.workflow);
-    const lookup = renderLookup(record);
+    const lookup = lookupLines(record);
     if (failed) {
-      return `<article class="report">${header}${workflow}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      let message;
+      switch (record.failure) {
+        case "ledger_mismatch":
+          message = "This question failed. The page and the tool server are using different ledger files. Restart both with the same --ledger.";
+          break;
+        case "tools_refused":
+          message = "This question failed. The tool server refused this question (wrong token or expired key). Tell the operator.";
+          break;
+        default:
+          message = `This question failed: ${escape(record.failure)}.`;
+      }
+      return `<article class="report">${header}${workflow}<p>${message}</p>${lookup}</article>`;
     }
 
-    const count = record.rejected.length;
+    const numberRejections = record.rejected.filter((entry) => entry.reason === "literal_number");
+    const numberCount = numberRejections.length;
+    const matched = numberRejections.flatMap((entry) => entry.matched ?? [])
+      .map((value) => `"${escape(value)}"`);
+    const numbers = matched.length ? ` (${matched.join(", ")})` : "";
+    const omittedNumbers = numberCount
+      ? `<p>Left out: ${numberCount} ${numberCount === 1 ? "statement because it" : "statements because they"} typed a number${numbers} instead of citing it.</p>`
+      : "";
+    const count = record.rejected.length - numberCount;
     const omitted = count ? `<p>Left out: ${count} statement${count === 1 ? "" : "s"} the evidence did not support.</p>` : "";
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
     return `<article class="report">${header}${workflow}${answer}${renderFigures(record)}${renderUnavailable(record)}`
-      + `${renderNotFound(record)}${omitted}`
-      + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
+      + `${renderNotFound(record)}${omittedNumbers}${omitted}`
+      + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record, true)}</section>`
       + `${lookup}</article>`;
   } catch {
     return '<p class="error">Malformed report record.</p>';
@@ -951,7 +1065,7 @@ function themeGroup(values, defaults) {
     [key, themeValue(values?.[key], fallback)]));
 }
 
-function reportStyles(theme) {
+function reportStyles(theme, record) {
   const fonts = themeGroup(theme?.fonts, reportTheme.fonts);
   fonts.heading = themeValue(theme?.fonts?.heading, fonts.body);
   const colors = themeGroup(theme?.colors, reportTheme.colors);
@@ -959,30 +1073,77 @@ function reportStyles(theme) {
     .map(([tone, defaults]) => [tone, themeGroup(theme?.tones?.[tone], defaults)])];
   const variables = groups.flatMap(([group, values]) => Object.entries(values)
     .map(([key, value]) => `  --${group}-${key}: ${value};`)).join("\n");
+  const scopeStyles = typeof record?.scope_note === "string"
+    ? ".scope-note { border-left: .25rem solid var(--color-accent); padding: .75rem 1rem; background: var(--color-surfaceTint); }\n"
+    : "";
+  const figureStyles = Array.isArray(record?.key_figures) && record.key_figures.length ? `
+#key-figures thead th:nth-last-child(-n+2), #key-figures td:nth-last-child(-n+2) { text-align: right; white-space: nowrap; }
+#key-figures small { display: block; }
+#key-figures small, #key-figures .missing { color: var(--color-detail); }
+` : "";
   return `
 :root {
 ${variables}
+  --logo-height: ${themeValue(theme?.brand?.logoHeight, "20px")};
+  scroll-padding-top: calc(max(var(--logo-height), 3rem) + 4rem);
 }
 body { margin: 0; background: var(--color-pageBg); color: var(--color-text); font-family: var(--font-body); }
 h1, h2 { font-family: var(--font-heading); color: var(--color-primaryDark); }
 main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: border-box; }
-.report-bar { padding: 1rem; background: var(--color-primary); color: var(--color-navText); }
-.report-bar span { color: var(--color-navLink); margin-left: 1rem; }
+.report-nav {
+  position: sticky; top: 0; z-index: 200; padding: 10px 24px;
+  background: var(--color-primary); color: var(--color-navText);
+}
+.report-nav-top {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%) minmax(0, 1fr); align-items: center;
+}
+.report-nav-title { grid-column: 2; text-align: center; overflow-wrap: anywhere; font-weight: 700; }
+.report-nav .logo { grid-column: 1; justify-self: start; display: inline-flex; max-width: 100%; }
+.report-nav .logo svg { height: var(--logo-height); width: auto; max-width: 100%; }
+.report-nav-links { display: flex; gap: 18px; overflow-x: auto; }
+.report-nav a { color: var(--color-navLink); text-decoration: none; white-space: nowrap; font-size: 12px; padding: 4px 0; }
+.report-nav a:hover { text-decoration: underline; }
 .report > header, .report section {
   background: var(--color-surface); border: 1px solid var(--color-border);
   border-radius: .5rem; padding: 1rem; margin-bottom: 1rem;
   box-shadow: 0 2px 8px var(--color-shadow); overflow-x: auto;
 }
 a { color: var(--color-primary); }
+${scopeStyles}${figureStyles}.metric-tiles { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0; }
+.metric-tiles > div { padding: .5rem .75rem; border: 1px solid var(--color-border); border-radius: .25rem; }
+.metric-tiles dt { color: var(--color-detail); }
+.metric-tiles dd { margin: .25rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-rowBorder); }
 th { background: var(--color-surfaceTint); }
 .fact, td { font-variant-numeric: tabular-nums; }
 blockquote { border-left: .25rem solid var(--color-accent); margin-left: 0; padding-left: 1rem; }
+.details { margin-top: .75rem; width: auto; }
+.passage-count, .claim-source { color: var(--color-detail); font-size: .875rem; }
+.quote-preview, .lineage-claim { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.quote-preview { -webkit-line-clamp: 4; }
+.lineage-claim { -webkit-line-clamp: 3; }
+#lineage th:first-child, #lineage td:first-child { white-space: nowrap; min-width: 2.5em; }
 details { background: var(--color-neutralTint); }
 code { font-family: var(--font-mono); background: var(--color-inlineCodeBg); }
 footer, .lineage-legend { color: var(--color-detail); }
-#lineage, .sources { overflow-wrap: anywhere; }
+.sources { overflow-wrap: anywhere; }
+#lineage { overflow-x: auto; overflow-wrap: normal; word-break: normal; hyphens: none; }
+#lineage th, #lineage td:first-child, #lineage td:nth-child(3),
+#lineage td:nth-child(4), #lineage td:nth-child(5) { white-space: nowrap; }
+@media screen {
+  #lineage { box-sizing: border-box; width: calc(100vw - 2rem); margin-left: calc(50% - 50vw + 1rem); }
+  #lineage table { table-layout: fixed; min-width: 60rem; }
+  #lineage th { box-sizing: border-box; }
+  #lineage th:nth-child(1) { width: 3.5em; }
+  #lineage th:nth-child(2) { width: 40%; }
+  #lineage th:nth-child(3) { width: 6em; }
+  #lineage th:nth-child(4) { width: 11em; }
+  #lineage th:nth-child(5) { width: 10em; }
+  #lineage td:nth-child(4) a { display: block; }
+  #lineage td:nth-child(5) { white-space: normal; }
+  #lineage .nw { white-space: nowrap; }
+}
 tr:target { background: var(--color-highlight); }
 .badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
 .badge.green { color: var(--green-fg); background: var(--green-bg); }
@@ -990,13 +1151,14 @@ tr:target { background: var(--color-highlight); }
 .badge.red { color: var(--red-fg); background: var(--red-bg); }
 @page { margin: 14mm }
 @media print {
-  .report-bar, .csv-download { display: none; }
+  .report-nav, .csv-download { display: none; }
   body { font-size: 10pt; }
   * { background: transparent !important; box-shadow: none !important; color: black !important; }
   .report section, #lineage { overflow: visible; }
-  tr, blockquote, .claim { break-inside: avoid; }
+  tr, blockquote, .claim, .metric-tiles > div { break-inside: avoid; }
   #lineage { break-before: page; font-size: 7.5pt; }
   #lineage th, #lineage td { padding: .15rem; }
+  #lineage th { white-space: normal; overflow-wrap: normal; }
   .sources a[href^="https://www.sec.gov/"]::after { content: " (" attr(href) ")" }
   details:not([open]) > :not(summary) { display: none; }
 }
@@ -1024,16 +1186,134 @@ function encodeReportCsv(csv) {
   return encoded;
 }
 
+export function renderCost(record) {
+  const cost = record?.cost;
+  if (cost == null || typeof cost !== "object" || Array.isArray(cost)) return "";
+
+  const { answer, helpers, total_usd, mismatch } = cost;
+  const money = (value) => value == null ? "unknown" : `$${escape(value)}`;
+  const row = (label, model, calls, usd) => `<tr><td>${label}</td><td>${escape(model)}</td>`
+    + `<td>${escape(calls)}</td><td>${money(usd)}</td></tr>`;
+  const answerModel = [answer?.provider, answer?.model].filter(Boolean).join(" ");
+  let rows = row("The answer", answerModel, answer?.calls, answer?.cost_usd);
+  if (helpers?.calls) {
+    const models = [helpers.provider, helpers.models?.join(", ")].filter(Boolean).join(" ");
+    rows += row("Helper calls before it", models, helpers.calls, helpers.cost_usd);
+  }
+  rows += row("Total", "", (answer?.calls ?? 0) + (helpers?.calls ?? 0), total_usd);
+  const note = mismatch == null ? "" : `<p>The workflow reported ${money(mismatch.workflow_cost_usd)}. `
+    + `The individual steps sum to ${money(mismatch.steps_sum_usd)}.</p>`;
+  return "<section><h2>Cost</h2><table><thead><tr><th>Calls</th><th>Provider and model</th>"
+    + `<th>Number of calls</th><th>Cost</th></tr></thead><tbody>${rows}</tbody></table>${note}</section>`;
+}
+
+export function sectionLinkLabel(headingText) {
+  // Undo the single layer of escaping applied by renderBody before counting characters.
+  const text = headingText.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) =>
+    ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[entity]);
+  switch (text) {
+    case "Across companies": return "Comparison";
+    case "Figures cited": return "Figures";
+    case "Key figures": return "Key figures";
+    case "Not available, and why": return "Not available";
+    case "Filings cited": return "Sources";
+    case "Data lineage": return "Lineage";
+    case "What was looked up": return "Lookup";
+  }
+  const ticker = /^.+? \(([A-Z0-9.-]+)\)(?: · |$)/u.exec(text);
+  return ticker?.[1] ?? Array.from(text.split(" · ", 1)[0]).slice(0, 24).join("");
+}
+
+function metricCost(value) {
+  if (value === undefined) return undefined;
+  const amount = Number.isFinite(Number(value)) && formatReportCost(value);
+  return amount ? `$${amount}` : "unknown";
+}
+
+function renderMetrics(record) {
+  const { workflow, seconds, tokens, provider_calls, cost } = record;
+  const duration = workflow?.seconds ?? seconds;
+  const costs = cost == null
+    ? [["Answer cost", tokens?.cost_usd], ["Workflow cost", workflow?.cost_usd]]
+    : [["Answer cost", cost.answer?.cost_usd], ["Helper cost", cost.helpers?.cost_usd], ["Total cost", cost.total_usd]];
+  const metrics = [
+    ["Time taken", duration == null ? undefined : `${Math.round(duration)} s`],
+    ...costs.map(([label, value]) => [label, metricCost(value)]),
+    ["Model calls", Array.isArray(provider_calls) ? provider_calls.length : provider_calls],
+    ["Tokens in", tokens?.input_tokens],
+    ["Tokens out", tokens?.output_tokens],
+  ];
+  const tiles = metrics.filter(([, value]) => value != null).map(([label, value]) => {
+    const grouped = String(value).replace(/^(-?\d+)(?= s$|$)/, digits => digits.replace(/\B(?=(?:\d{3})+$)/g, ","));
+    return `<div><dt>${escape(label)}</dt><dd>${escape(grouped)}</dd></div>`;
+  }).join("");
+  return tiles ? `<section id="metrics"><h2>Metrics</h2><dl class="metric-tiles">${tiles}</dl></section>` : "";
+}
+
+function keyFigureCell(value, missing) {
+  if (value?.display == null) return `<td class="missing">${escape(missing ?? "—")}</td>`;
+  const display = escape(value.display);
+  const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
+    ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
+  const period = value.period ?? [value.period_start, value.period_end].filter(Boolean).join(" to ");
+  return `<td>${figure}${period ? `<small>${escape(period)}</small>` : ""}</td>`;
+}
+
+function renderKeyFigures(figures) {
+  if (!Array.isArray(figures) || !figures.length) return "";
+  const labels = { revenue: "Revenue", net_income: "Net income", ebitda: "EBITDA",
+    ebitda_margin: "EBITDA margin", operating_margin: "Operating margin" };
+  const groups = new Map();
+  for (const figure of figures) {
+    if (!figure) continue;
+    if (!groups.has(figure.ticker)) groups.set(figure.ticker, []);
+    groups.get(figure.ticker).push(figure);
+  }
+  let body = "";
+  for (const [ticker, entries] of groups) {
+    const rows = entries.map(({ metric, values, missing }, index) => {
+      const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
+      const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
+      return `<tr>${company}<td>${escape(label)}</td>${keyFigureCell(values?.[0], missing)}${keyFigureCell(values?.[1], missing)}</tr>`;
+    });
+    body += `<tbody>${rows.join("")}</tbody>`;
+  }
+  return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
+    + `<th>Metric</th><th>Latest</th><th>Prior</th></tr></thead>${body}</table></section>`;
+}
+
 export function renderDocument(record, theme, graph) {
-  const body = renderBody(record);
+  function shortenLineageRow(row, openingTag, content) {
+    // Split between adjacent cells so nested markup and cell attributes survive intact.
+    const cells = content.split(/(?<=<\/t[dh]>)(?=<t[dh]\b)/);
+    if (cells.length !== lineageHeadings.length) return row;
+    if (cells[4].startsWith("<td>")) {
+      const links = cells[4].match(/<a href="https:\/\/www\.sec\.gov\/[^"<>]*">[^<]*<\/a>/g) ?? [];
+      cells[4] = `<td>${links.join(" ")}</td>`;
+      // Skip tags and entities. Wrap standalone numbers, leaving label fragments like alert(1) intact.
+      cells[5] = cells[5].replace(/<[^>]*>|&(?:#\d+|#[xX][\da-fA-F]+|\w+);|(?<=^|[\s>])(\d+(?:[.,]\d+)*(?:[–—-]\d+(?:[.,]\d+)*)*)(?=$|[\s,<])/g,
+        (match, number) => number ? `<span class="nw">${number}</span>` : match);
+    }
+    return openingTag + [0, 1, 3, 4, 5, 6].map(index => cells[index]).join("") + "</tr>";
+  }
+
+  const body = renderBody(record).replace("</header>", header => {
+    const note = typeof record.scope_note === "string" ? `<p class="scope-note">${escape(record.scope_note)}</p>` : "";
+    return header + note + renderMetrics(record) + renderKeyFigures(record.key_figures);
+  }) + renderCost(record);
   let title = "";
   let footer = "";
   let download = "";
-  let brand = reportTheme.brand;
-  let styles = reportStyles();
+  let label = reportTheme.brand.reportLabel;
+  let logo = "";
+  let styles = reportStyles(undefined, record);
   try {
-    const themedStyles = reportStyles(theme);
-    brand = themeGroup(theme?.brand, reportTheme.brand);
+    const themedStyles = reportStyles(theme, record);
+    label = themeValue(theme?.brand?.reportLabel, label);
+    const svg = theme?.brand?.logoSvg;
+    if (typeof svg === "string" && svg && !/(?:href|src)\s*=|url\s*\(|@import|<script|\son\w+\s*=/i.test(svg)) {
+      logo = `<a href="#top" class="logo" aria-label="Top of report">${svg}</a>`;
+    }
     styles = themedStyles;
     title = escape(Array.from(String(record?.question ?? "")).slice(0, 80).join(""));
     if (!body.startsWith('<p class="error">')) {
@@ -1050,9 +1330,19 @@ export function renderDocument(record, theme, graph) {
   } catch {
     // The report body can still be shown when document metadata is malformed.
   }
+  const links = [];
+  const linkedBody = body.replace(/^<([\w-]+)/, '<$1 id="top"')
+    .replace(/<section id="lineage">[\s\S]*?<\/section>/, section =>
+      section.replace(/(<tr\b[^<>]*>)([\s\S]*?)<\/tr>/g, shortenLineageRow))
+    .replace(/<h2>([\s\S]*?)<\/h2>/g, (_, heading) => {
+      const id = `s-${links.length + 1}`;
+      links.push(`<a href="#${id}">${escape(sectionLinkLabel(heading))}</a>`);
+      return `<h2 id="${id}">${heading}</h2>`;
+    });
   return (`<!doctype html><html lang="en"><head><meta charset="utf-8">`
     + '<meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>Filing report: ${title}</title><style>${styles}</style></head><body>`
-    + `<header class="report-bar">${escape(brand.name)} <span>${escape(brand.reportLabel)}</span></header>`
-    + `<main>${body}${download}</main>${footer}</body></html>`).toWellFormed();
+    + `<nav class="report-nav"><div class="report-nav-top">${logo}<span class="report-nav-title">${escape(label)}</span></div>`
+    + `<div class="report-nav-links">${links.join("")}</div></nav>`
+    + `<main>${linkedBody}${download}</main>${footer}</body></html>`).toWellFormed();
 }

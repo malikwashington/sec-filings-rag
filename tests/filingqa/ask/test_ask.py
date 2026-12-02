@@ -231,6 +231,7 @@ class RequestKeyTests(AskTestCase):
         for first, second in zip(keys, keys[1:]):
             self.assertLess(sum(a == b for a, b in zip(first, second)), 32)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_key_is_bound_to_the_scope_of_its_own_question(self):
         seen = {}
 

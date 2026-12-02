@@ -12,7 +12,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from filingqa import canonical, index, provenance, store, tools
+from filingqa import canonical, embed, index, provenance, store, tools
 from filingqa.ledger import Ledger, Refused
 
 
@@ -312,11 +312,16 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                             disposition = "error"
                             payload = error_payload
                     handles = []
-                except (ValueError, index.IndexMismatch):
+                except (ValueError, index.IndexMismatch, embed.EmbedError) as error:
                     if tool != "search_text":
                         raise
                     disposition = "error"
-                    payload = tool_error_payload(call_id, "search_error", "the search failed")
+                    if isinstance(error, embed.EmbedError):
+                        payload = tool_error_payload(
+                            call_id, "embedding_unavailable", "the query could not be embedded; try again",
+                        )
+                    else:
+                        payload = tool_error_payload(call_id, "search_error", "the search failed")
                     handles = []
                 else:
                     disposition = "served"
@@ -400,6 +405,12 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                         ledger.log_late(name if isinstance(name, str) and name else "unknown",
                                         state, clock())
                 status = 403
+                if state != "spent":
+                    reason = "unknown_key" if state == "unknown" else state
+                    await send({"type": "http.response.start", "status": status,
+                                "headers": [(b"content-type", b"application/json")]})
+                    await send({"type": "http.response.body", "body": canonical({"error": reason})})
+                    return
 
         await send({"type": "http.response.start", "status": status, "headers": []})
         await send({"type": "http.response.body", "body": b""})

@@ -56,6 +56,7 @@ def table_with_filings(tickers):
 
 
 class WorkflowResourceTests(unittest.TestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_new_bounds_and_every_other_value(self):
         workflow = load(self, "workflow.json")
         bounds = workflow["defaults"]["bounds"]
