@@ -66,3 +66,15 @@ class KeyStateTests(unittest.TestCase):
     def test_wrong_token(self):
         """DELIBERATE PIN. An invalid bearer gets 401 even for an unknown key."""
         self.assertEqual(self.initialize("wrong-token").status_code, 401)
+
+    def test_a_refused_bearer_gets_no_body_and_names_no_key_state(self):
+        """The 401 carries no JSON error body: only a valid bearer is told a key's state."""
+        for label, open_first in (("unknown key", False), ("live key", True)):
+            with self.subTest(label):
+                if open_first:
+                    self.open_key()
+                response = self.initialize("wrong-token")
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.content, b"")
+                self.assertNotIn("application/json", response.headers.get("content-type", ""))
+                self.assertNotIn(str(self.path), response.text)
