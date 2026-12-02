@@ -50,15 +50,23 @@ async function showReport() {
   document.write(html);
   document.close();
 
-  const nav = document.querySelector('nav.report-nav .report-nav-top')
-    ?? document.querySelector('nav.report-nav');
+  const nav = document.querySelector('nav.report-nav');
   if (nav) {
     const link = document.createElement('a');
     link.id = 'download-report';
     link.download = `filing-report-${id}.html`;
     link.textContent = 'Download report (HTML)';
     link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-    nav.append(link);
+    const downloadRow = document.createElement('div');
+    downloadRow.className = 'report-nav-download';
+    downloadRow.setAttribute('style', 'display: block; flex-basis: 100%');
+    downloadRow.append(link);
+    const linksRow = document.querySelector('nav.report-nav > .report-nav-top + .report-nav-links');
+    if (linksRow) {
+      linksRow.before(downloadRow);
+    } else {
+      nav.append(downloadRow);
+    }
   }
 }
 
