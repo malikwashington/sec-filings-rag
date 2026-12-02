@@ -116,17 +116,21 @@ const realRun4 = {
 };
 
 describe('RN41 workflow rounds', () => {
+  // DELIBERATE PIN. Tickers from all tools appear in first-seen order.
   test('two rounds keep their order, distinct tickers, unmet rows, and no stopped paragraph for enough', () => {
-    const record = market(['KEY', 'RF']);
+    const record = market(['KEY', 'RF', 'AMD']);
     record.workflow.needs.items = [
       { id: 'n1', company: 'KEY', topic: 'office exposure', metric: null },
       { id: 'n2', company: 'RF', topic: 'credit allowances', metric: null },
       { id: 'n3', company: 'KEY', topic: 'covered elsewhere', metric: null },
+      { id: 'n4', company: 'AMD', topic: null, metric: 'cash' },
     ];
     record.workflow.rounds = [
       {
         n: 1,
-        actions: [searchAction(['KEY', 'RF']), searchAction(['KEY'], 'n2')], judged: [],
+        actions: [searchAction(['KEY', 'RF']), searchAction(['KEY'], 'n2'),
+          { need: 'n4', tool: 'get_facts', arguments: { tickers: ['AMD'], metric: 'cash', span: 'year' } }],
+        judged: [],
         enough: {
           status: 'scored', verdict: 'gather_more', reason: null,
           needs: [
@@ -143,7 +147,7 @@ describe('RN41 workflow rounds', () => {
     ];
     const html = renderBody(record);
     const expected = '<section class="workflow-rounds"><ul>'
-      + '<li>Round 1: more evidence needed. Searched: KEY, RF.<ul>'
+      + '<li>Round 1: more evidence needed. Searched: KEY, RF, AMD.<ul>'
       + '<li>KEY office exposure: partly covered; asked to search again for &quot;office exposure&quot;.</li>'
       + '<li>RF credit allowances: not covered; asked to search again for &quot;credit allowances&quot;.</li>'
       + '</ul></li><li>Round 2: enough evidence. Searched: KEY.</li></ul></section>';
