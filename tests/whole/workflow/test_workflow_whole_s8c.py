@@ -498,7 +498,7 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["stopped"], "nothing_new")
 
     def test_01_one_named_company(self):
-        """C, A and I: defaults are 12/40,000, unscored is unmet, and quota returns eight."""
+        """C, A and I: defaults are 18/576,000, unscored is unmet, and quota returns eight."""
         run = self.run_question("What material risk does Apple describe?")
         self.assert_whole_path(run)
         self.assert_budget(run, 18, 576000)
