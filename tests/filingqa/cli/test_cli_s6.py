@@ -143,6 +143,8 @@ class AskSettingsTests(CommandCase):
         extra = inspect.signature(openai_provider.OpenAIProvider).bind(
             *adapter.call_args.args, **adapter.call_args.kwargs).arguments["extra"]
         expected = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+        if mode == "loop":
+            expected["max_tool_calls"] = budget + 4
         if capped:
             expected["max_output_tokens"] = 8000
         self.assertEqual(extra, expected)
