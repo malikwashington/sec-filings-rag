@@ -57,7 +57,7 @@ FACT_KEYS = {
 }
 ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-    "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+    "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
@@ -407,7 +407,7 @@ class RenderedLabelTests(RecordCase):
                                   rendered["location"]), expected)
 
     def test_the_rest_of_the_record_is_as_before(self):
-        """The root keys are the 22 of section 6 plus `unavailable` and `provenance`; the ledger entry keeps its
+        """The root keys are the 22 of section 6 plus `unavailable`, `provenance`, `resolution` and `workflow`; the ledger entry keeps its
         eleven keys; the part keeps `ref` and `rendered`."""
         db = self.plain()
         built, _ = self.cited(db)
