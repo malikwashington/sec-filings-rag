@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
@@ -527,6 +527,10 @@ def _judge_stop(state, bounds, sequence, expired):
     state["stopped"] = "bounds"
 
 
+_SPLIT_RETRY_CODES = frozenset({"timeout", "embedding_unavailable"})
+_SPLIT = object()
+
+
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
@@ -581,6 +585,10 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if restriction_row is not None:
             restriction_row["refetched"] = True
         payload = json.loads(result["output"]) if result["status"] == "completed" else None
+        if (name == "search_text" and payload is None and len(action["arguments"].get("tickers") or ()) > 1
+                and result["error"]["code"] in _SPLIT_RETRY_CODES):
+            # Retried once as single-company calls before any stop; each of those records its own.
+            return _SPLIT, None
         stop = _result_stop(name, result, payload)
         if stop is not None:
             _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
@@ -592,11 +600,19 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         return result, payload
 
     batches = []
-    for action in actions:
+    pending = deque(actions)
+    while pending:
+        action = pending.popleft()
         name = action["tool"]
         result, payload = gather(action)
         if halted:
             break
+        if result is _SPLIT:
+            pending.extendleft(reversed([
+                {**action, "arguments": {**action["arguments"], "tickers": [ticker]}}
+                for ticker in action["arguments"]["tickers"]
+            ]))
+            continue
         if result is None:
             continue
         first_sequence = sequence
