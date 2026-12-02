@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from importlib.resources import files
 
-from . import companies, model_steps, standin
+from . import canonical, companies, model_steps, standin
 from .facts import load_metrics
 from .search import query_words, read_period
 
@@ -263,6 +263,9 @@ def _gather_batches(state, round_state, actions, tool, bounds):
             if admitted[ticker] < limit:
                 by_ticker.setdefault(ticker, []).append(passage)
                 admitted[ticker] += 1
+        evidence = state.get("_passages")
+        if evidence is not None:
+            evidence[sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
         topic = topics.get(action["need"]) or action["arguments"]["query"]
         batches.extend((ticker, sequence, topic, passages) for ticker, passages in by_ticker.items())
     return batches
@@ -463,41 +466,161 @@ def _code_needs(question, period, tickers, table):
     return items
 
 
-def _code_enough(state, fact_calls):
-    round_state = state["rounds"][-1]
+def _round_evidence(round_state, passages, fact_calls):
     need_by_sequence = {row["sequence"]: row["need"] for row in round_state["actions"]}
-    grades = {}
     for batch in round_state["judged"]:
-        key = need_by_sequence[batch["sequence"]], batch["ticker"]
-        grades.setdefault(key, set()).update(row["grade"] for row in batch["grades"])
-    valued = {
-        (action["need"], item["ticker"])
-        for action, result in fact_calls if result["status"] == "completed"
-        for item in json.loads(result["output"])["items"]
-        if item.get("value") is not None
-    }
+        need_id = need_by_sequence[batch["sequence"]]
+        for grade in batch["grades"]:
+            if grade["grade"] in {"answers", "part", "related"}:
+                item = passages[batch["sequence"]][grade["handle"]]
+                yield need_id, {**item, "grade": grade["grade"], "text": item["text"][:300]}
+    for action, result in fact_calls:
+        if result["status"] == "completed":
+            for item in json.loads(result["output"])["items"]:
+                yield action["need"], item
 
+
+def _enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric):
+    prompt = {
+        "question": question,
+        "needs": {
+            need["id"]: {**{key: value for key, value in need.items() if key != "id"},
+                         "evidence": evidence[need["id"]]}
+            for need in needs
+        },
+        "round_no": round_no,
+        "rounds_left": rounds_left,
+    }
+    chars = len(rubric["text"]) + len(canonical(prompt).decode("utf-8"))
+    price = _WORKFLOW["prices"].get(model, {}).get("input", "0")
+    return chars * Decimal(price) / 3_500_000
+
+
+def _need_targets(state, need):
+    tickers = state["scope"]["tickers"]
+    if need["company"] == "each":
+        return tickers
+    return [need["company"]] if need["company"] in tickers else []
+
+
+def _code_enough(state, evidence):
     rows = []
     for need in state["needs"]["items"]:
-        tickers = state["scope"]["tickers"] if need["company"] == "each" else [need["company"]]
-        for ticker in tickers:
-            key = need["id"], ticker
-            grades_seen = grades.get(key, set())
-            if key in valued or grades_seen & {"answers", "part"}:
-                outcome = "met"
-            elif "related" in grades_seen:
-                outcome = "partly"
-            else:
-                outcome = "not_met"
-                state["unmet"].append({
-                    "need": need["id"], "ticker": ticker,
-                    "topic": need["topic"], "metric": need["metric"],
-                })
-            rows.append({"id": need["id"], "state": outcome, "next": None})
-    verdict = "gather_more" if state["unmet"] else "enough"
-    round_state["enough"] = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
-    if state["stopped"] is None:
-        state["stopped"] = "nothing_new" if state["unmet"] else "enough"
+        need_id = need["id"]
+        for ticker in _need_targets(state, need):
+            items = [item for item in evidence[need_id] if item["ticker"] == ticker]
+            row, = model_steps.code_enough([need], {need_id: items})["needs"]
+            rows.append((ticker, row))
+    return rows
+
+
+def _retry_actions(state, enough, evidence, bounds):
+    needs = {need["id"]: need for need in state["needs"]["items"]}
+    retries = {}
+    for row in enough["needs"]:
+        suggestion = row["next"]
+        need_id = row["id"]
+        if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
+            continue
+        need = needs[need_id]
+        tickers = _need_targets(state, need)
+        action, value = suggestion["action"], suggestion["value"]
+        previous = [entry for entry in evidence["actions"] if entry["need"] == need_id]
+        retry = None
+        if action == "search" and tickers:
+            retry = {"need": need_id, "tool": "search_text",
+                     "arguments": {"query": value, "tickers": tickers,
+                                   "k": min(bounds.candidates, 20), "chars": 1200}}
+        elif action == "other_period" and tickers and need["kind"] in {"fact", "calculated"}:
+            prior = next((entry["arguments"] for entry in previous if entry["tool"] == "get_facts"), None)
+            try:
+                period_end = date.fromisoformat(value).isoformat()
+            except ValueError:
+                period_end = None
+            if prior and period_end == value and value != prior.get("period_end"):
+                retry = {"need": need_id, "tool": "get_facts",
+                         "arguments": {**prior, "tickers": tickers, "period_end": value}}
+        if retry is None or need_id in retries:
+            enough["dropped"].append(row.copy())
+            row["next"] = None
+        else:
+            retries[need_id] = retry
+    return list(retries.values())
+
+
+def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, question, clock, started):
+    needs = state["needs"]["items"]
+    evidence = {need["id"]: [] for need in needs}
+    evidence.update(scope=state["scope"], actions=[])
+    fact_calls = []
+    state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
+    seen = set()
+    limit = min(bounds.rounds, 2)
+    model = state["settings"]["enough_model"]
+    rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
+    while True:
+        first_fact = len(fact_calls)
+        state["seconds"] = clock() - started
+        run_round(state, actions, tool, judge_call, bounds)
+        round_state = state["rounds"][-1]
+        evidence["actions"].extend(round_state["actions"])
+        new_handles = set()
+        for need_id, item in _round_evidence(round_state, state["_passages"], fact_calls[first_fact:]):
+            evidence[need_id].append(item)
+            if item.get("handle"):
+                new_handles.add(item["handle"])
+
+        round_no = round_state["n"]
+        rounds_left = max(0, limit - round_no)
+        estimate = (_enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric)
+                    if model and model != "none" else 0)
+        cost = Decimal(state["cost_usd"])
+        ceiling = Decimal(bounds.cost_usd)
+        if state["stopped"] == "bounds" or clock() - started >= bounds.seconds or cost + estimate > ceiling:
+            state["stopped"] = "bounds"
+            enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
+                      "usage": None, "cost_usd": None, "reason": "bounds"}
+        elif model and model != "none":
+            enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
+            cost += Decimal(enough["cost_usd"] or "0")
+            state["cost_usd"] = format(cost, "f")
+        else:
+            rows = [row for _, row in _code_enough(state, evidence)]
+            verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
+            enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
+
+        round_state["enough"] = enough
+        verdict = enough["verdict"]
+        if state["stopped"] == "bounds":
+            break
+        if verdict in {"enough", "cannot_answer"}:
+            state["stopped"] = verdict
+            break
+        if enough["status"] == "unscored":
+            state["stopped"] = "enough_unscored"
+            break
+        if not new_handles - seen:
+            state["stopped"] = "nothing_new"
+            break
+        if not rounds_left or clock() - started >= bounds.seconds or cost >= ceiling:
+            state["stopped"] = "bounds"
+            break
+        actions = _retry_actions(state, enough, evidence, bounds)
+        if not actions:
+            state["stopped"] = "nothing_new"
+            break
+        seen.update(new_handles)
+
+    code_states = {(row["id"], ticker): row["state"] for ticker, row in _code_enough(state, evidence)}
+    model_states = ({row["id"]: row["state"] for row in enough["needs"]}
+                    if enough["status"] == "scored" else {})
+    state["unmet"] = [
+        {"need": need["id"], "ticker": ticker, "topic": need["topic"], "metric": need["metric"]}
+        for need in needs for ticker in _need_targets(state, need)
+        if model_states.get(need["id"], code_states[need["id"], ticker]) == "not_met"
+    ]
+    del state["_fact_calls"], state["_passages"], state["_clock"]
+    return fact_calls
 
 
 def _select_calls(state, tool, bounds):
@@ -605,13 +728,11 @@ class WorkflowProvider:
             rubric = _WORKFLOW["rubrics"][settings["rubrics"]["judge"]]
             return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
 
-        fact_calls = []
-        state.update(_fact_calls=fact_calls, _clock=clock, seconds=clock() - started)
-        run_round(state, actions, tool, judge_call, bounds)
-        del state["_fact_calls"], state["_clock"]
-        _code_enough(state, fact_calls)
-        evidence = _select_calls(state, tool, bounds)
-        evidence.extend((action["arguments"]["tickers"][0], result) for action, result in fact_calls)
+        fact_calls = _run_workflow_rounds(
+            state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
+        )
+        evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
+        evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
         names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
         if suffix and not given:
             chosen = ", ".join(f"{ticker} ({name})" for ticker, name in names.items())
@@ -619,7 +740,7 @@ class WorkflowProvider:
             given_input = f"{question}\n\nCompanies in scope: {chosen}.\nForms in scope: {', '.join(forms)}."
         blocks = [given_input]
         for ticker, name in names.items():
-            calls = [result for owner, result in evidence if owner == ticker and result["status"] == "completed"]
+            calls = [result for owners, result in evidence if ticker in owners and result["status"] == "completed"]
             blocks.append("\n".join([
                 f"Evidence for {name} ({ticker}):",
                 *(f"call {number}: {item['name']} {item['arguments']}\n{item['output']}"
