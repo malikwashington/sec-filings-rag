@@ -48,7 +48,7 @@ ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance", "cost",
+    "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures",
 }
 REPLY = {"sections": [], "not_found": []}
 MISSING = object()
@@ -179,15 +179,15 @@ class NothingElseChangesTests(RecordCase):
                          {key: value for key, value in without.items() if key not in ("ledger", "seconds")})
         self.assertEqual(with_index["ledger"][0]["index_sha256"], INDEX_A)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_record_s_root_keys_and_version_are_as_they_were(self):
-        """The record has 27 root keys and version 1.
+        """The record has 30 root keys and version 1.
         The index fingerprint belongs to the ledger entry."""
         built = self.build([ledger_entry(1)])
         self.assertEqual(set(built), ROOT_KEYS)
         keys = list(built)
         after_scope = keys.index("scope") + 1
-        self.assertEqual(keys[after_scope:after_scope + 2], ["resolution", "workflow"])
+        self.assertEqual(keys[after_scope:after_scope + 4],
+                         ["scope_requested", "scope_note", "resolution", "workflow"])
         self.assertEqual(built["record_version"], 1)
         self.assertEqual(built["store_sha256"], STORE)
 
