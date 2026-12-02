@@ -254,8 +254,8 @@ class WorkflowFrontTests(MarketCase):
             if call["name"] == "select_evidence":
                 handles = json.loads(call["arguments"])["handles"]
                 self.assertEqual(json.loads(call["output"])["items"], [gathered[h] for h in handles])
-        self.assert_answer_blocks(ledger, [f"{t}: {m}" for m in ("net_income", "ebitda", "ebitda_margin", "operating_margin")
-                                           for t in NAMES])
+        # The fixture holds only revenue; the key figures it lacks are background lookups, never listed missing.
+        self.assert_answer_blocks(ledger, [])
 
     def test_trace_and_selection_calls_follow_each_companys_judge(self):
         trace = self.front_response()["workflow"]
@@ -264,11 +264,8 @@ class WorkflowFrontTests(MarketCase):
         for handles in self.forward.values():
             for handle in handles:
                 self.assertIn(handle, self.helpers.calls[-1][3])
-        # The fixture holds only revenue, so the four key-figure needs stay unmet for each company.
-        self.assertEqual(trace["unmet"], [
-            dict(need=need, ticker=ticker, topic=None, metric=metric)
-            for need, metric in (("k1", "net_income"), ("k2", "ebitda"), ("k3", "ebitda_margin"),
-                                 ("k4", "operating_margin")) for ticker in NAMES])
+        # The fixture holds only revenue; key figures are background lookups and are never unmet.
+        self.assertEqual(trace["unmet"], [])
         self.assertEqual(Decimal(trace["cost_usd"]), Decimal("0.0004"))
         self.assertEqual(trace["needs"]["status"], "scored")
         self.assertEqual(trace["scope"]["how"], "sector")

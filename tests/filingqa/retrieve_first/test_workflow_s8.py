@@ -305,13 +305,15 @@ class WorkflowCase(unittest.TestCase):
         return [e for e in self.calls("get_facts") if e["sequence"] in standard]
 
     def passage_unmet(self):
-        """Unmet needs other than key figures, which the fixture store mostly lacks."""
-        return [u for u in self.trace["unmet"] if not u["need"].startswith("k")]
+        """The unmet needs. Key figures are background lookups and are never unmet."""
+        self.assertEqual([u for u in self.trace["unmet"] if u["need"].startswith("k")], [])
+        return self.trace["unmet"]
 
     def passages_missing(self):
-        """The lines of the answer input's missing list that are not key figures."""
+        """The lines of the answer input's missing list, [] for "(none)". Key figures never appear."""
         lines = self.sent.split(MISSING)[1].strip().splitlines()
-        return [line for line in lines if line.split(": ", 1)[-1] not in rf.KEY_METRICS]
+        self.assertEqual([line for line in lines if line.split(": ", 1)[-1] in rf.KEY_METRICS], [])
+        return [] if lines == ["(none)"] else lines
 
     def assert_logged_actions(self):
         actions = [a for r in self.trace["rounds"] for a in r["actions"]]
@@ -554,9 +556,9 @@ class SelectionTests(WorkflowCase):
         # whether display numbering restarts per company are not specified.
         self.assertTrue(self.sent.startswith(self.prefix + "\n"))
         lines = [s for s in self.sent[len(self.prefix):].splitlines() if s]
-        # Nothing is missing but the key figures the fixture store lacks (revenue is need n2).
+        # Nothing is missing: the key figures the fixture store lacks are not the question's needs.
         at = lines.index(MISSING)
-        self.assertCountEqual(lines[at + 1:], [f"{t}: {m}" for t in ("ZX", "YX") for m in rf.KEY_METRICS[1:]])
+        self.assertEqual(lines[at + 1:], ["(none)"])
         blocks = defaultdict(list)
         company = None
         body = iter(lines[:at])
@@ -694,15 +696,12 @@ class SelectionTests(WorkflowCase):
         self.assertFalse(self.helpers.calls)
         self.assertEqual(self.calls("select_evidence")[0]["handles"], self.calls("search_text")[0]["handles"][:6])
         only_round, = self.trace["rounds"]
-        rows = only_round["enough"]["needs"]
-        self.assertEqual([r["state"] for r in rows if r["id"] == "n1"], ["not_judged"])
-        # The passage need is not unmet. The round asks for more only because the fixture
-        # store lacks four of the five key figures, which are always asked for.
-        self.assertEqual(only_round["enough"]["verdict"], "gather_more")
-        self.assertEqual({r["id"] for r in rows if r["state"] == "not_met"}, {"k2", "k3", "k4", "k5"})
-        self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(self.passage_unmet(), [])
-        self.assertEqual(self.passages_missing(), [])
+        # The fixture store lacks four of the five key figures; they do not keep the round going.
+        self.assertEqual(only_round["enough"]["verdict"], "enough")
+        self.assertEqual([r["state"] for r in only_round["enough"]["needs"]], ["not_judged"])
+        self.assertEqual(self.trace["stopped"], "enough")
+        self.assertEqual(self.trace["unmet"], [])
+        self.assertEqual(self.sent.split(MISSING)[1].strip(), "(none)")
         self.assertNotRegex(self.sent.casefold(), r"not[_ ]judged")
 
     def test_code_enough_counts_a_value_and_a_related_passage(self):
@@ -829,9 +828,12 @@ class LoopTests(WorkflowCase):
 
         for r, (_, _, evidence), (_, message) in zip(self.trace["rounds"], captured, helpers.calls["enough"], strict=True):
             for a in r["actions"]:
+                if a["need"].startswith("k"):
+                    # Key figures are background lookups: the enough model never sees them.
+                    self.assertNotIn(a["need"], evidence)
+                    continue
                 items = entries[a["sequence"]]
-                if not a["need"].startswith("k"):  # the fixture store lacks most key figures
-                    self.assertTrue(items)
+                self.assertTrue(items)
                 if a["tool"] == "search_text":
                     for p in items[1:]:
                         ignored.update((p["handle"], p["text"][:300]))
@@ -893,18 +895,16 @@ class LoopTests(WorkflowCase):
         self.assert_logged_actions()
 
     def test_no_new_relevant_handle_stops_before_valid_retry(self):
-        # The key-figure facts gathered in round 1 are new relevant handles, so round 1 cannot
-        # end in "nothing_new": the valid retry runs. In round 2 nothing new is relevant, so
-        # the run stops there, before the second retry.
-        helpers = Helpers(verdicts=[verdict("gather_more", row(1, "not_met", "search", RETRY)),
-                                    verdict("gather_more", row(1, "not_met", "search", "another search"))],
+        # The key-figure facts served in round 1 are not new evidence for the question's need.
+        helpers = Helpers(verdicts=[verdict("gather_more", row(1, "not_met", "search", RETRY))],
                           rank=lambda _: {"items": [], "none_answer": True})
         self.workflow(helpers=helpers)
+        self.assertTrue(self.key_figure_calls() and any(e["handles"] for e in self.key_figure_calls()))
         self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(len(self.trace["rounds"]), 2)
+        self.assertEqual(len(self.trace["rounds"]), 1)
         self.assertEqual(self.calls("select_evidence"), [])
-        self.assertEqual([e["arguments"]["query"] for e in self.calls("search_text")], [TOPIC, RETRY])
-        self.assertEqual(self.passages_missing(), ["ZX: " + TOPIC])
+        self.assertEqual(len(self.calls("search_text")), 1)
+        self.assertEqual(self.sent.split(MISSING)[1].strip(), "ZX: " + TOPIC)
 
     def test_unscored_enough_still_selects_and_answers(self):
         self.workflow(helpers=Helpers(verdicts=[None]))

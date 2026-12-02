@@ -125,10 +125,6 @@ class ScriptedAnswer:
         not_found = []
         missing = text.split(MISSING, 1)[1].strip() if MISSING in text else "(none)"
         for line in missing.splitlines():
-            # The key figures the fixture store lacks (all but revenue) are listed for every
-            # company; this scripted model reports only the other gaps.
-            if line.split(": ", 1)[-1] in retrieve_first.KEY_METRICS[1:]:
-                continue
             if self.echo_gaps and line.strip() and line.strip() != "(none)":
                 not_found.append({"reason": "no evidence served", "subject": line.split(":", 1)[0]})
         if self.extra_not_found and self.cited:
@@ -404,17 +400,17 @@ class WholeWorkflowTests(unittest.TestCase):
         return run.answer.bodies[0]["input"].split(MISSING, 1)[1].strip()
 
     def passages_missing(self, run):
-        """The missing-list lines that are not key figures, as one text."""
-        return "\n".join(line for line in self.missing_text(run).splitlines()
-                         if line.split(": ", 1)[-1] not in retrieve_first.KEY_METRICS) or "(none)"
+        """The missing list as one text. Key figures are background lookups and never appear."""
+        text = self.missing_text(run)
+        self.assertEqual([line for line in text.splitlines()
+                          if line.split(": ", 1)[-1] in retrieve_first.KEY_METRICS], [])
+        return text
 
     def passage_unmet(self, run):
-        return [row for row in run.record["workflow"]["unmet"] if not row["need"].startswith("k")]
-
-    def key_figure_gaps(self, run):
-        """Missing-list lines for the key figures: all but revenue, for each company in scope."""
-        return [line for line in self.missing_text(run).splitlines()
-                if line.split(": ", 1)[-1] in retrieve_first.KEY_METRICS]
+        """The unmet needs. Key figures are never unmet."""
+        unmet = run.record["workflow"]["unmet"]
+        self.assertEqual([row for row in unmet if row["need"].startswith("k")], [])
+        return unmet
 
     def assert_citations(self, run, tickers):
         selections = run.record["workflow"]["selected"]
@@ -493,9 +489,8 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertTrue(set(retry["handles"]) & {row["handle"] for row in first_tesla[0]["grades"]})
         self.assertGreaterEqual(len(batch["forward"]), 2)
         self.assert_judged_selections(run)
-        # The passage needs are met, but the key figures the fixture store lacks stay unmet and
-        # nothing new turns up, so the run ends there and not as "enough".
-        self.assertEqual(workflow["stopped"], "nothing_new")
+        # The fixture store lacks most key figures; they do not keep the run from ending "enough".
+        self.assertEqual(workflow["stopped"], "enough")
 
     def test_01_one_named_company(self):
         """C, A and I: defaults are 18/576,000, unscored is unmet, and quota returns eight."""
@@ -508,11 +503,10 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(len(json.loads(searches[0]["payload"])["items"]), 20)
         self.assertFalse([entry for entry in run.entries if entry["disposition"] == "stopped"])
         enough = run.record["workflow"]["rounds"][0]["enough"]
-        self.assertEqual(enough["needs"][0]["state"], "not_judged")
-        self.assertEqual(self.passage_unmet(run), [])
-        self.assertEqual(self.passages_missing(run), "(none)")
-        # The fixture store holds revenue and none of the other key figures.
-        self.assertCountEqual(self.key_figure_gaps(run), ["AAPL: " + m for m in retrieve_first.KEY_METRICS[1:]])
+        # The fixture store holds revenue and none of the other key figures; none is unmet or missing.
+        self.assertEqual([row["state"] for row in enough["needs"]], ["not_judged"])
+        self.assertEqual(run.record["workflow"]["unmet"], [])
+        self.assertEqual(self.missing_text(run), "(none)")
         self.assertEqual(run.record["not_found"], [])
 
     def test_02_three_named_companies(self):
@@ -605,16 +599,10 @@ class WholeWorkflowTests(unittest.TestCase):
         fact_gaps = set(scope) - with_facts
         missing_lines = [f"{ticker}: {topic}" for ticker, topic in passages.items()]
         missing_lines.extend(f"{ticker}: revenue" for ticker in fact_gaps)
-        # Under this bound no key-figure lookup ran either: the four beyond revenue are missing
-        # for each company.
-        missing_lines.extend(f"{ticker}: {metric}" for ticker in scope for metric in retrieve_first.KEY_METRICS[1:])
         self.assertCountEqual(self.missing_text(run).splitlines(), missing_lines)
         self.assertCountEqual([r["subject"] for r in run.record["not_found"]], [*passages, *fact_gaps])
         self.assertCountEqual([(r["ticker"], r["metric"], r["status"]) for r in run.record["unavailable"]],
-                              [(ticker, "revenue", "not found in the filings searched") for ticker in fact_gaps]
-                              # The other key figures, plain and calculated, are listed too.
-                              + [(ticker, metric, "not found in the filings searched")
-                                 for ticker in scope for metric in retrieve_first.KEY_METRICS[1:]])
+                              [(ticker, "revenue", "not found in the filings searched") for ticker in fact_gaps])
         silent = self.run_question(REVENUE_QUESTION, "--max-tool-calls", "10", echo_gaps=False)
         silent_searches = {e["arguments"]["tickers"][0] for e in self.calls(silent, "search_text", "served")}
         self.assert_code_gaps(silent, set(scope) - silent_searches)
