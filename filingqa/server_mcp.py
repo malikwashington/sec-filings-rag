@@ -325,6 +325,12 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     handles = []
                 else:
                     disposition = "served"
+                    embedding = result.get("embedding")
+                    if isinstance(embedding, dict):
+                        try:
+                            ledger.note_server_setup(call_id, {**setup, "embedding": embedding})
+                        except Exception:
+                            pass
         if disposition == "served":
             if soft_stop and (note := _COUNTDOWN.get(remaining["calls"])):
                 result = _with_countdown(call_id, tool, result, note, allowance)

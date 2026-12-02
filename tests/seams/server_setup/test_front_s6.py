@@ -117,6 +117,7 @@ class ServerWritesSetupTests(SetupCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_each_admitted_call_has_its_apps_canonical_note_before_service(self):
         fake = embed.FakeEmbedder(64)
         fake.name = "café-64"

@@ -107,6 +107,26 @@ def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str])
     for source in inputs:
         if source not in tagged_names:
             raise ValueError(f"metric {name!r} input {source!r} must name a duration or instant metric")
+    for field in ("basis", "label"):
+        if field in metric and not isinstance(metric[field], str):
+            raise ValueError(f"metric {name!r} {field} must be a string")
+    if "fallback" in metric:
+        # A second route for the same figure, used only for periods where
+        # `when_missing` (an input of the main route) has no value.
+        fallback = metric["fallback"]
+        if not isinstance(fallback, dict) or rule not in ("sum", "ratio"):
+            raise ValueError(f"metric {name!r} fallback must be an object on a sum or ratio")
+        for field in ("basis", "label", "when_missing"):
+            if not isinstance(fallback.get(field), str):
+                raise ValueError(f"metric {name!r} fallback.{field} must be a string")
+        if fallback["when_missing"] not in inputs:
+            raise ValueError(f"metric {name!r} fallback.when_missing must be an input of the metric")
+        for field in ("plus", "minus", "over"):
+            names = fallback.get(field, [])
+            if not isinstance(names, list) or not all(item in tagged_names for item in names):
+                raise ValueError(f"metric {name!r} fallback.{field} must name duration or instant metrics")
+        if not (fallback.get("plus") or fallback.get("minus")) or (rule == "ratio") != bool(fallback.get("over")):
+            raise ValueError(f"metric {name!r} fallback needs the inputs its rule needs")
 
 
 def _filing_picks(db, tickers, definition, span, period_end, forms) -> tuple[list[dict], dict[str, str]]:

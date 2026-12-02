@@ -138,6 +138,35 @@ def _missing_input(metric, refusals):
 
 def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
     definition = metrics[name]
+    items = _calculate(db, metrics, name, definition, tickers, span, period_end, forms)
+    fallback = definition.get("fallback")
+    if fallback is None:
+        return items
+
+    # The fallback route answers only the periods where the main route's
+    # `when_missing` input has no value at all; anywhere else the main route stands.
+    gate = metrics[fallback["when_missing"]]
+    if span == "quarter" and gate.get("annual_only"):
+        return items
+    gate_picks, _, _ = facts._filing_picks_with_refused(db, tickers, gate, span, period_end, forms)
+    covered = {(pick["ticker"], pick["period_end"]) for pick in gate_picks}
+    second = dict(definition, **{field: fallback.get(field, []) for field in ("plus", "minus", "over")},
+                  basis=fallback["basis"], label=fallback["label"])
+    del second["fallback"]
+    replacements = {
+        (item["ticker"], item["period_end"]): item
+        for item in _calculate(db, metrics, name, second, tickers, span, period_end, forms)
+        if item["kind"] == "evidence" and (item["ticker"], item["period_end"]) not in covered
+    }
+    merged = []
+    for item in items:
+        key = item["ticker"], item["period_end"]
+        merged.append(replacements.pop(key) if item["kind"] == "status" and key in replacements else item)
+    merged.extend(replacements.values())
+    return sorted(merged, key=lambda item: (item["ticker"], item["period_end"] or ""))
+
+
+def _calculate(db, metrics, name, definition, tickers, span, period_end, forms) -> list:
     rule = definition["rule"]
     growth = rule == "growth"
     inputs = ([definition["of"]] if growth else
@@ -193,6 +222,9 @@ def calculate(db, metrics, name, tickers, span, period_end, forms) -> list:
                 "period_end": end, "unit": definition["unit"], "rule": rule,
                 "version": 1, "places": definition.get("places"), **selected,
             }
+            for field in ("basis", "label"):
+                if field in definition:
+                    item[field] = definition[field]
             value = recompute(item)
             if value is not None:
                 item["value"] = value

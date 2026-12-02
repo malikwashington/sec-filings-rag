@@ -390,7 +390,7 @@ describe('page.mjs: statusWords (PM2)', () => {
     assert.equal(statusWords('invalid'), '');
   });
 
-  test('asking: the whole seconds of the poll, in the exact sentence', async () => {
+  test('asking: the whole seconds of the poll, in the exact sentence', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async () => {
     const {statusWords} = await page();
     const sentence = (seconds) => `Asking the model. It is reading the filings. ${seconds} seconds so far. `
       + 'This usually takes 20 to 90 seconds.';

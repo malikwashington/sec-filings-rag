@@ -136,7 +136,7 @@ def render_calc(db, item) -> dict:
                 })
         inputs.append({"role": entry["role"], "metric": entry["metric"], "rendered": rendered})
 
-    return {
+    figure = {
         "kind": "calc",
         "value": item["value"],
         "unit": item["unit"],
@@ -152,6 +152,12 @@ def render_calc(db, item) -> dict:
         "sec_url": _sec_url(sec_url),
         "inputs": inputs,
     }
+    # A figure with more than one route names the route it took, e.g.
+    # "EBITDA (from pre-tax income)"; other calculations carry neither key.
+    for field in ("label", "basis"):
+        if field in item:
+            figure[field] = item[field]
+    return figure
 
 
 def render_text(db, item, start=None, end=None) -> dict:
@@ -176,10 +182,19 @@ def render_text(db, item, start=None, end=None) -> dict:
 
     sec_url = _sec_url(sec_url)
     quote = block_text[start:end]
-    words = quote.split()
-    parts = (quote,) if len(words) <= 8 else (" ".join(words[:4]), " ".join(words[-4:]))
-    # URL quoting leaves hyphens intact, but text fragments use them for prefix and suffix syntax.
-    fragment = ",".join(url_quote(part, safe="").replace("-", "%2D") for part in parts)
+    words = []
+    # The character window can begin mid-word.
+    for word in quote.split()[1:]:
+        if any(char.isdigit() for char in word):
+            continue
+        words.append(word)
+        if len(words) == 6:
+            break
+    link = sec_url
+    if sec_url is not None and words:
+        # URL quoting leaves hyphens intact, but text fragments use them for prefix and suffix syntax.
+        fragment = url_quote(" ".join(words), safe="").replace("-", "%2D")
+        link = sec_url + "#:~:text=" + fragment
     return {
         "kind": "text",
         "company": company,
@@ -191,7 +206,7 @@ def render_text(db, item, start=None, end=None) -> dict:
         "block": block,
         "start": start,
         "end": end,
-        "link": sec_url + "#:~:text=" + fragment if sec_url is not None else None,
+        "link": link,
     }
 
 
@@ -277,7 +292,36 @@ def _helper_steps(workflow: dict):
         yield "enough", round_.get("enough")
 
 
-def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
+def _embedding_cost(entries: Sequence[dict]) -> dict:
+    provider = "voyage"
+    model = "voyage-4-large"
+    calls = 0
+    tokens = 0
+    for entry in entries:
+        embedding = (entry.get("server_setup") or {}).get("embedding")
+        if not embedding or not embedding["calls"]:
+            continue
+        provider = embedding["provider"]
+        model = embedding["model"]
+        calls += embedding["calls"]
+        if tokens is not None:
+            reported = embedding["tokens"]
+            tokens = tokens + reported if reported is not None else None
+
+    cost = "0" if calls == 0 else None
+    if calls and tokens is not None:
+        price_path = Path(__file__).with_name("resources") / "prices.json"
+        prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
+        if model in prices:
+            rate = Decimal(prices[model]["input"])
+            with localcontext(rounding=ROUND_HALF_EVEN) as context:
+                context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
+                cost = format((Decimal(tokens) * rate).scaleb(-6), ".6f")
+
+    return {"provider": provider, "model": model, "calls": calls, "tokens": tokens, "cost_usd": cost}
+
+
+def _record_cost(model, usage: dict | None, workflow: dict, entries: Sequence[dict] = ()) -> dict:
     answer_cost = usage.get("cost_usd") if usage is not None else None
     answer_amount = _decimal_cost(answer_cost)
     if answer_amount is None:
@@ -305,9 +349,15 @@ def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
         }
     helpers_amount = _sum_costs(subtotals)
     helpers_cost = format(helpers_amount, "f") if helpers_amount is not None else None
+    embeddings = _embedding_cost(entries)
+    embedding_amount = _decimal_cost(embeddings["cost_usd"])
+    total_excludes = ["embeddings"] if embedding_amount is None else []
     total_cost = answer_cost
-    if by_step:
-        total = _sum_costs((answer_amount, helpers_amount))
+    if by_step or (embeddings["calls"] and embedding_amount is not None):
+        amounts = [answer_amount, helpers_amount]
+        if embedding_amount is not None:
+            amounts.append(embedding_amount)
+        total = _sum_costs(amounts)
         total_cost = format(total, "f") if total is not None else None
 
     workflow_cost = workflow.get("cost_usd")
@@ -323,7 +373,9 @@ def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
             "calls": sum(len(costs) for costs in step_costs.values()),
             "cost_usd": helpers_cost, "by_step": by_step,
         },
+        "embeddings": embeddings,
         "total_usd": total_cost,
+        "total_excludes": total_excludes,
         "mismatch": mismatch,
     }
 
@@ -659,7 +711,10 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         ),
         "seconds": seconds,
         "tokens": tokens,
-        "cost": _record_cost(provider_request.get("model"), tokens, workflow if isinstance(workflow, dict) else {}),
+        "cost": _record_cost(
+            provider_request.get("model"), tokens, workflow if isinstance(workflow, dict) else {},
+            ordered_entries,
+        ),
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,

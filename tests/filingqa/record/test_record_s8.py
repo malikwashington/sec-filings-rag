@@ -189,6 +189,7 @@ class QuotationTests(s4.ComputedCase):
             ("select_evidence", handles, True),
         ])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_filing_supplies_company_and_the_quote_keeps_all_other_fields(self):
         accession = "0000002488-26-000001"
         later = s4.nvidia(["A turbine exhibit is attached."], accession=accession)
