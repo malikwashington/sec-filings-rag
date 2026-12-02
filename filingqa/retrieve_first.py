@@ -519,7 +519,9 @@ def _round_evidence(round_state, passages, fact_calls):
     for batch in round_state["judged"]:
         need_id = need_by_sequence[batch["sequence"]]
         for grade in batch["grades"]:
-            if grade["grade"] in {"answers", "part", "related"}:
+            if grade["grade"] in {"answers", "part", "related"} or (
+                grade["grade"] == "unscored" and grade["handle"] in batch["forward"]
+            ):
                 item = passages[batch["sequence"]][grade["handle"]]
                 yield need_id, {**item, "grade": grade["grade"], "text": item["text"][:300]}
     for action, result in fact_calls:
@@ -552,7 +554,7 @@ def _need_targets(state, need, needs=None):
             if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
-def _code_enough(state, evidence):
+def _sufficiency_by_company(state, evidence):
     rows = []
     for need in state["needs"]["items"]:
         need_id = need["id"]
@@ -634,7 +636,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
-            rows = [row for _, row in _code_enough(state, evidence)]
+            rows = [row for _, row in _sufficiency_by_company(state, evidence)]
             verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
@@ -660,7 +662,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
             break
         seen.update(new_handles)
 
-    code_states = {(row["id"], ticker): row["state"] for ticker, row in _code_enough(state, evidence)}
+    code_states = {(row["id"], ticker): row["state"] for ticker, row in _sufficiency_by_company(state, evidence)}
     model_states = ({row["id"]: row["state"] for row in enough["needs"]}
                     if enough["status"] == "scored" else {})
     state["unmet"] = [
