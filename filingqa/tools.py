@@ -171,6 +171,24 @@ class _QueryEmbedder:
         return self._cached_vectors
 
 
+class _TimedEmbedder:
+    """Adds each embedding call's time to ``spent`` so the store deadline can exclude it."""
+
+    def __init__(self, embedder, spent):
+        self._embedder = embedder
+        self._spent = spent
+
+    def __getattr__(self, name):
+        return getattr(self._embedder, name)
+
+    def embed(self, texts, kind):
+        start = monotonic()
+        try:
+            return self._embedder.embed(texts, kind)
+        finally:
+            self._spent[0] += monotonic() - start
+
+
 def _quota_search(db, query, tickers, forms, requested_k, options):
     if tickers is not None:
         tickers = list(dict.fromkeys(tickers))
@@ -210,8 +228,11 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if max_seconds <= 0:
             raise ToolError(*deadline_error)
 
+        # The deadline covers index and store work only; the query embedding has
+        # its own bound, so its time is taken back out of the clock.
         deadline = monotonic() + max_seconds
-        db.set_progress_handler(lambda: monotonic() >= deadline, 1000)
+        embed_spent = [0.0]
+        db.set_progress_handler(lambda: monotonic() - embed_spent[0] >= deadline, 1000)
         notes = []
         if companies is None:
             tickers = validated["tickers"]
@@ -259,6 +280,8 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     "index": settings.index,
                     "embedder": settings.embedder,
                 }
+                if settings.embedder is not None:
+                    options["embedder"] = _TimedEmbedder(settings.embedder, embed_spent)
             if companies is not None:
                 options["snippet_chars"] = validated["chars"]
             if quota:
