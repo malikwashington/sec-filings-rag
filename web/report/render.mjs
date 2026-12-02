@@ -751,7 +751,7 @@ function encodeReportCsv(csv) {
   return encoded;
 }
 
-export function renderDocument(record, theme) {
+export function renderDocument(record, theme, graph) {
   const body = renderBody(record);
   let title = "";
   let footer = "";
@@ -767,7 +767,10 @@ export function renderDocument(record, theme) {
       const id = escape(record.question_id);
       const store = escape(String(record.store_sha256 ?? "").slice(0, 12));
       const csv = encodeReportCsv(lineageCsv(record));
-      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a></p>`;
+      const graphLink = typeof graph === "string" && graph.length > 0
+        ? ` · <a download="lineage-graph-${id}.html" href="data:text/html;charset=utf-8,${encodeReportCsv(graph)}">Download lineage graph (HTML)</a>`
+        : "";
+      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a>${graphLink}</p>`;
       footer = `<footer>Generated from record ${id}. Store ${store}. `
         + "Every figure and quotation on this page is printed by code from the filing data.</footer>";
     }
