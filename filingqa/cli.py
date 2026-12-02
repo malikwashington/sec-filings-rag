@@ -352,7 +352,11 @@ def _ask(args, *, helper_call=None) -> int:
         if result["status"] != "ok":
             failure = result.get("failure") or result["status"]
             if args.mode == "workflow" and result["status"] == "failed":
-                detail = _workflow_error(provider.last_error, api_key)
+                detail = getattr(provider, "last_error", None)
+                if detail is None and not hasattr(provider, "last_error"):
+                    detail = adapter.last_error if failure == "provider_error" else None
+                else:
+                    detail = _workflow_error(detail, api_key)
             else:
                 detail = adapter.last_error if live and failure == "provider_error" else None
             print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
@@ -417,7 +421,9 @@ def _serve_page(args, *, helper_call=None) -> int:
                 )
                 if args.mode == "workflow":
                     _log_workflow_stop(record)
-                    return record, _workflow_error(provider.last_error, api_key)
+                    detail = getattr(provider, "last_error", None)
+                    if detail is not None or hasattr(provider, "last_error"):
+                        return record, _workflow_error(detail, api_key)
                 return record, adapter.last_error
 
             app_options.update(
