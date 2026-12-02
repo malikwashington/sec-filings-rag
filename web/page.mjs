@@ -123,6 +123,10 @@ function failureWords(poll) {
   switch (poll?.failure) {
     case 'provider_error':
       return providerWords(poll.detail);
+    case 'ledger_mismatch':
+      return 'The page and the tool server are using different ledger files. Restart both with the same --ledger.';
+    case 'tools_refused':
+      return 'The tool server refused this question (wrong token or expired key). Tell the operator.';
     case 'budget_spent':
       return 'The model asked for more filing data than one question allows. '
         + 'Ask about fewer companies or a narrower topic.';
