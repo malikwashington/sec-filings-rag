@@ -111,7 +111,7 @@ class RecordReportFrontTests(unittest.TestCase):
             expected["rejected"][0]["matched"] = ["215.9 billion"]
             for row in expected["ledger"]:   # RD10 (F107.1): the fixture was made before it
                 row["index_sha256"] = None
-            self.assertEqual(set(actual), set(expected) | {"resolution", "workflow", "provenance", "scope_requested", "scope_note", "key_figures"})
+            self.assertEqual(set(actual), set(expected) | {"resolution", "workflow", "provenance", "scope_requested", "scope_note", "key_figures", "not_searched"})
             assert_key_structure(self, {key: actual[key] for key in expected}, expected)
             self.assertEqual(actual["rejected"][0]["matched"], expected["rejected"][0]["matched"])
             self.assertEqual(set(actual["provenance"]), {"v", "setup", "sources"})
