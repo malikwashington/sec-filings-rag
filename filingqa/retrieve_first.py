@@ -450,8 +450,10 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     for batch in round_state["judged"]:
         admitted[batch["ticker"]] += len(batch["grades"])
 
-    batches = []
-    for action in actions:
+    halted = False
+
+    def gather(action, restriction_row=None):
+        nonlocal sequence, halted
         name = action["tool"]
         budget = state["settings"].get("budget")
         if budget is not None:
@@ -470,7 +472,8 @@ def _gather_batches(state, round_state, actions, tool, bounds):
             if cause is not None:
                 _record_stop(state, "gather", cause, name, sequence + 1, detail)
                 state["stopped"] = "bounds"
-                break
+                halted = True
+                return None, None
         _, result = standin.run_calls(tool, [action])
         _count_tool_result(state, result)
         next_sequence = sequence + 1
@@ -478,14 +481,28 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if admitted_sequence is not None:
             sequence = admitted_sequence
         round_state["actions"].append({**action, "sequence": admitted_sequence})
+        if restriction_row is not None:
+            restriction_row["refetched"] = True
         payload = json.loads(result["output"]) if result["status"] == "completed" else None
         stop = _result_stop(name, result, payload)
         if stop is not None:
             _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
             if stop[0] == "tool_error" and result["error"]["code"] != "search_error":
-                continue
+                return None, None
             state["_gather_stopped"] = True
+            halted = True
+            return None, None
+        return result, payload
+
+    batches = []
+    for action in actions:
+        name = action["tool"]
+        result, payload = gather(action)
+        if halted:
             break
+        if result is None:
+            continue
+        first_sequence = sequence
         if fact_calls is not None and name == "get_facts":
             fact_calls.append((action, result))
         if name != "search_text" or action["need"] is None:
@@ -519,26 +536,51 @@ def _gather_batches(state, round_state, actions, tool, bounds):
             rows = {ticker: restrictions[action["need"], ticker] for ticker in tickers}
 
         by_ticker = {}
-        for passage in payload["items"]:
-            if passage["kind"] != "evidence":
-                continue
-            ticker = passage["ticker"]
-            if rows:
-                row = rows.get(ticker)
-                if row is None:
+        seen = set()
+
+        def merge(items, applicable_rows):
+            for passage in items:
+                if passage["kind"] != "evidence":
                     continue
-                if passage["accession"] not in row["accessions"]:
-                    row["left_out"] += 1
+                ticker = passage["ticker"]
+                if applicable_rows:
+                    row = applicable_rows.get(ticker)
+                    if row is None:
+                        continue
+                    if passage["accession"] not in row["accessions"]:
+                        row["left_out"] += 1
+                        continue
+                    handle = passage["handle"]
+                    if handle in seen:
+                        continue
+                    seen.add(handle)
+                    row["kept"] += 1
+                if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
+                    by_ticker.setdefault(ticker, []).append(passage)
+                    admitted[ticker] += 1
+
+        if payload is not None:
+            merge(payload["items"], rows)
+            for ticker, row in rows.items():
+                if row["refetched"] or row["kept"] >= bounds.per_company:
                     continue
-                row["kept"] += 1
-            if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
-                by_ticker.setdefault(ticker, []).append(passage)
-                admitted[ticker] += 1
+                arguments = action["arguments"]
+                retry = {**action, "arguments": {
+                    **arguments, "tickers": [ticker],
+                    "query": restriction_query(arguments["query"], restriction, period),
+                }}
+                _, retry_payload = gather(retry, row)
+                if halted:
+                    break
+                if retry_payload is not None:
+                    merge(retry_payload["items"], {ticker: row})
         evidence = state.get("_passages")
         if evidence is not None:
-            evidence[sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
+            evidence[first_sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
         topic = need.get("topic") or action["arguments"]["query"]
-        batches.extend((ticker, sequence, topic, passages) for ticker, passages in by_ticker.items())
+        batches.extend((ticker, first_sequence, topic, passages) for ticker, passages in by_ticker.items())
+        if halted:
+            break
     return batches
 
 
