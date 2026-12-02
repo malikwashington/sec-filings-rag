@@ -962,12 +962,25 @@ function reportStyles(theme) {
   return `
 :root {
 ${variables}
+  --logo-height: ${themeValue(theme?.brand?.logoHeight, "20px")};
+  scroll-padding-top: calc(max(var(--logo-height), 3rem) + 4rem);
 }
 body { margin: 0; background: var(--color-pageBg); color: var(--color-text); font-family: var(--font-body); }
 h1, h2 { font-family: var(--font-heading); color: var(--color-primaryDark); }
 main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: border-box; }
-.report-bar { padding: 1rem; background: var(--color-primary); color: var(--color-navText); }
-.report-bar span { color: var(--color-navLink); margin-left: 1rem; }
+.report-nav {
+  position: sticky; top: 0; z-index: 200; padding: 10px 24px;
+  background: var(--color-primary); color: var(--color-navText);
+}
+.report-nav-top {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%) minmax(0, 1fr); align-items: center;
+}
+.report-nav-title { grid-column: 2; text-align: center; overflow-wrap: anywhere; font-weight: 700; }
+.report-nav .logo { grid-column: 1; justify-self: start; display: inline-flex; max-width: 100%; }
+.report-nav .logo svg { height: var(--logo-height); width: auto; max-width: 100%; }
+.report-nav-links { display: flex; gap: 18px; overflow-x: auto; }
+.report-nav a { color: var(--color-navLink); text-decoration: none; white-space: nowrap; font-size: 12px; padding: 4px 0; }
+.report-nav a:hover { text-decoration: underline; }
 .report > header, .report section {
   background: var(--color-surface); border: 1px solid var(--color-border);
   border-radius: .5rem; padding: 1rem; margin-bottom: 1rem;
@@ -983,6 +996,8 @@ details { background: var(--color-neutralTint); }
 code { font-family: var(--font-mono); background: var(--color-inlineCodeBg); }
 footer, .lineage-legend { color: var(--color-detail); }
 #lineage, .sources { overflow-wrap: anywhere; }
+#lineage { overflow-x: auto; }
+#lineage th { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; }
 tr:target { background: var(--color-highlight); }
 .badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
 .badge.green { color: var(--green-fg); background: var(--green-bg); }
@@ -990,13 +1005,14 @@ tr:target { background: var(--color-highlight); }
 .badge.red { color: var(--red-fg); background: var(--red-bg); }
 @page { margin: 14mm }
 @media print {
-  .report-bar, .csv-download { display: none; }
+  .report-nav, .csv-download { display: none; }
   body { font-size: 10pt; }
   * { background: transparent !important; box-shadow: none !important; color: black !important; }
   .report section, #lineage { overflow: visible; }
   tr, blockquote, .claim { break-inside: avoid; }
   #lineage { break-before: page; font-size: 7.5pt; }
   #lineage th, #lineage td { padding: .15rem; }
+  #lineage th { white-space: normal; overflow-wrap: normal; }
   .sources a[href^="https://www.sec.gov/"]::after { content: " (" attr(href) ")" }
   details:not([open]) > :not(summary) { display: none; }
 }
@@ -1029,11 +1045,16 @@ export function renderDocument(record, theme, graph) {
   let title = "";
   let footer = "";
   let download = "";
-  let brand = reportTheme.brand;
+  let label = reportTheme.brand.reportLabel;
+  let logo = "";
   let styles = reportStyles();
   try {
     const themedStyles = reportStyles(theme);
-    brand = themeGroup(theme?.brand, reportTheme.brand);
+    label = themeValue(theme?.brand?.reportLabel, label);
+    const svg = theme?.brand?.logoSvg;
+    if (typeof svg === "string" && svg) {
+      logo = `<a href="#top" class="logo" aria-label="Top of report">${svg}</a>`;
+    }
     styles = themedStyles;
     title = escape(Array.from(String(record?.question ?? "")).slice(0, 80).join(""));
     if (!body.startsWith('<p class="error">')) {
@@ -1050,9 +1071,17 @@ export function renderDocument(record, theme, graph) {
   } catch {
     // The report body can still be shown when document metadata is malformed.
   }
+  const links = [];
+  const linkedBody = body.replace(/^<([\w-]+)/, '<$1 id="top"')
+    .replace(/<h2>([\s\S]*?)<\/h2>/g, (_, heading) => {
+      const id = `s-${links.length + 1}`;
+      links.push(`<a href="#${id}">${heading}</a>`);
+      return `<h2 id="${id}">${heading}</h2>`;
+    });
   return (`<!doctype html><html lang="en"><head><meta charset="utf-8">`
     + '<meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>Filing report: ${title}</title><style>${styles}</style></head><body>`
-    + `<header class="report-bar">${escape(brand.name)} <span>${escape(brand.reportLabel)}</span></header>`
-    + `<main>${body}${download}</main>${footer}</body></html>`).toWellFormed();
+    + `<nav class="report-nav"><div class="report-nav-top">${logo}<span class="report-nav-title">${escape(label)}</span></div>`
+    + `<div class="report-nav-links">${links.join("")}</div></nav>`
+    + `<main>${linkedBody}${download}</main>${footer}</body></html>`).toWellFormed();
 }
