@@ -641,12 +641,15 @@ _SCOPE_SUFFIX = re.compile(
 _GRADE_ORDER = {"answers": 0, "part": 1, "related": 2, "unscored": 3}
 
 
-def _round_evidence(round_state, passages, fact_calls):
+def _round_evidence(round_state, passages, fact_calls, include_rejected=False):
     need_by_sequence = {row["sequence"]: row["need"] for row in round_state["actions"]}
     for batch in round_state["judged"]:
         need_id = need_by_sequence[batch["sequence"]]
         for grade in batch["grades"]:
+            # The code rule distinguishes rejected passages from an empty search.
             if grade["grade"] in {"answers", "part", "related"} or (
+                include_rejected and grade["grade"] == "not relevant"
+            ) or (
                 grade["grade"] == "unscored" and grade["handle"] in batch["forward"]
             ):
                 item = passages[batch["sequence"]][grade["handle"]]
@@ -681,18 +684,18 @@ def _need_targets(state, need, needs=None):
             if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
-def _sufficiency_by_company(state, evidence):
+def _sufficiency_by_company(state, evidence, rounds_left=0):
     rows = []
     for need in state["needs"]["items"]:
         need_id = need["id"]
         for ticker in _need_targets(state, need):
             items = [item for item in evidence[need_id] if item["ticker"] == ticker]
-            row, = model_steps.code_enough([need], {need_id: items})["needs"]
+            row, = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)["needs"]
             rows.append((ticker, row))
     return rows
 
 
-def _retry_actions(state, enough, evidence, bounds):
+def _retry_actions(state, enough, evidence, bounds, retry_targets=None):
     needs = {need["id"]: need for need in state["needs"]["items"]}
     retries = {}
     for row in enough["needs"]:
@@ -701,7 +704,7 @@ def _retry_actions(state, enough, evidence, bounds):
         if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
-        tickers = _need_targets(state, need)
+        tickers = (_need_targets(state, need) if retry_targets is None else retry_targets[need_id])
         action, value = suggestion["action"], suggestion["value"]
         previous = [entry for entry in evidence["actions"] if entry["need"] == need_id]
         retry = None
@@ -735,6 +738,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     seen = set()
     limit = min(bounds.rounds, 2)
     model = state["settings"]["enough_model"]
+    use_model = bool(model and model != "none")
     rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
     set_step = state["_set_step"]
     while True:
@@ -745,7 +749,9 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         round_state = state["rounds"][-1]
         evidence["actions"].extend(round_state["actions"])
         new_handles = set()
-        for need_id, item in _round_evidence(round_state, state["_passages"], fact_calls[first_fact:]):
+        for need_id, item in _round_evidence(
+            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=not use_model,
+        ):
             evidence[need_id].append(item)
             if item.get("handle"):
                 new_handles.add(item["handle"])
@@ -754,21 +760,27 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         round_no = round_state["n"]
         rounds_left = max(0, limit - round_no)
         estimate = (_enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric)
-                    if model and model != "none" else 0)
+                    if use_model else 0)
         cost = Decimal(state["cost_usd"])
         ceiling = Decimal(bounds.cost_usd)
         expired = clock() - started >= bounds.seconds
         if expired or cost + estimate > ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
+        retry_targets = None
         if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
-        elif model and model != "none" and not state.get("_gather_stopped"):
+        elif use_model and not state.get("_gather_stopped"):
             enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
-            rows = [row for _, row in _sufficiency_by_company(state, evidence)]
+            company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no)
+            rows = [row for _, row in company_rows]
+            retry_targets = {}
+            for ticker, row in company_rows:
+                if row["state"] == "not_met" and row["next"] is not None:
+                    retry_targets.setdefault(row["id"], []).append(ticker)
             verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
@@ -796,13 +808,23 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if not rounds_left:
             state["stopped"] = "bounds"
             break
-        actions = _retry_actions(state, enough, evidence, bounds)
+        if retry_targets is not None:
+            # An "each" need has one retry covering every company that still needs it.
+            retry_enough = {**enough, "needs": list({
+                row["id"]: row for row in enough["needs"] if row["next"] is not None
+            }.values())}
+        else:
+            retry_enough = enough
+        actions = _retry_actions(state, retry_enough, evidence, bounds, retry_targets)
         if not actions:
             state["stopped"] = "nothing_new"
             break
         seen.update(new_handles)
 
-    code_states = {(row["id"], ticker): row["state"] for ticker, row in _sufficiency_by_company(state, evidence)}
+    code_states = {
+        (row["id"], ticker): row["state"]
+        for ticker, row in _sufficiency_by_company(state, evidence, bounds.rounds - round_no)
+    }
     model_states = ({row["id"]: row["state"] for row in enough["needs"]}
                     if enough["status"] == "scored" else {})
     state["unmet"] = [
