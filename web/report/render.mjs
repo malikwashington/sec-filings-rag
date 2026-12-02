@@ -987,6 +987,10 @@ main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: borde
   box-shadow: 0 2px 8px var(--color-shadow); overflow-x: auto;
 }
 a { color: var(--color-primary); }
+.metric-tiles { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0; }
+.metric-tiles > div { padding: .5rem .75rem; border: 1px solid var(--color-border); border-radius: .25rem; }
+.metric-tiles dt { color: var(--color-detail); }
+.metric-tiles dd { margin: .25rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-rowBorder); }
 th { background: var(--color-surfaceTint); }
@@ -1009,7 +1013,7 @@ tr:target { background: var(--color-highlight); }
   body { font-size: 10pt; }
   * { background: transparent !important; box-shadow: none !important; color: black !important; }
   .report section, #lineage { overflow: visible; }
-  tr, blockquote, .claim { break-inside: avoid; }
+  tr, blockquote, .claim, .metric-tiles > div { break-inside: avoid; }
   #lineage { break-before: page; font-size: 7.5pt; }
   #lineage th, #lineage td { padding: .15rem; }
   #lineage th { white-space: normal; overflow-wrap: normal; }
@@ -1040,8 +1044,69 @@ function encodeReportCsv(csv) {
   return encoded;
 }
 
+export function renderCost(record) {
+  const cost = record?.cost;
+  if (cost == null || typeof cost !== "object" || Array.isArray(cost)) return "";
+
+  const { answer, helpers, total_usd, mismatch } = cost;
+  const money = (value) => value == null ? "unknown" : `$${escape(value)}`;
+  const row = (label, model, calls, usd) => `<tr><td>${label}</td><td>${escape(model)}</td>`
+    + `<td>${escape(calls)}</td><td>${money(usd)}</td></tr>`;
+  const answerModel = [answer?.provider, answer?.model].filter(Boolean).join(" ");
+  let rows = row("The answer", answerModel, answer?.calls, answer?.cost_usd);
+  if (helpers?.calls) {
+    const models = [helpers.provider, helpers.models?.join(", ")].filter(Boolean).join(" ");
+    rows += row("Helper calls before it", models, helpers.calls, helpers.cost_usd);
+  }
+  rows += row("Total", "", (answer?.calls ?? 0) + (helpers?.calls ?? 0), total_usd);
+  const note = mismatch == null ? "" : `<p>The workflow reported ${money(mismatch.workflow_cost_usd)}. `
+    + `The individual steps sum to ${money(mismatch.steps_sum_usd)}.</p>`;
+  return "<section><h2>Cost</h2><table><thead><tr><th>Calls</th><th>Provider and model</th>"
+    + `<th>Number of calls</th><th>Cost</th></tr></thead><tbody>${rows}</tbody></table>${note}</section>`;
+}
+
+export function sectionLinkLabel(headingText) {
+  // Undo the single layer of escaping applied by renderBody before counting characters.
+  const text = headingText.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) =>
+    ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[entity]);
+  switch (text) {
+    case "Across companies": return "Comparison";
+    case "Figures cited": return "Figures";
+    case "Not available, and why": return "Not available";
+    case "Filings cited": return "Sources";
+    case "Data lineage": return "Lineage";
+    case "What was looked up": return "Lookup";
+  }
+  const ticker = /^.+? \(([A-Z0-9.-]+)\) · /u.exec(text);
+  return ticker?.[1] ?? Array.from(text.split(" · ", 1)[0]).slice(0, 24).join("");
+}
+
+function metricCost(value) {
+  if (value === undefined) return undefined;
+  const amount = Number.isFinite(Number(value)) && formatReportCost(value);
+  return amount ? `$${amount}` : "unknown";
+}
+
+function renderMetrics(record) {
+  const { workflow, seconds, tokens, provider_calls, cost } = record;
+  const duration = workflow?.seconds ?? seconds;
+  const costs = cost == null
+    ? [["Answer cost", tokens?.cost_usd], ["Workflow cost", workflow?.cost_usd]]
+    : [["Answer cost", cost.answer?.cost_usd], ["Helper cost", cost.helpers?.cost_usd], ["Total cost", cost.total_usd]];
+  const metrics = [
+    ["Time taken", duration == null ? undefined : `${Math.round(duration)} s`],
+    ...costs.map(([label, value]) => [label, metricCost(value)]),
+    ["Model calls", Array.isArray(provider_calls) ? provider_calls.length : provider_calls],
+    ["Tokens in", tokens?.input_tokens],
+    ["Tokens out", tokens?.output_tokens],
+  ];
+  const tiles = metrics.filter(([, value]) => value != null).map(([label, value]) =>
+    `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join("");
+  return tiles ? `<section id="metrics"><h2>Metrics</h2><dl class="metric-tiles">${tiles}</dl></section>` : "";
+}
+
 export function renderDocument(record, theme, graph) {
-  const body = renderBody(record);
+  const body = renderBody(record).replace("</header>", header => header + renderMetrics(record)) + renderCost(record);
   let title = "";
   let footer = "";
   let download = "";
@@ -1052,7 +1117,7 @@ export function renderDocument(record, theme, graph) {
     const themedStyles = reportStyles(theme);
     label = themeValue(theme?.brand?.reportLabel, label);
     const svg = theme?.brand?.logoSvg;
-    if (typeof svg === "string" && svg) {
+    if (typeof svg === "string" && svg && !/(?:href|src)\s*=|url\s*\(|@import|<script|\son\w+\s*=/i.test(svg)) {
       logo = `<a href="#top" class="logo" aria-label="Top of report">${svg}</a>`;
     }
     styles = themedStyles;
@@ -1075,7 +1140,7 @@ export function renderDocument(record, theme, graph) {
   const linkedBody = body.replace(/^<([\w-]+)/, '<$1 id="top"')
     .replace(/<h2>([\s\S]*?)<\/h2>/g, (_, heading) => {
       const id = `s-${links.length + 1}`;
-      links.push(`<a href="#${id}">${heading}</a>`);
+      links.push(`<a href="#${id}">${escape(sectionLinkLabel(heading))}</a>`);
       return `<h2 id="${id}">${heading}</h2>`;
     });
   return (`<!doctype html><html lang="en"><head><meta charset="utf-8">`
