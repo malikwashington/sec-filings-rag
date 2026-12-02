@@ -10,7 +10,7 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from filingqa import ask, asker, cli, openai_provider, retrieve_first, server_http
+from filingqa import ask, asker, cli, openai_provider, retrieve_first, search, server_http
 from filingqa.tools import Scope
 from tests.support.s1b import build_store, filing
 
@@ -59,14 +59,24 @@ class WorkflowFilingTests(unittest.TestCase):
         call = mock.call_args
         return inspect.signature(mock).bind(*call.args, **call.kwargs).arguments["settings"]
 
-    def look_up(self, name, tickers, value, *, page=False):
+    def intercept_search(self, name, replacement):
+        original = getattr(search, name)
+        for alias, value in vars(cli).items():
+            if value is original:
+                self.enterContext(patch.object(cli, alias, replacement))
+        self.enterContext(patch.object(search, name, replacement))
+
+    def look_up(self, name, tickers, value, *, page=False, twice=False):
         # Exercise the callback inside ask, while the CLI still owns the store.
         results = []
 
         def during_ask(*args, **kwargs):
             settings = self.passed_settings(self.workflow)
             self.assertIn("filings", settings)
-            results.append(settings["filings"][name](tickers, value))
+            lookup = settings["filings"][name]
+            results.append(lookup(tickers, value))
+            if twice:
+                self.assertEqual(lookup(tickers, value), results[0])
             return OK
 
         self.ask.side_effect = during_ask
@@ -115,9 +125,41 @@ class WorkflowFilingTests(unittest.TestCase):
         self.assertEqual(self.look_up("period", ("AAPL", "NVDA", "GOOGL"), "2025"),
                          {"AAPL": ["a-q"], "NVDA": [], "GOOGL": ["g-k", "g-q"]})
 
+    def test_callbacks_reopen_the_store_read_only_per_call(self):
+        """DELIBERATE PIN. Each installed callback opens a fresh read-only connection."""
+        for name, function, value in (("latest", "latest_filing", "10-K"),
+                                      ("period", "period_filings", "2025")):
+            with self.subTest(name=name):
+                connections = []
+                original = getattr(search, function)
+
+                def observe(db, *args, **kwargs):
+                    connections.append(db)
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        db.execute("UPDATE filing SET filed = filed WHERE 0")
+                    return original(db, *args, **kwargs)
+
+                self.intercept_search(function, observe)
+                self.look_up(name, ("GOOGL",), value, twice=True)
+                first, second = connections
+                self.assertIsNot(first, second)
+
     def test_bad_period_returns_an_empty_list_for_every_ticker(self):
         self.assertEqual(self.look_up("period", ("GOOGL", "AAPL"), "not-a-period"),
                          {"GOOGL": [], "AAPL": []})
+
+    def test_period_error_is_local_to_the_ticker(self):
+        """DELIBERATE PIN. A failed middle lookup preserves both neighbors."""
+        original = search.period_filings
+
+        def lookup(db, ticker, period):
+            if ticker == "NVDA":
+                raise ValueError("unavailable for this ticker")
+            return original(db, ticker, period)
+
+        self.intercept_search("period_filings", lookup)
+        self.assertEqual(self.look_up("period", ("AAPL", "NVDA", "GOOGL"), "2025"),
+                         {"AAPL": ["a-q"], "NVDA": [], "GOOGL": ["g-k", "g-q"]})
 
     def test_page_submission_uses_the_configured_store(self):
         self.assertEqual(self.look_up("period", ("NVDA", "GOOGL"), "2022-02", page=True),
