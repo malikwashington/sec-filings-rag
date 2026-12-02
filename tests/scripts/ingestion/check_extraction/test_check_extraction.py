@@ -680,8 +680,11 @@ class CommitState(unittest.TestCase):
     def test_a_file_not_yet_added_to_git_counts_as_an_uncommitted_change(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            git = lambda *args: ce.subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                                                  capture_output=True, check=True)
+            def git(*args):
+                return ce.subprocess.run(
+                    ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    capture_output=True, check=True)
+
             git("init", "-q")
             (root / "tracked").write_text("x")
             git("add", "tracked")
@@ -696,8 +699,11 @@ class CommitState(unittest.TestCase):
     def test_files_written_under_audit_do_not_count_as_a_change(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            git = lambda *args: ce.subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                                                  capture_output=True, check=True)
+            def git(*args):
+                return ce.subprocess.run(
+                    ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    capture_output=True, check=True)
+
             git("init", "-q")
             (root / "tracked").write_text("x")
             for folder_name in ("check_extraction", "tests"):

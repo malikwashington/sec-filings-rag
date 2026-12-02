@@ -1,0 +1,110 @@
+import re
+from hashlib import sha256
+
+
+def cut_passages(text: str, max_chars: int = 1500) -> list[tuple[int, int]]:
+    if text and max_chars < 1:
+        raise ValueError("max_chars must be positive")
+
+    passages = []
+    start = 0
+    while start < len(text):
+        end = min(start + max_chars, len(text))
+        if end < len(text):
+            first_end = end - max_chars // 5
+            for candidate in range(end, first_end - 1, -1):
+                if text[candidate - 1] in ".?!" and text[candidate].isspace():
+                    end = candidate
+                    break
+        passages.append((start, end))
+        start = end
+    return passages
+
+
+def build_passages(db, max_chars: int = 1500) -> int:
+    made = 0
+    db.execute("SAVEPOINT build_passages")
+    try:
+        db.execute("DELETE FROM passage_fts")
+        db.execute("DELETE FROM passage")
+        blocks = db.execute(
+            "SELECT accession, ordinal, text FROM block "
+            "WHERE kind = 'prose' AND text <> '' ORDER BY accession, ordinal"
+        )
+        for accession, block, text in blocks:
+            for start, end in cut_passages(text, max_chars):
+                identity = f"{accession}|{block}|{start}|{end}".encode("utf-8")
+                passage_id = "P-" + sha256(identity).hexdigest()[:16]
+                db.execute(
+                    "INSERT INTO passage (passage_id, accession, block, start, end) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (passage_id, accession, block, start, end),
+                )
+                db.execute(
+                    "INSERT INTO passage_fts (passage_id, text) VALUES (?, ?)",
+                    (passage_id, text[start:end]),
+                )
+                made += 1
+    except BaseException:
+        db.execute("ROLLBACK TO build_passages")
+        raise
+    finally:
+        db.execute("RELEASE build_passages")
+    return made
+
+
+def query_words(query) -> list[str]:
+    return list(dict.fromkeys(word.lower() for word in re.findall(r"[^\W_]+", query)))
+
+
+def _match_passages(db, words, tickers, forms, k):
+    if not words or not tickers or not forms:
+        return []
+
+    match = " AND ".join(f'"{word}"' for word in words)
+    ticker_params = ", ".join("?" for _ in tickers)
+    form_params = ", ".join("?" for _ in forms)
+    return db.execute(
+        f"""
+        SELECT p.passage_id, p.accession, p.block, p.start, p.end,
+               passage_fts.text, f.ticker, f.form, f.filed
+        FROM passage_fts
+        JOIN passage AS p ON p.passage_id = passage_fts.passage_id
+        JOIN filing AS f ON f.accession = p.accession
+        WHERE passage_fts MATCH ?
+          AND f.ticker IN ({ticker_params})
+          AND f.form IN ({form_params})
+        ORDER BY passage_fts.rank, p.accession, p.block, p.start
+        LIMIT ?
+        """,
+        (match, *tickers, *forms, k),
+    ).fetchall()
+
+
+def search_text(db, query: str, tickers, forms, k: int = 5, snippet_chars: int = 300) -> list[dict]:
+    words = query_words(query)
+    if not words:
+        return []
+
+    pattern = re.compile("|".join(re.escape(word) for word in words), re.IGNORECASE)
+    items = []
+    for passage_id, accession, block, start, end, text, ticker, form, filed in _match_passages(
+        db, words, tickers, forms, k
+    ):
+        match = pattern.search(text)
+        offset = match.start() if match else 0
+        while offset > 0 and text[offset - 1].isalnum():
+            offset -= 1
+        snippet_start = start + offset
+        snippet_end = min(snippet_start + snippet_chars, end)
+        items.append({
+            "kind": "evidence",
+            "handle": f"S-{accession}/{block}@{snippet_start}-{snippet_end}",
+            "text": text[offset:offset + snippet_end - snippet_start],
+            "ticker": ticker,
+            "accession": accession,
+            "form": form,
+            "filed": filed,
+            "passage_id": passage_id,
+        })
+    return items

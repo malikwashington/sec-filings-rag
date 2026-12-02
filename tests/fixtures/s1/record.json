@@ -1,0 +1,107 @@
+{
+  "record_version": 1,
+  "question_id": "q-s1-fixture",
+  "submission_id": "submission-s1-fixture",
+  "question": "What was NVIDIA's revenue in its latest fiscal year, and what does NVIDIA say about export controls?",
+  "created": "2026-11-30T19:00:00Z",
+  "status": "ok",
+  "failure": null,
+  "outcome": "partial",
+  "scope": {"tickers": ["NVDA"], "forms": ["10-K"]},
+  "instructions_version": "s1-1",
+  "model": "stand-in",
+  "settings": {"max_tool_calls": 8, "max_result_chars": 24000},
+  "key_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "store_sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+  "provider_calls": 1,
+  "seconds": 0.4,
+  "tokens": null,
+  "ledger": [
+    {
+      "call_id": "call-001",
+      "sequence": 1,
+      "tool": "get_facts",
+      "arguments": {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"},
+      "disposition": "served",
+      "payload_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "handles": ["F-ae489bc72e80a651"],
+      "matched": true,
+      "admitted": "2026-11-30T19:00:00Z",
+      "recorded": "2026-11-30T19:00:01Z"
+    },
+    {
+      "call_id": "call-002",
+      "sequence": 2,
+      "tool": "search_text",
+      "arguments": {"query": "export control restrictions", "tickers": ["NVDA"], "k": 10},
+      "disposition": "served",
+      "payload_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "handles": ["S-0001045810-26-000021/12@36899-37199"],
+      "matched": true,
+      "admitted": "2026-11-30T19:00:02Z",
+      "recorded": "2026-11-30T19:00:03Z"
+    }
+  ],
+  "reply": {
+    "sections": [
+      {"kind": "summary", "blocks": [
+        {"type": "claim", "parts": [
+          {"text": "Revenue for the fiscal year was "},
+          {"ref": "F-ae489bc72e80a651"},
+          {"text": "."}
+        ]},
+        {"type": "claim", "parts": [
+          {"text": "The company describes its exposure: "},
+          {"ref": "S-0001045810-26-000021/12@36899-37199"}
+        ]},
+        {"type": "claim", "parts": [{"text": "Revenue was 215.9 billion "}, {"ref": "F-ae489bc72e80a651"}]}
+      ]}
+    ],
+    "not_found": [{"reason": "period not covered", "subject": "NVDA"}]
+  },
+  "sections": [
+    {"kind": "summary", "blocks": [
+      {"type": "claim", "parts": [
+        {"text": "Revenue for the fiscal year was "},
+        {"ref": "F-ae489bc72e80a651", "rendered": {
+          "kind": "fact",
+          "value": "215938000000",
+          "unit": "USD",
+          "scale": "millions",
+          "display": "215,938",
+          "display_source": "cell",
+          "company": "NVDA",
+          "metric": "revenue",
+          "period_start": "2025-01-27",
+          "period_end": "2026-01-25",
+          "accession": "0001045810-26-000021",
+          "filed": "2026-02-25",
+          "sec_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "location": {"block": 41, "row": 3, "position": 2}
+        }},
+        {"text": "."}
+      ]},
+      {"type": "claim", "parts": [
+        {"text": "The company describes its exposure: "},
+        {"ref": "S-0001045810-26-000021/12@36899-37199", "rendered": {
+          "kind": "text",
+          "quote": "Export control restrictions have affected, and may continue to affect our ability to serve certain customers and markets. These restrictions could adversely affect our business and operating results, and additional restrictions could increase these risks and limit product demand in affected markets.",
+          "context": "Risk factors. Export control restrictions have affected, and may continue to affect our ability to serve certain customers and markets. These restrictions could adversely affect our business and operating results, and additional restrictions could increase these risks and limit product demand in affected markets. Management continues to monitor developments.",
+          "accession": "0001045810-26-000021",
+          "filed": "2026-02-25",
+          "sec_url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "block": 12,
+          "start": 36899,
+          "end": 37199,
+          "link": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm#:~:text=Export,markets"
+        }}
+      ]}
+    ]}
+  ],
+  "rejected": [
+    {"section": 0, "block": 2, "reason": "literal_number", "parts": [{"text": "Revenue was 215.9 billion "}, {"ref": "F-ae489bc72e80a651"}]}
+  ],
+  "not_found": [
+    {"reason": "period not covered", "subject": "NVDA", "wording": "The filings in scope do not cover that period."}
+  ]
+}

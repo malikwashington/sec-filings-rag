@@ -1,0 +1,124 @@
+const entities = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+export function escape(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
+}
+
+export function renderFact(rendered) {
+  const { display, scale, unit, company, metric, period_start, period_end, sec_url, location } = rendered;
+  const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
+  const figure = `${escape(display)}${scaleLabel} ${escape(unit)}`;
+  const linkedFigure = sec_url?.startsWith("https://www.sec.gov/")
+    ? `<a href="${escape(sec_url)}">${figure}</a>`
+    : figure;
+  const period = period_start
+    ? `${escape(period_start)} to ${escape(period_end)}`
+    : escape(period_end);
+  const locationLabel = location === null || location === undefined
+    ? ""
+    : `, block ${escape(location.block)}, row ${escape(location.row)}, position ${escape(location.position)}`;
+
+  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
+}
+
+export function renderText(rendered) {
+  const { quote, accession, filed, block, link, context } = rendered;
+  const passageLink = link?.startsWith("https://www.sec.gov/")
+    ? ` <a href="${escape(link)}">open at this passage</a>`
+    : "";
+
+  return `<blockquote>${escape(quote)}</blockquote>`
+    + `<p>Filing ${escape(accession)}, filed ${escape(filed)}, block ${escape(block)}${passageLink}</p>`
+    + `<details><summary>Surrounding passage</summary>${escape(context)}</details>`;
+}
+
+const sectionHeadings = {
+  summary: "Summary",
+  figures: "Figures",
+  discussion: "Discussion",
+  comparison: "Comparison",
+};
+
+const notFoundWordings = {
+  "no evidence served": "No evidence was found for this.",
+  "company not in corpus": "That company is not in the filings available.",
+  "period not covered": "The filings in scope do not cover that period.",
+  "metric not available": "That measure is not available from these filings.",
+};
+
+export function renderReport(record) {
+  const malformed = '<p class="error">Malformed report record.</p>';
+  try {
+    if (record?.record_version === 1 && (
+      !Array.isArray(record.sections)
+      || !Array.isArray(record.ledger)
+      || !Array.isArray(record.rejected)
+      || !Array.isArray(record.not_found)
+      || record.sections.some((section) => !Array.isArray(section?.blocks)
+        || section.blocks.some((claim) => !Array.isArray(claim?.parts)))
+    )) {
+      return malformed;
+    }
+    return renderRecord(record);
+  } catch {
+    return malformed;
+  }
+}
+
+function renderRecord(record) {
+  if (record === null || typeof record !== "object") {
+    return '<p class="error">Invalid report record.</p>';
+  }
+
+  const version = record.record_version;
+  if (version !== 1) {
+    return `<p class="error">Unsupported record_version: ${escape(version)}</p>`;
+  }
+
+  const question = escape(record.question).replaceAll("&#39;", "'");
+  const heading = `<h1>${question}</h1><p>Status: ${escape(record.status)}</p>`;
+  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
+    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
+      const served = handles.map(escape).join(", ");
+      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
+      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
+        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
+    }).join("");
+  const lookup = `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
+  if (record.status === "failed") {
+    return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p>${lookup}</article>`;
+  }
+
+  const outcome = `<p>Outcome: ${escape(record.outcome)}</p>`;
+  const sections = record.sections.map(({ kind, blocks }) => {
+    const claims = blocks.map(({ parts }) => {
+      const content = parts.map(({ text, rendered }) => {
+        if (text !== undefined) {
+          return escape(text);
+        }
+        return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
+      }).join("");
+      return `<p>${content}</p>`;
+    }).join("");
+    return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
+  }).join("");
+
+  const notFound = record.not_found.length > 0
+    ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
+      const { reason, subject, wording } = entry;
+      const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
+      return `<li>${escape(subject)}: ${escape(message)}</li>`;
+    }).join("")}</ul></section>`
+    : "";
+  const rejected = record.rejected.length > 0
+    ? `<p>Rejected claims: ${record.rejected.length}</p>`
+    : "";
+
+  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
+}

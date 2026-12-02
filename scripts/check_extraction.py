@@ -71,6 +71,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -347,7 +348,10 @@ def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int) -
     pinned rows of the filings checked. `unchecked` is how many filings the run
     should have covered and did not; any at all means the run did not pass."""
     checked = [pins[a] for a in results if a in pins]
-    total = lambda key: sum(row[key] for row in checked)
+
+    def total(key):
+        return sum(row[key] for row in checked)
+
     without_value: dict[str, int] = {}
     for row in checked:
         for reason, n in row["figures_without_value"].items():
@@ -420,6 +424,18 @@ def catalog_pages() -> list[tuple[str, str]]:
     return rows
 
 
+_run_pins: ContextVar[dict[str, dict] | None] = ContextVar("_run_pins", default=None)
+
+
+def expected_accessions() -> tuple[list[str], dict[str, str]]:
+    """The accessions in run_check order and the page path for each catalogued accession."""
+    pins = _run_pins.get()
+    if pins is None:
+        pins, _ = trusted_pins()
+    catalog = dict(catalog_pages())
+    return sorted(catalog.keys() | pins.keys()), catalog
+
+
 def run_pin(args: argparse.Namespace, now: datetime) -> int:
     if not (args.reason or "").strip():
         print("--pin needs --reason: say why the pinned readings are being written", file=sys.stderr)
@@ -453,13 +469,24 @@ def run_pin(args: argparse.Namespace, now: datetime) -> int:
     return 0
 
 
+class Listing:
+    def __init__(self) -> None:
+        self._digest = hashlib.sha256()
+
+    def add(self, accession: str, raw: bytes) -> None:
+        self._digest.update(accession.encode() + b"\0" + hashlib.sha256(raw).digest())
+
+    def hexdigest(self) -> str:
+        return self._digest.hexdigest()
+
+
 def run_check(args: argparse.Namespace, now: datetime) -> int:
     folder = new_run_folder(now)
     entry = {"run": folder.name, "started": now.isoformat(timespec="seconds"), **commit_state(),
              "extractions": str(args.extractions), "limit": args.limit, "status": "crashed"}
     results: dict[str, dict] = {}
     logged = 0
-    listing = hashlib.sha256()      # over each extraction file's name and bytes, so the run names what it judged
+    listing = Listing()
     try:
         try:
             pins, entry["pins_sha256"] = trusted_pins()
@@ -467,8 +494,9 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
             entry.update(status="refused", error=str(refusal))
             print(f"refused: {refusal}", file=sys.stderr)
             return 1
-        catalog = dict(catalog_pages())
-        expected = sorted(catalog.keys() | pins.keys())
+        # Use the same pin snapshot for visit order, verdicts, and the audit digest.
+        with _run_pins.set(pins):
+            expected, catalog = expected_accessions()
         with (folder / "failures.jsonl").open("w", encoding="utf-8") as failures:
             for accession in expected[:args.limit]:
                 path = args.extractions / f"{accession}.json"
@@ -478,7 +506,7 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
                     result = failed("absent", "no extraction file")
                 else:
                     raw = path.read_bytes()
-                    listing.update(accession.encode() + b"\0" + hashlib.sha256(raw).digest())
+                    listing.add(accession, raw)
                     try:
                         extraction: object = json.loads(raw.decode("utf-8"))
                     except BAD_INPUT as error:      # not JSON, not UTF-8, a number too long, nesting too deep

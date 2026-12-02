@@ -1,0 +1,158 @@
+import re
+import sqlite3
+from time import monotonic
+from dataclasses import dataclass
+from datetime import date
+
+from . import canonical, facts, search
+
+
+@dataclass(frozen=True)
+class Scope:
+    tickers: tuple[str, ...]
+    forms: tuple[str, ...]
+
+
+class ToolError(Exception):
+    code: str
+    message: str
+
+    def __init__(self, code: str, message: str) -> None:
+        message = re.sub(r"[\ud800-\udfff]", "\ufffd", message)
+        if len(message) > 200:
+            message = message[:199] + "…"
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _echo(value: str) -> str:
+    return value if len(value) <= 60 else value[:60] + "…"
+
+
+def validate(tool: str, arguments: object) -> dict:
+    if tool == "get_facts":
+        required = {"tickers", "metric", "span"}
+        optional = "period_end"
+    elif tool == "search_text":
+        required = {"query", "tickers"}
+        optional = "k"
+    else:
+        raise ToolError("unknown_tool", f"Unknown tool {_echo(tool)}")
+
+    if not isinstance(arguments, dict):
+        raise ToolError("bad_arguments", "Arguments must be a dict")
+    if not required <= arguments.keys() <= required | {optional}:
+        raise ToolError("bad_arguments", f"Missing or unexpected arguments for {tool}")
+
+    tickers = arguments["tickers"]
+    if (
+        not isinstance(tickers, list)
+        or not 1 <= len(tickers) <= 20
+        or not all(isinstance(ticker, str) for ticker in tickers)
+    ):
+        raise ToolError("bad_arguments", "tickers must be a list of 1 to 20 strings")
+    if any(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers):
+        raise ToolError("bad_arguments", "Each ticker must match [A-Z][A-Z0-9.-]{0,11}")
+
+    if tool == "get_facts":
+        metric = arguments["metric"]
+        if not isinstance(metric, str) or len(metric) > 64:
+            raise ToolError("bad_arguments", "metric must be a string of at most 64 characters")
+        span = arguments["span"]
+        if not isinstance(span, str) or span not in ("year", "quarter"):
+            raise ToolError("bad_arguments", "span must be year or quarter")
+        period_end = arguments.get("period_end")
+        if period_end is not None:
+            message = "period_end must be a real date in YYYY-MM-DD format or None"
+            if not isinstance(period_end, str):
+                raise ToolError("bad_arguments", message)
+            try:
+                parsed = date.fromisoformat(period_end)
+            except ValueError:
+                raise ToolError("bad_arguments", message) from None
+            if parsed.isoformat() != period_end:
+                raise ToolError("bad_arguments", message)
+        return {**arguments, "period_end": period_end}
+
+    query = arguments["query"]
+    if not isinstance(query, str) or not 1 <= len(query) <= 200:
+        raise ToolError("bad_arguments", "query must be a string of 1 to 200 characters")
+    k = arguments.get("k", 5)
+    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= 10:
+        raise ToolError("bad_arguments", "k must be an integer from 1 to 10")
+    return {**arguments, "k": k}
+
+
+def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
+         max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0) -> dict:
+    too_small = "The empty payload exceeds max_chars"
+    try:
+        validated = validate(tool, arguments)
+        empty = {"items": [], "left_out": None}
+        empty_exceeds_cap = len(payload(call_id, tool, empty).decode("utf-8")) > max_chars
+        deadline_error = (
+            ("too_small", too_small) if empty_exceeds_cap
+            else ("timeout", "The tool query deadline expired")
+        )
+        if max_seconds <= 0:
+            raise ToolError(*deadline_error)
+
+        tickers = validated["tickers"]
+        placeholders = ", ".join("?" for _ in tickers)
+        deadline = monotonic() + max_seconds
+        db.set_progress_handler(lambda: monotonic() >= deadline, 1000)
+        known = {ticker for (ticker,) in db.execute(
+            f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
+        )}
+        for ticker in tickers:
+            if ticker not in known:
+                raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
+        for ticker in tickers:
+            if ticker not in scope.tickers:
+                raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
+
+        if tool == "get_facts":
+            metric = validated["metric"]
+            try:
+                items = facts.get_facts(db, tickers, metric, validated["span"],
+                                        validated["period_end"], scope.forms)
+            except ValueError as error:
+                raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
+        else:
+            items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
+    except sqlite3.OperationalError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+            raise
+        raise ToolError(*deadline_error) from error
+    finally:
+        db.set_progress_handler(None, 0)
+
+    # Earlier query-dependent errors take precedence when the queries finish.
+    if empty_exceeds_cap:
+        raise ToolError("too_small", too_small)
+
+    kept = items[:max(0, max_items)]
+    while True:
+        omitted = len(items) - len(kept)
+        left_out = {"items": omitted, "how": "Narrow the request."} if omitted else None
+        result = {"items": kept, "left_out": left_out}
+        if len(payload(call_id, tool, result).decode("utf-8")) <= max_chars:
+            return result
+        if not kept:
+            raise ToolError("too_small", too_small)
+        kept.pop()
+
+
+def payload(call_id: str, tool: str, result: dict) -> bytes:
+    return canonical({
+        "v": 1,
+        "call_id": call_id,
+        "tool": tool,
+        "items": result["items"],
+        "left_out": result["left_out"],
+    })
+
+
+def handles(result: dict) -> list[str]:
+    return [item["handle"] for item in result["items"] if item["kind"] == "evidence"]

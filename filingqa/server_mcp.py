@@ -1,0 +1,196 @@
+import json
+from contextlib import closing
+from datetime import datetime, timezone
+from hmac import compare_digest
+from pathlib import Path
+
+from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
+
+from filingqa import canonical, store, tools
+from filingqa.ledger import Ledger, Refused
+
+
+_BUDGET_SPENT = b'{"v":1,"error":{"code":"budget_spent"}}'
+_REFUSED = '{"v":1,"error":{"code":"refused"}}'
+
+
+async def _inspect_post(receive):
+    body = bytearray()
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return {}, message
+        body.extend(message.get("body", b""))
+        if not message.get("more_body", False):
+            break
+
+    try:
+        request = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        request = None
+    return (request if isinstance(request, dict) else {}), {
+        "type": "http.request", "body": bytes(body),
+    }
+
+
+def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
+              clock=lambda: datetime.now(timezone.utc)):
+    async def list_tools(_context, _params):
+        tickers = {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "maxItems": 20,
+        }
+        return ListToolsResult(tools=[
+            Tool(
+                name="get_facts",
+                description="Retrieve annual or quarterly financial facts for the requested tickers and metric.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "tickers": tickers,
+                        "metric": {"type": "string"},
+                        "span": {"type": "string", "enum": ["year", "quarter"]},
+                        "period_end": {
+                            "type": ["string", "null"],
+                            "format": "date",
+                            "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                            "default": None,
+                        },
+                    },
+                    "required": ["tickers", "metric", "span"],
+                    "additionalProperties": False,
+                },
+            ),
+            Tool(
+                name="search_text",
+                description="Search filing passages for the requested tickers and return matching excerpts.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "tickers": tickers,
+                        "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+                    },
+                    "required": ["query", "tickers"],
+                    "additionalProperties": False,
+                },
+            ),
+        ])
+
+    def refuse_call(tool, reason):
+        if reason in ("closed", "expired"):
+            ledger.log_late(tool, reason, clock())
+        return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
+
+    async def call_tool(context, params):
+        key = context.request.headers["x-request-key"]
+        tool = params.name
+        arguments = params.arguments if params.arguments is not None else {}
+        try:
+            call_id, allowance = ledger.admit(key, tool, arguments, clock())
+        except Refused as error:
+            if error.reason != "budget_spent":
+                return refuse_call(tool, error.reason)
+            return CallToolResult(
+                content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
+                isError=True,
+            )
+        with closing(store.open_store(store_path)) as db:
+            scope = ledger.scope_of(key)
+            try:
+                result = tools.call(
+                    db, scope, tool, arguments, call_id, max_chars=allowance,
+                )
+            except tools.ToolError as error:
+                disposition = "refused"
+                payload = _BUDGET_SPENT
+                if error.code != "too_small":
+                    error_payload = canonical({
+                        "v": 1,
+                        "call_id": call_id,
+                        "error": {"code": error.code, "message": error.message},
+                    })
+                    if len(error_payload.decode("utf-8")) <= min(600, allowance):
+                        disposition = "error"
+                        payload = error_payload
+                handles = []
+            else:
+                disposition = "served"
+        if disposition == "served":
+            payload = tools.payload(call_id, tool, result)
+            handles = tools.handles(result)
+        store_sha256 = store.fingerprint(store_path)
+        now = clock()
+        try:
+            ledger.record(call_id, disposition, payload, handles, store_sha256, now)
+        except Refused as error:
+            return refuse_call(tool, error.reason)
+        if disposition == "refused":
+            ledger.mark_spent(ledger.question_of(key))
+        return CallToolResult(
+            content=[TextContent(type="text", text=payload.decode("utf-8"))],
+            isError=disposition != "served",
+        )
+
+    manager = StreamableHTTPSessionManager(
+        Server("filingqa", on_list_tools=list_tools, on_call_tool=call_tool),
+        stateless=True, json_response=True,
+    )
+    expected_authorization = f"Bearer {bearer_token}".encode()
+
+    async def app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            await receive()
+            async with manager.run():
+                await send({"type": "lifespan.startup.complete"})
+                await receive()
+            await send({"type": "lifespan.shutdown.complete"})
+            return
+
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1000})
+            return
+
+        if scope["path"] != "/mcp":
+            status = 404
+        else:
+            headers = dict(scope["headers"])
+            authorization = headers.get(b"authorization", b"")
+            key = headers.get(b"x-request-key", b"")
+            if not bearer_token or not compare_digest(authorization, expected_authorization):
+                status = 401
+            else:
+                state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
+                if state == "spent" and scope["method"] == "POST":
+                    request, message = await _inspect_post(receive)
+                    if request.get("method") != "tools/list":
+                        # The MCP transport still needs the body consumed to identify the method.
+                        async def replay():
+                            nonlocal message
+                            if message is not None:
+                                first, message = message, None
+                                return first
+                            return await receive()
+
+                        await manager.handle_request(scope, replay, send)
+                        return
+                elif state in ("live", "spent"):
+                    await manager.handle_request(scope, receive, send)
+                    return
+                elif state in ("closed", "expired") and scope["method"] == "POST":
+                    request, _ = await _inspect_post(receive)
+                    if request.get("method") == "tools/call":
+                        params = request.get("params")
+                        name = params.get("name") if isinstance(params, dict) else None
+                        ledger.log_late(name if isinstance(name, str) and name else "unknown",
+                                        state, clock())
+                status = 403
+
+        await send({"type": "http.response.start", "status": status, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    return app
