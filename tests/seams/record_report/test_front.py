@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -29,14 +30,13 @@ def assert_key_structure(test, actual, expected, path="$"):
 
 
 class RecordReportFrontTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_build_record_emits_the_fixture_key_structure(self):
         with tempfile.TemporaryDirectory() as folder:
             corpus = make_corpus(Path(folder), [make_filing(ACC1)])
             store_path = Path(folder) / "store.sqlite"
             with corpus.patched():
                 store.load(corpus.extractions, store_path, [ACC1])
-            with sqlite3.connect(store_path) as writable:
+            with closing(sqlite3.connect(store_path)) as writable, writable:
                 search.build_passages(writable)
             db = store.open_store(store_path)
             self.addCleanup(db.close)
@@ -103,13 +103,15 @@ class RecordReportFrontTests(unittest.TestCase):
             expected["cost"] = {
                 "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
                 "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
-                "total_usd": None, "mismatch": None,
+                "embeddings": {"provider": "voyage", "model": "voyage-4-large", "calls": 0, "tokens": 0,
+                               "cost_usd": "0"},
+                "total_usd": None, "total_excludes": [], "mismatch": None,
             }
             # CK10 records the full figure on newly checked records.
             expected["rejected"][0]["matched"] = ["215.9 billion"]
             for row in expected["ledger"]:   # RD10 (F107.1): the fixture was made before it
                 row["index_sha256"] = None
-            self.assertEqual(set(actual), set(expected) | {"resolution", "workflow", "provenance"})
+            self.assertEqual(set(actual), set(expected) | {"resolution", "workflow", "provenance", "scope_requested", "scope_note", "key_figures"})
             assert_key_structure(self, {key: actual[key] for key in expected}, expected)
             self.assertEqual(actual["rejected"][0]["matched"], expected["rejected"][0]["matched"])
             self.assertEqual(set(actual["provenance"]), {"v", "setup", "sources"})
