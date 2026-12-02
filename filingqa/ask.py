@@ -390,7 +390,10 @@ def ask(
                             spelling = companies.spelling_names(table, resolution)
                         except Exception:
                             pass
-                    checked = check.check(reply, evidence, spelling)
+                    checked = check.check(
+                        reply, evidence, spelling,
+                        company_count=len(scope.tickers) or len((resolution or {}).get("companies", ())) or None,
+                    )
                     if not checked["schema_ok"]:
                         failure = "schema_mismatch"
 
