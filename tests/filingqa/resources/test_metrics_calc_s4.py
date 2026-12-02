@@ -358,9 +358,8 @@ class SwitchedOnTests(ShippedCase):
             ("operating_margin", "JPM", "inputs missing: operating_income"),
             ("revenue_growth", "JPM", "inputs missing: revenue"),
             ("free_cash_flow", "JPM", "inputs missing: operating_cash_flow, capex"),
-            # No total is tagged; the sum of the parts is refused.
-            ("ebitda", "PRT", "inputs missing: depreciation_amortization"),
-            ("ebitda_margin", "PRT", "inputs missing: depreciation_amortization"),
+            # PRT (no total, both parts) is no longer refused since 2026-12-02: its parts are
+            # summed. See tests/filingqa/calc/test_calc_da_parts.py.
             # 2023 is not the year before 2025.
             ("revenue_growth", "GAP", "inputs missing: revenue"),
             ("ebitda", "SPL", "inputs not in one filing: operating_income, depreciation_amortization"),
