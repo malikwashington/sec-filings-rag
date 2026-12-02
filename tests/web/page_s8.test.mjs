@@ -169,12 +169,11 @@ const picker = ['company-search', 'company-matches', 'company-count', 'company-c
 describe('PG10 index.html', () => {
   test('DELIBERATE PIN — the existing ids occur once, with one question box and the local app module', () => {
     const tree = pageTree();
+    // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
     for (const id of [...picker, 'form-10-K', 'form-10-Q', 'period', 'period-hint', 'question',
-      'question-count', 'examples', 'ask', 'model-line', 'status', 'print', 'download-html',
-      'download-csv', 'report', 'records']) byId(tree, id);
-    if (readFileSync(web('app.js'), 'utf8').includes('download-graph')) byId(tree, 'download-graph');
+      'question-count', 'examples', 'ask', 'model-line', 'status']) byId(tree, id);
     const ids = tree.querySelectorAll('*').map(node => node.id).filter(Boolean);
-    assert.equal(new Set(ids).size, ids.length); // includes download-graph on PG7 pages
+    assert.equal(new Set(ids).size, ids.length);
     assert.deepEqual(tree.querySelectorAll('textarea'), [byId(tree, 'question')]);
     const base = new URL('https://page.invalid/index.html');
     const scripts = tree.querySelectorAll('script').filter(script =>
@@ -206,20 +205,12 @@ describe('PG10 index.html', () => {
     }
   });
 
-  test('hidden results immediately follow status and contain the heading and chip container', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask page has no resolved companies, report actions, report, or earlier records', () => {
     const tree = pageTree();
-    const status = byId(tree, 'status');
-    const resolved = byId(tree, 'resolved');
-    const siblings = status.parentElement.children;
-    assert.ok(siblings[siblings.indexOf(status) + 1] === resolved, 'next element sibling of #status');
-    assert.equal(resolved.tag, 'section');
-    assert.equal(resolved.hidden, true);
-    const chips = byId(tree, 'resolved-chips');
-    assert.equal(chips.tag, 'div');
-    assert.ok(chips.parentElement === resolved);
-    const headings = resolved.children.filter(node => node.tag === 'h2');
-    assert.deepEqual(headings.map(node => node.textContent.trim()), ['Companies in this answer']);
-    assert.ok(resolved.children.indexOf(headings[0]) < resolved.children.indexOf(chips));
+    const removedIds = ['resolved', 'resolved-chips', 'print', 'download-html', 'download-csv',
+      'download-graph', 'report', 'records'];
+    assert.deepEqual(removedIds.filter(id => tree.querySelector('#' + id)), []);
   });
 });
 
