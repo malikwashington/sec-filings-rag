@@ -125,3 +125,152 @@ def lookup(table, text) -> dict:
         "status": "unknown",
         "nearest": [{"ticker": symbol, "name": nearest[symbol][1]} for symbol in ranked[:3]],
     }
+
+
+def _question_words(question, strip_possessives):
+    possessives = set()
+    if strip_possessives:
+        possessives = {
+            match.end() - 1 for match in re.finditer(r"(?<=\w)['’][sS](?!\w)", question)
+        }
+
+    # Case folding and ampersands can expand a character. Keep the source offsets.
+    parts = []
+    offsets = []
+    for index, char in enumerate(question):
+        if index in possessives:
+            offsets[-1] = (offsets[-1][0], index + 1)
+            continue
+        if char in "'’":
+            continue
+        part = " and " if char == "&" else char.casefold()
+        parts.append(part)
+        offsets.extend([(index, index + 1)] * len(part))
+
+    return [
+        (match.group(), offsets[match.start()][0], offsets[match.end() - 1][1])
+        for match in re.finditer(r"[a-z0-9]+", "".join(parts))
+    ]
+
+
+def _phrase_spans(question, phrases):
+    lengths = sorted({len(phrase.split()) for phrase in phrases if phrase})
+    for strip_possessives in (False, True):
+        words = _question_words(question, strip_possessives)
+        for index, (_, start, _) in enumerate(words):
+            for length in lengths:
+                end_index = index + length
+                if end_index > len(words):
+                    break
+                phrase = " ".join(word for word, _, _ in words[index:end_index])
+                if phrase in phrases:
+                    yield start, words[end_index - 1][2], phrase
+
+
+def _resolve_sectors(table, question):
+    phrases = {normalise(phrase): tuple(labels) for phrase, labels in table.aliases["sectors"].items()}
+    members = {}
+    for company in table.companies:
+        label = company["sub_industry"]
+        if not label:
+            continue
+        ticker = _stored_ticker(company, table.stored)
+        tickers = members.setdefault(label, set())
+        if ticker:
+            tickers.add(ticker)
+        phrase = normalise(label)
+        alternate = phrase[:-1] if phrase.endswith("s") else phrase + "s"
+        for spelling in (phrase, alternate):
+            labels = phrases.setdefault(spelling, ())
+            if label not in labels:
+                phrases[spelling] = (*labels, label)
+
+    results = []
+    seen = set()
+    end_of_span = 0
+    spans = sorted(_phrase_spans(question, phrases), key=lambda span: (span[0], -span[1]))
+    for start, end, phrase in spans:
+        if start < end_of_span:
+            continue
+        end_of_span = end
+        for label in phrases[phrase]:
+            if label not in seen:
+                seen.add(label)
+                results.append({
+                    "label": label,
+                    "text": question[start:end][:60],
+                    "tickers": sorted(members.get(label, ()))[:20],
+                })
+    return results
+
+
+def resolve(table, question) -> dict:
+    by_ticker = {}
+    ticker_spellings = set()
+    names = {}
+    for company in table.companies:
+        ticker = _stored_ticker(company, table.stored) or company["tickers"][0]
+        for spelling in company["tickers"]:
+            by_ticker.setdefault(spelling, company)
+        ticker_spellings.update(company["tickers"])
+        ticker_spellings.update(company["ticker_aliases"])
+        for name in company["former_names"]:
+            names.setdefault(name, (company, ticker, "former name"))
+        for name in (*company["names"], normalise(company["name"])):
+            previous = names.get(name)
+            if previous is None or previous[2] == "former name":
+                names[name] = (company, ticker, "name")
+
+    for alias, target in table.aliases["names"].items():
+        company = by_ticker[target]
+        ticker = target if target in table.stored else _stored_ticker(company, table.stored) or target
+        names[normalise(alias)] = (company, ticker, "alias")
+
+    hits = []
+    occupied = set()
+    ticker_spellings.difference_update(table.aliases["ticker_words"])
+    for match in re.finditer(r"(?<!\w)[A-Z][A-Z0-9]*(?:[.-][A-Z])?(?!\w)", question):
+        ticker = match.group()
+        if len(ticker) >= 2 and ticker in ticker_spellings:
+            start, end = match.span()
+            hits.append((start, end, lookup(table, ticker)))
+            occupied.update(range(start, end))
+
+    common_words = set(table.aliases["common_words"])
+    spans = sorted(_phrase_spans(question, names), key=lambda span: (-len(span[2]), span[0], -span[1]))
+    for start, end, phrase in spans:
+        if phrase in common_words and not question[start].isupper():
+            continue
+        positions = range(start, end)
+        if not occupied.isdisjoint(positions):
+            continue
+        company, ticker, how = names[phrase]
+        hits.append((start, end, _lookup_result(company, ticker, how, table.stored)))
+        occupied.update(positions)
+
+    companies = []
+    not_in_corpus = []
+    seen = set()
+    for start, end, hit in sorted(hits, key=lambda item: item[0]):
+        ticker = hit["ticker"]
+        symbols = by_ticker[ticker]["tickers"]
+        if not seen.isdisjoint(symbols):
+            continue
+        seen.update(symbols)
+        item = {"ticker": ticker, "name": hit["name"]}
+        if hit["status"] == "found":
+            item["how"] = hit["how"]
+            companies.append(item)
+        else:
+            not_in_corpus.append(item)
+        item["text"] = question[start:end][:60]
+        if len(companies) + len(not_in_corpus) == 12:
+            break
+
+    return {
+        "v": 1,
+        "companies": companies,
+        "sectors": [] if hits else _resolve_sectors(table, question),
+        "not_in_corpus": not_in_corpus,
+        "table_sha256": table.sha256,
+    }
