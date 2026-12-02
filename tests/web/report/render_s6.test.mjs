@@ -28,7 +28,9 @@ const noDigestText = "This answer's filings cannot be checked by digest: its rec
   + ' reports such filings as not checked.';
 const legend = '“not recorded” marks missing filing form, quotation company or fact tag, and provenance in records '
   + 'made before it was recorded. The record also omits the choosing rule, payload text, per-call store '
-  + 'fingerprints, restatements and SEC table-cell anchors.';
+  + 'fingerprints, restatements and SEC table-cell anchors. '
+  + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+  + 'the record also keeps the digest of the page as served.';
 
 function source(accession, document, extraction) {
   return {
