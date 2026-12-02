@@ -138,8 +138,10 @@ function renderLookup(record) {
 function renderNotFound(record) {
   return record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
-      const { reason, subject, wording, need } = entry;
-      const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
+      const { reason, subject, wording, need, cited } = entry;
+      const message = cited !== true && Object.hasOwn(notFoundWordings, reason)
+        ? notFoundWordings[reason]
+        : (wording ?? reason);
       return `<li>${escape(subject)}: ${escape(message)}${need == null ? "" : ` ${escape(need)}`}</li>`;
     }).join("")}</ul></section>`
     : "";
