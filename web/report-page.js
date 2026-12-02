@@ -33,6 +33,13 @@ function showMissingReport() {
   status.after(link);
 }
 
+function newQuestionLink() {
+  const link = document.createElement('a');
+  link.href = './';
+  link.textContent = 'Ask a new question';
+  return link;
+}
+
 async function showReport() {
   const id = reportIdFrom(location.search);
   const record = id && await fetchJson('/api/record/' + encodeURIComponent(id));
@@ -60,7 +67,7 @@ async function showReport() {
     const downloadRow = document.createElement('div');
     downloadRow.className = 'report-nav-download';
     downloadRow.setAttribute('style', 'grid-column: 2; grid-row: 2; text-align: center;');
-    downloadRow.append(link);
+    downloadRow.append(link, ' · ', newQuestionLink());
     const top = document.querySelector('nav.report-nav > .report-nav-top');
     if (top) {
       const logo = top.querySelector('.logo');
@@ -72,6 +79,10 @@ async function showReport() {
       nav.append(downloadRow);
     }
   }
+  const bottomRow = document.createElement('p');
+  bottomRow.setAttribute('style', 'text-align:center');
+  bottomRow.append(newQuestionLink());
+  document.body.append(bottomRow);
 }
 
 await showReport();
