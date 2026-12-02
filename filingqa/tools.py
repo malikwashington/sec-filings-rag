@@ -1,12 +1,14 @@
 import re
 import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar
 from time import monotonic
 from dataclasses import dataclass
 from datetime import date
 from inspect import signature
 from pathlib import Path
 
-from . import canonical, facts, search
+from . import canonical, facts, index, search
 from . import companies as company_lookup
 
 
@@ -233,6 +235,25 @@ def _quota_search(db, query, tickers, forms, requested_k, options):
     ]
 
 
+_stage_seconds = ContextVar("_stage_seconds", default=None)
+
+
+@contextmanager
+def stage_timings():
+    """Yield a dict that a search served inside the block fills with its stage seconds.
+
+    The keys are ``embed`` (query embedding), ``index`` (index scan) and ``store``
+    (the rest of the search). They stay out of the result, so equal calls still
+    give equal results; other tools and failed calls leave the dict empty.
+    """
+    stages = {}
+    token = _stage_seconds.set(stages)
+    try:
+        yield stages
+    finally:
+        _stage_seconds.reset(token)
+
+
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
          max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0,
          settings: SearchSettings | None = None, companies=None, quota: bool = False) -> dict:
@@ -252,8 +273,10 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
 
         # The deadline covers index and store work only; the query embedding has
         # its own bound, so its time is taken back out of the clock.
-        deadline = monotonic() + max_seconds
+        started = monotonic()
+        deadline = started + max_seconds
         embed_spent = [0.0]
+        stages = None
         db.set_progress_handler(lambda: monotonic() - embed_spent[0] >= deadline, 1000)
         notes = []
         query_embedder = None
@@ -310,10 +333,18 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     options["embedder"] = query_embedder
             if companies is not None:
                 options["snippet_chars"] = validated["chars"]
-            if quota:
-                items = _quota_search(db, query, tickers, scope.forms, arguments.get("k"), options)
-            else:
-                items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
+            with index.scan_timer() as index_spent:
+                if quota:
+                    items = _quota_search(db, query, tickers, scope.forms, arguments.get("k"), options)
+                else:
+                    items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
+            # Store time is what remains of the call once the embedding and index scan are taken out.
+            embed_seconds, index_seconds = embed_spent[0], index_spent[0]
+            stages = {
+                "embed": embed_seconds,
+                "index": index_seconds,
+                "store": max(0.0, monotonic() - started - embed_seconds - index_seconds),
+            }
     except sqlite3.OperationalError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
             raise
@@ -333,6 +364,9 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if notes:
             result["note"] = notes
         if len(payload(call_id, tool, result).decode("utf-8")) <= max_chars:
+            sink = _stage_seconds.get()
+            if sink is not None and stages is not None:
+                sink.update(stages)
             if query_embedder is not None and query_embedder.usage["calls"]:
                 name = query_embedder.name
                 result["embedding"] = {
