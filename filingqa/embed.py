@@ -92,7 +92,9 @@ class _HTTPEmbedder:
         return rows
 
     def _query_request(self, headers, body, deadline):
-        timeout = min(5, deadline - time.monotonic())
+        now = time.monotonic()
+        request_deadline = min(now + 5, deadline)
+        timeout = request_deadline - now
         if timeout <= 0:
             raise EmbedError("embedding network error")
         result = Future()
@@ -111,13 +113,16 @@ class _HTTPEmbedder:
         # Socket timeouts alone cannot bound DNS resolution or a slow response body.
         Thread(target=request, daemon=True).start()
         try:
-            return result.result(timeout=max(0, min(timeout, deadline - time.monotonic())))
+            response = result.result(timeout=max(0, request_deadline - time.monotonic()))
         except URLError as error:
             if isinstance(error.reason, TimeoutError):
                 raise EmbedError("embedding network error") from None
             raise
         except TimeoutError:
             raise EmbedError("embedding network error") from None
+        if time.monotonic() >= request_deadline:
+            raise EmbedError("embedding network error")
+        return response
 
     def _embed_batch(self, batch, kind, headers, rows, deadline=None):
         if kind == "query" and deadline is None:
@@ -182,7 +187,7 @@ class OpenAIEmbedder(_HTTPEmbedder):
     _key_strip = None
     _max_inputs = 256
     _max_characters = 250_000
-    _retries = 8
+    _retries = 5
 
     def _payload(self, batch, kind):
         return {"model": self.name, "dimensions": self.dims, "input": batch}
