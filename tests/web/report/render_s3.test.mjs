@@ -23,7 +23,8 @@ const NOT_SEC = ['javascript:alert(1)', 'https://example.com/filing.htm', 'http:
 const CSV_NAMES = ['n', 'section', 'claim', 'handle', 'kind', 'company', 'form', 'filed', 'accession', 'sec_url', 'link',
                    'metric', 'tag', 'label', 'period_start', 'period_end', 'unit', 'value', 'display', 'scale', 'display_source',
                    'block', 'row', 'position', 'start', 'end', 'quote', 'call_sequence', 'call_tool', 'call_arguments',
-                   'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id'];
+                   'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id',
+                   'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
 const CALL_NAMES = ['call_sequence', 'call_tool', 'call_arguments', 'call_id', 'call_recorded', 'payload_sha256'];
 const LINEAGE_HEADS = ['#', 'Claim', 'Evidence', 'Company', 'Filing', 'Position', 'Value or quotation', 'Tool call',
                        'Payload digest', 'Store', 'Inputs'];
@@ -527,6 +528,8 @@ describe('lineageRows (RN10)', () => {
       call_arguments: '{"tickers":["NVDA"],"metric":"revenue","span":"year","period_end":"2026-01-25"}',
       call_id: 'call-001', call_recorded: '2026-11-30T19:00:01Z', payload_sha256: '1'.repeat(64),
       store_sha256: fixture.store_sha256, inputs: '', question_id: 'q-s1-fixture',
+      document_sha256: 'not recorded', fetched_at: 'not recorded',
+      extraction_sha256: 'not recorded', setup_fingerprint: 'not recorded',
     });
   });
 
@@ -544,6 +547,8 @@ describe('lineageRows (RN10)', () => {
       call_arguments: '{"query":"export control restrictions","tickers":["NVDA"],"k":10}', call_id: 'call-002',
       call_recorded: '2026-11-30T19:00:03Z', payload_sha256: '2'.repeat(64), store_sha256: fixture.store_sha256,
       inputs: '', question_id: 'q-s1-fixture',
+      document_sha256: 'not recorded', fetched_at: 'not recorded',
+      extraction_sha256: 'not recorded', setup_fingerprint: 'not recorded',
     });
   });
 
@@ -795,7 +800,8 @@ describe('lineageCsv (RN11)', () => {
       + `"${baseFact.sec_url}","","revenue","not recorded","Revenue","2025-01-27","2026-01-25","USD","215938000000","215,938",`
       + '"millions","cell","41","3","2","","","","1","get_facts",'
       + '"{""tickers"":[""NVDA""],""metric"":""revenue"",""span"":""year"",""period_end"":""2026-01-25""}",'
-      + `"call-001","2026-11-30T19:00:01Z","${'1'.repeat(64)}","${fixture.store_sha256}","","q-s1-fixture"`);
+      + `"call-001","2026-11-30T19:00:01Z","${'1'.repeat(64)}","${fixture.store_sha256}","","q-s1-fixture",`
+      + '"not recorded","not recorded","not recorded","not recorded"');
   });
 
   test('"not recorded" and "no matching call" are written in the CSV as in the rows', () => {
@@ -869,6 +875,15 @@ describe('lineageCsv (RN11)', () => {
     record.scope = {tickers: [`${lead}ticker`], forms: [`${lead}form`]};
     record.store_sha256 = `${lead}store`;
     record.question_id = `${lead}question`;
+    record.provenance = {
+      v: 1,
+      setup: {fingerprint: `${lead}setup`, parts: {}, errors: {}},
+      sources: [figure, quotation].map(({rendered}) => ({
+        accession: rendered.accession, sec_url: rendered.sec_url, document_sha256: `${lead}document`,
+        fetched_at: null, fetched_at_basis: null, extraction_sha256: `${lead}extraction`,
+        errors: {fetched_at: 'fetch time was not recorded when this corpus was fetched'},
+      })),
+    };
     record.ledger = [
       {...record.ledger[0], handles: [figure.ref], tool: `${lead}tool`, call_id: `${lead}call`, recorded: `${lead}recorded`,
        payload_sha256: `${lead}payload`},
@@ -879,9 +894,11 @@ describe('lineageCsv (RN11)', () => {
   };
   const figureColumns = ['claim', 'handle', 'company', 'form', 'filed', 'accession', 'sec_url', 'metric', 'period_start',
                          'period_end', 'unit', 'value', 'display', 'call_tool', 'call_id', 'call_recorded',
-                         'payload_sha256', 'store_sha256', 'question_id'];
+                         'payload_sha256', 'store_sha256', 'question_id',
+                         'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
   const quotationColumns = ['claim', 'handle', 'company', 'form', 'filed', 'accession', 'sec_url', 'link', 'quote',
-                            'call_tool', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'question_id'];
+                            'call_tool', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'question_id',
+                            'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
 
   test('every cell that begins with = + @ tab or CR, or with - before words, gets a leading apostrophe, whatever its column', () => {
     for (const lead of ['=', '+', '@', '\t', '\r', '-']) {
@@ -893,6 +910,10 @@ describe('lineageCsv (RN11)', () => {
       // The rows themselves carry no apostrophe: it belongs to the CSV.
       for (const [index, columns] of [[0, figureColumns], [1, quotationColumns]]) {
         for (const name of columns) {
+          if (name === 'fetched_at') {
+            assert.equal(plain[index][name], '');
+            continue;
+          }
           assert.ok(plain[index][name].startsWith(lead), `${label} row ${index} ${name}: ${plain[index][name]}`);
           assert.equal(cells[index][name], `'${plain[index][name]}`, `${label} row ${index} ${name}`);
         }
@@ -1018,10 +1039,14 @@ describe('renderLineage (RN11)', () => {
   });
 
   test('the filing cell shows the form from the scope when the scope has one', () => {
+    // DELIBERATE PIN: the form has the same meaning before and after the C7 digest suffix.
     const one = rich((record) => { record.scope.forms = ['10-Q']; });
     assert.ok(rowById(render.renderLineage(one), 'L1').cells[4].includes('10-Q (from the scope)'));
-    assert.equal(rowById(render.renderLineage(one), 'L7').cells[4].includes('not recorded'), false);
-    assert.ok(rowById(render.renderLineage(rich()), 'L7').cells[4].includes('not recorded'));
+    const scoped = rowById(render.renderLineage(one), 'L7').cells[4];
+    assert.ok(scoped.includes('10-Q (from the scope)'));
+    assert.equal(scoped.replace(/ · SHA-256 not recorded$/, '').includes('not recorded'), false);
+    const multipleForms = rowById(render.renderLineage(rich()), 'L7').cells[4];
+    assert.ok(multipleForms.replace(/ · SHA-256 not recorded$/, '').includes('not recorded'));
   });
 
   test('a figure that is not in a table cell shows no block, row or position', () => {
@@ -1085,12 +1110,15 @@ describe('renderLineage (RN11)', () => {
 
   test('the table has a legend that names the gaps', () => {
     const html = render.renderLineage(onlyText((record) => { record.scope = {tickers: ['ONLY'], forms: ['10-K']}; }));
-    // No cell of this record reads "not recorded", so the words can only be the legend's.
-    for (const row of tables(html)[0].slice(1)) assert.equal(row.text.includes('not recorded'), false);
+    for (const row of tables(html)[0].slice(1)) {
+      for (const [index, cell] of row.cells.entries()) {
+        const historical = index === 4 ? cell.replace(/ · SHA-256 not recorded$/, '') : cell;
+        assert.equal(historical.includes('not recorded'), false);
+      }
+    }
     const legend = words(html.replace(/<table\b[\s\S]*?<\/table>/gi, ' '));
-    assert.ok(legend.includes('not recorded'));
-    // D3 and I.10: the cells that read "not recorded" are the form, the company of a quotation and the tag.
-    for (const gap of [/\bform\b/i, /\bcompany\b/i, /\btag\b/i]) assert.match(legend, gap);
+    assert.ok(legend.includes('“not recorded” marks missing filing form, quotation company or fact tag, '
+      + 'and provenance in records made before it was recorded.'));
   });
 
   test('each figure\'s row shows its own value, scale and unit', () => {
