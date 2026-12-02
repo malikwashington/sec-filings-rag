@@ -24,7 +24,7 @@ from unittest.mock import patch
 import httpx2
 from starlette.testclient import TestClient
 
-from filingqa import ask, canonical, receipt, retrieve_first as rf, search, server_mcp, standin, store
+from filingqa import ask, canonical, companies, receipt, retrieve_first as rf, search, server_mcp, standin, store
 from filingqa.ledger import Ledger
 from filingqa.tools import Scope
 from tests.support.s1 import make_corpus, make_filing
@@ -147,7 +147,6 @@ class WorkflowDefinitionTests(unittest.TestCase):
             self.assertEqual(list(inspect.signature(fn).parameters), names.split())
         self.assertEqual(inspect.signature(rf.candidate_scope).parameters["limit"].default, 8)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_initial_trace_and_resource_defaults(self):
         self.assertTrue(dataclasses.is_dataclass(rf.Bounds) and rf.Bounds.__dataclass_params__.frozen)
         state = rf.new_state("What changed?", ["ZX"], list(FORMS))
@@ -160,7 +159,7 @@ class WorkflowDefinitionTests(unittest.TestCase):
         for step in ("needs", "judge", "enough"):
             self.assertEqual(settings[step + "_model"], MODEL)
         self.assertEqual(settings["candidates"], 20)
-        for name, expected in dict(rounds=2, companies=8, per_company=6, cost_usd="0.75", seconds=60).items():
+        for name, expected in dict(rounds=3, companies=8, per_company=6, cost_usd="5.00", seconds=90).items():
             self.assertEqual(settings["bounds"][name], expected)
             # WJ1 specifies values, but does not settle flat versus nested defaults.
             self.assertEqual(defaults.get("bounds", {}).get(name, defaults.get(name)), expected)
@@ -230,7 +229,6 @@ class WorkflowCase(unittest.TestCase):
 
     def setUp(self):
         self.provider_type = rf.WorkflowProvider
-        from filingqa import companies
         self.table = companies.load(store_path=self.store_path, companies_path=self.catalog, aliases_path=self.aliases)
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.ledger = Ledger(folder / "ledger.sqlite")
@@ -252,7 +250,14 @@ class WorkflowCase(unittest.TestCase):
         self.number += 1
         qid = f"q-{self.number}"
         self.qid = qid
-        self.ledger.open_question(qid, "key-" + qid, Scope(tuple(given), FORMS), 60, 600000, 60, NOW, per_call=32000)
+        # The key-figure lookups made for every in-scope company need room: size the ledger as
+        # the workflow does.
+        derived = rf.workflow_budget(self.table, question, list(given), rf.Bounds())
+        # Named companies are always in scope; the page's selection only adds to them.
+        scope_tickers = (companies.effective_scope(companies.resolve(self.table, question), given)["tickers"]
+                         if given else tuple(given))
+        self.ledger.open_question(qid, "key-" + qid, Scope(tuple(scope_tickers), FORMS), derived["max_tool_calls"],
+                                  derived["max_result_chars"], 60, NOW, per_call=32000)
         self.helpers = helpers or Helpers()
         self.inner = inner or Inner()
         settings = {s + "_model": MODEL for s in ("needs", "judge", "enough")}
@@ -284,6 +289,32 @@ class WorkflowCase(unittest.TestCase):
     def calls(self, name):
         return [e for e in self.entries if e["tool"] == name]
 
+    def key_figure_sequences(self):
+        """Sequence numbers of the key-figure lookups (needs k1...) that the workflow adds
+        for every in-scope company, beside the needs a test supplies."""
+        return {a["sequence"] for r in self.trace["rounds"] for a in r["actions"]
+                if (a["need"] or "").startswith("k")}
+
+    def model_calls(self, name):
+        """Calls to `name` that are not key-figure lookups."""
+        standard = self.key_figure_sequences()
+        return [e for e in self.calls(name) if e["sequence"] not in standard]
+
+    def key_figure_calls(self):
+        standard = self.key_figure_sequences()
+        return [e for e in self.calls("get_facts") if e["sequence"] in standard]
+
+    def passage_unmet(self):
+        """The unmet needs. Key figures are background lookups and are never unmet."""
+        self.assertEqual([u for u in self.trace["unmet"] if u["need"].startswith("k")], [])
+        return self.trace["unmet"]
+
+    def passages_missing(self):
+        """The lines of the answer input's missing list, [] for "(none)". Key figures never appear."""
+        lines = self.sent.split(MISSING)[1].strip().splitlines()
+        self.assertEqual([line for line in lines if line.split(": ", 1)[-1] in rf.KEY_METRICS], [])
+        return [] if lines == ["(none)"] else lines
+
     def assert_logged_actions(self):
         actions = [a for r in self.trace["rounds"] for a in r["actions"]]
         entries = [e for e in self.entries if e["tool"] != "select_evidence"]
@@ -292,10 +323,9 @@ class WorkflowCase(unittest.TestCase):
 
 
 class GatheringTests(WorkflowCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_given_resolved_proposed_and_sector_precedence(self):
         cases = [
-            ("Willow market?", ["ZX"], ["YX"], [], "given", ["ZX"]),
+            ("Willow market?", ["ZX"], ["YX"], [], "resolved", ["WX"]),
             ("Willow market?", [], ["YX"], [], "resolved", ["WX"]),
             ("What about fabricators?", [], ["YX"], [], "proposed", ["YX"]),
             ("What about Semiconductors?", [], [], [], "sector", TICKERS[:8]),
@@ -318,7 +348,6 @@ class GatheringTests(WorkflowCase):
         self.assertCountEqual([e["arguments"]["tickers"] for e in self.calls("search_text")], [[t] for t in kept])
         self.assertCountEqual([e["ticker"] for e in self.trace["selected"]], kept)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_theme_and_large_sector_candidate_search(self):
         """Themes use search hits and oversized sectors use annual revenue."""
         # Only this test needs discovery passages. Restore the shared class store
@@ -349,7 +378,8 @@ class GatheringTests(WorkflowCase):
                 needs = [need(), need(2, kind="fact", metric="revenue", topic=None)]
                 response = self.workflow(question, [], Helpers(needs, phrases=phrases))
                 searches = self.calls("search_text")
-                facts = self.calls("get_facts")
+                facts = self.model_calls("get_facts")
+                key_facts = self.key_figure_calls()
                 if members:
                     sizing, facts = facts[:len(members)], facts[len(members):]
                     self.assertCountEqual([e["arguments"] for e in sizing], [
@@ -395,15 +425,18 @@ class GatheringTests(WorkflowCase):
                 wire = response["output"][:-1]
                 self.assertEqual(response["output"][-1], MESSAGE)
                 self.assertCountEqual([(i["type"], i["name"], i["output"]) for i in wire],
-                                      [("mcp_call", e["tool"], e["payload"]) for e in selects + facts])
-                citable = {h for e in selects + facts for h in e["handles"]}
+                                      [("mcp_call", e["tool"], e["payload"]) for e in selects + facts + key_facts])
+                citable = {h for e in selects + facts + key_facts for h in e["handles"]}
                 self.assertEqual(set(receipt.served_evidence(response, self.entries)), citable)
-                for e in selects + facts:
+                # Each company in scope also gets the key figures the needs do not ask for:
+                # not revenue, which need n2 covers.
+                self.assertCountEqual([e["arguments"]["tickers"] for e in key_facts],
+                                      [[t] for t in order[:8] for _ in rf.KEY_METRICS[1:]])
+                for e in selects + facts + key_facts:
                     self.assertIn(e["payload"], self.sent)
                 for handle in {h for e in searches for h in e["handles"]} - citable:
                     self.assertNotIn(handle, self.sent)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_passages_facts_and_calculations_per_need(self):
         needs = [need(topic=None), need(2, "YX", RETRY), need(3, kind="fact", metric="revenue", topic=None),
                  need(4, "ZX", None, "calculated", "free_cash_flow", "Q1 2025")]
@@ -411,7 +444,7 @@ class GatheringTests(WorkflowCase):
                                ("Zinnia and Yarrow quarter results?", "quarter")]:
             with self.subTest(span=span):
                 self.workflow(question, ["ZX", "YX"], Helpers(needs, phrases=[TOPIC]))
-                actions = self.trace["rounds"][0]["actions"]
+                actions = [a for a in self.trace["rounds"][0]["actions"] if not a["need"].startswith("k")]
                 self.assert_logged_actions()
                 self.assertCountEqual([(a["need"], a["arguments"]) for a in actions if a["tool"] == "search_text"],
                     [("n1", dict(tickers=[t], query=TOPIC, k=20, chars=1200)) for t in ("ZX", "YX")] +
@@ -421,11 +454,10 @@ class GatheringTests(WorkflowCase):
                                       [("n3", [t], "revenue", span) for t in ("ZX", "YX")] +
                                       [("n4", ["ZX"], "free_cash_flow", "quarter")])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_facts_for_an_explicit_period_end(self):
         helpers = Helpers([need(kind="fact", topic=None, metric="revenue", period="2026-01-25")])
         self.workflow("What was Zinnia revenue for the year ended January 25, 2026?", ["ZX"], helpers)
-        entry, = self.calls("get_facts")
+        entry, = self.model_calls("get_facts")
         self.assertEqual(entry["arguments"], dict(tickers=["ZX"], metric="revenue", span="year",
                                                   period_end="2026-01-25"))
         self.assertTrue(entry["handles"])
@@ -443,7 +475,6 @@ class GatheringTests(WorkflowCase):
 
 
 class SelectionTests(WorkflowCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_graded_batches_selection_answer_and_receipt(self):
         def rank(user):
             # Intentionally interleave grades. The six selected handles have a different
@@ -460,7 +491,7 @@ class SelectionTests(WorkflowCase):
         self.assertEqual(rounds[0]["n"], 1)
         self.assert_logged_actions()
         self.assertEqual(self.trace["stopped"], "enough")
-        self.assertEqual(self.trace["unmet"], [])
+        self.assertEqual(self.passage_unmet(), [])
         self.assertEqual({k: len(v) for k, v in helpers.calls.items()}, {"needs": 1, "judge": 2, "enough": 1})
         batches = []
         for m, user in helpers.calls["judge"]:
@@ -525,10 +556,12 @@ class SelectionTests(WorkflowCase):
         # whether display numbering restarts per company are not specified.
         self.assertTrue(self.sent.startswith(self.prefix + "\n"))
         lines = [s for s in self.sent[len(self.prefix):].splitlines() if s]
-        self.assertEqual(lines[-2:], [MISSING, "(none)"])
+        # Nothing is missing: the key figures the fixture store lacks are not the question's needs.
+        at = lines.index(MISSING)
+        self.assertEqual(lines[at + 1:], ["(none)"])
         blocks = defaultdict(list)
         company = None
-        body = iter(lines[:-2])
+        body = iter(lines[:at])
         for line in body:
             if line in [f"Evidence for {NAMES[t]} ({t}):" for t in selected]:
                 company = re.fullmatch(r"Evidence for .+ \((\w+)\):", line)[1]
@@ -544,7 +577,6 @@ class SelectionTests(WorkflowCase):
             own = [e for e in served if e["arguments"].get("tickers") == [t] or e["handles"] == selected[t]]
             self.assertCountEqual(blocks[t], [(e["tool"], canonical(e["arguments"]).decode(), e["payload"]) for e in own])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_empty_forward_list_and_unmet_lines(self):
         def rank(user):
             keep = "(ZX), form" in user
@@ -556,13 +588,12 @@ class SelectionTests(WorkflowCase):
         self.assertEqual(self.trace["stopped"], "cannot_answer")
         self.assertEqual([e["ticker"] for e in self.trace["selected"]], ["ZX"])
         self.assertEqual(len(self.calls("select_evidence")), 1)
-        self.assertCountEqual(self.trace["unmet"], [
+        self.assertCountEqual(self.passage_unmet(), [
             dict(need="n1", ticker="ZX", topic=TOPIC, metric=None),
             dict(need="n2", ticker="YX", topic=RETRY, metric=None),
             dict(need="n3", ticker="YX", topic=None, metric="capex")])
         self.assertEqual(self.sent.count(MISSING), 1)
-        self.assertCountEqual(self.sent.split(MISSING)[1].strip().splitlines(),
-                              ["ZX: " + TOPIC, "YX: " + RETRY, "YX: capex"])
+        self.assertCountEqual(self.passages_missing(), ["ZX: " + TOPIC, "YX: " + RETRY, "YX: capex"])
         self.assertIn("Evidence for Yarrow (YX):", self.sent)
 
     def test_two_topics_do_not_form_an_oversized_judge_batch(self):
@@ -575,7 +606,6 @@ class SelectionTests(WorkflowCase):
         self.assertLessEqual(sum(sizes), 20)
         self.assertCountEqual(sizes, [len(b["grades"]) for b in self.trace["rounds"][0]["judged"]])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_topics_within_budget_grade_every_result_and_share_one_selection(self):
         topics = ["lease renewals", "deposit flows"]
         def rank(user):
@@ -613,7 +643,8 @@ class SelectionTests(WorkflowCase):
         self.assertEqual(len(set(handles)), 6)
         self.assertTrue(set(handles) <= {g["handle"] for g in grades if g["grade"] == "part"})
         self.assertEqual(self.trace["selected"], [dict(ticker="ZX", handles=handles, sequence=selection["sequence"])])
-        self.assertEqual(set(receipt.served_evidence(response, self.entries)), set(handles))
+        key_handles = {h for e in self.key_figure_calls() for h in e["handles"]}
+        self.assertEqual(set(receipt.served_evidence(response, self.entries)), set(handles) | key_handles)
 
     def test_unscored_batch_keeps_first_six_without_changing_other_company(self):
         def rank(user):
@@ -637,17 +668,16 @@ class SelectionTests(WorkflowCase):
             self.assertEqual([m for m, user in helpers.calls[step]], [expected])
             self.assertEqual(self.trace["settings"][step + "_model"], expected)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_code_needs_and_code_enough(self):
         self.workflow("Zinnia sales?", ["ZX"], needs_model="none", enough_model="none")
         self.assertFalse(self.helpers.calls["needs"])
         self.assertFalse(self.helpers.calls["enough"])
         self.assertEqual(self.trace["needs"]["status"], "code")
-        self.assertEqual([e["arguments"]["metric"] for e in self.calls("get_facts")], ["revenue"])
+        self.assertEqual([e["arguments"]["metric"] for e in self.model_calls("get_facts")], ["revenue"])
+        self.assertEqual([e["arguments"]["metric"] for e in self.key_figure_calls()], list(rf.KEY_METRICS[1:]))
         self.assertNotIn("zinnia", self.calls("search_text")[0]["arguments"]["query"].casefold())
         self.assertEqual(self.trace["rounds"][0]["enough"]["status"], "code")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_unscored_needs_preserve_reason_and_use_code_needs(self):
         helpers = Helpers()
         helpers.proposal = None
@@ -655,18 +685,18 @@ class SelectionTests(WorkflowCase):
         self.assertEqual(len(helpers.calls["needs"]), 1)
         self.assertEqual(self.trace["needs"]["status"], "unscored")
         self.assertEqual(self.trace["needs"]["reason"], "stop_reason: max_tokens")
-        self.assertEqual([e["arguments"]["metric"] for e in self.calls("get_facts")], ["revenue"])
+        self.assertEqual([e["arguments"]["metric"] for e in self.model_calls("get_facts")], ["revenue"])
         passage, = self.calls("search_text")
         self.assertEqual(passage["arguments"]["tickers"], ["ZX"])
         self.assertNotIn("zinnia", passage["arguments"]["query"].casefold())
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_all_helpers_off_still_answers(self):
         """DELIBERATE PIN on builds with RF13. Unjudged evidence still reaches the answer."""
         self.workflow(TOPIC, ["ZX"], needs_model="none", judge_model="none", enough_model="none")
         self.assertFalse(self.helpers.calls)
         self.assertEqual(self.calls("select_evidence")[0]["handles"], self.calls("search_text")[0]["handles"][:6])
         only_round, = self.trace["rounds"]
+        # The fixture store lacks four of the five key figures; they do not keep the round going.
         self.assertEqual(only_round["enough"]["verdict"], "enough")
         self.assertEqual([r["state"] for r in only_round["enough"]["needs"]], ["not_judged"])
         self.assertEqual(self.trace["stopped"], "enough")
@@ -674,7 +704,6 @@ class SelectionTests(WorkflowCase):
         self.assertEqual(self.sent.split(MISSING)[1].strip(), "(none)")
         self.assertNotRegex(self.sent.casefold(), r"not[_ ]judged")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_code_enough_counts_a_value_and_a_related_passage(self):
         helpers = Helpers([need(), need(2, kind="fact", topic=None, metric="revenue")],
                           rank=lambda _: {"items": [dict(n=1, grade="related")], "none_answer": True})
@@ -682,28 +711,28 @@ class SelectionTests(WorkflowCase):
         self.assertFalse(helpers.calls["enough"])
         enough = self.trace["rounds"][0]["enough"]
         self.assertEqual((enough["status"], enough["verdict"]), ("code", "gather_more"))
-        self.assertCountEqual([(r["id"], r["state"]) for r in enough["needs"]], [("n1", "not_met"), ("n2", "met")])
+        self.assertCountEqual([(r["id"], r["state"]) for r in enough["needs"] if r["id"] in ("n1", "n2")],
+                              [("n1", "not_met"), ("n2", "met")])
         # The refetch rule gives "office exposure" again. RF9 requires a different query.
         self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(self.trace["unmet"], [dict(need="n1", ticker="ZX", topic=TOPIC, metric=None)])
-        self.assertEqual(self.sent.split(MISSING)[1].strip(), "ZX: " + TOPIC)
+        self.assertEqual(self.passage_unmet(), [dict(need="n1", ticker="ZX", topic=TOPIC, metric=None)])
+        self.assertEqual(self.passages_missing(), ["ZX: " + TOPIC])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_code_enough_status_without_a_value_leaves_the_fact_unmet(self):
         missing = need(kind="fact", metric="capex", topic=None, period="2026-01-25")
         self.workflow(helpers=Helpers([missing]), enough_model="none")
         self.assertFalse(self.helpers.calls["enough"])
-        entry, = self.calls("get_facts")
+        entry, = self.model_calls("get_facts")
         items = json.loads(entry["payload"])["items"]
         self.assertTrue(items)
         self.assertTrue(all(p["kind"] == "status" and p["status"] for p in items))
         only_round, = self.trace["rounds"]
         enough = only_round["enough"]
         self.assertEqual((enough["status"], enough["verdict"]), ("code", "gather_more"))
-        self.assertEqual([(r["id"], r["state"]) for r in enough["needs"]], [("n1", "not_met")])
+        self.assertEqual([(r["id"], r["state"]) for r in enough["needs"] if r["id"] == "n1"], [("n1", "not_met")])
         self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(self.trace["unmet"], [dict(need="n1", ticker="ZX", topic=None, metric="capex")])
-        self.assertEqual(self.sent.split(MISSING)[1].strip(), "ZX: capex")
+        self.assertEqual(self.passage_unmet(), [dict(need="n1", ticker="ZX", topic=None, metric="capex")])
+        self.assertEqual(self.passages_missing(), ["ZX: capex"])
 
     def test_inner_error_and_counters_pass_through(self):
         error = RuntimeError("fixture answer failed")
@@ -744,7 +773,6 @@ class LoopTests(WorkflowCase):
             self.enterContext(patch.object(rf, name, replacement))
         return elapsed, clock
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_terminal_verdict_with_a_valid_retry_preserves_the_missing_company(self):
         def rank(prompt):
             grades = [{"n": 1, "grade": "answers"}]
@@ -758,16 +786,16 @@ class LoopTests(WorkflowCase):
                 reply = verdict(stop, row(1), row(2, "not_met", "search", RETRY))
                 retries = stop == "enough"
                 replies = [reply, reply] if retries else [reply]
-                self.workflow("Compare Zinnia and Yarrow.", ["ZX", "YX"], Helpers(needs, replies, rank))
+                # Two rounds: with the default three, a second reply of "enough" would be followed by a third round.
+                self.workflow("Compare Zinnia and Yarrow.", ["ZX", "YX"], Helpers(needs, replies, rank), bounds={"rounds": 2})
                 self.assertEqual(self.trace["stopped"], "bounds" if retries else "cannot_answer")
                 self.assertEqual(len(self.trace["rounds"]), len(replies))
                 self.assertEqual(len(self.helpers.calls["enough"]), len(replies))
                 queries = [TOPIC, TOPIC, RETRY] if retries else [TOPIC, TOPIC]
                 self.assertCountEqual([e["arguments"]["query"] for e in self.calls("search_text")], queries)
-                self.assertEqual(self.trace["unmet"], [dict(need="n2", ticker="YX", topic=TOPIC, metric=None)])
-                self.assertEqual(self.sent.split(MISSING)[1].strip(), "YX: " + TOPIC)
+                self.assertEqual(self.passage_unmet(), [dict(need="n2", ticker="YX", topic=TOPIC, metric=None)])
+                self.assertEqual(self.passages_missing(), ["YX: " + TOPIC])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_enough_receives_cumulative_evidence_for_its_own_need_and_round(self):
         from filingqa import model_steps
         needs = [need(1, "ZX", "lease renewals"), need(2, "YX", "deposit flows"),
@@ -789,7 +817,7 @@ class LoopTests(WorkflowCase):
             for name, value in vars(rf).items():
                 if value is enough:
                     patches.enter_context(patch.object(rf, name, capture))
-            self.workflow("Compare Zinnia and Yarrow.", ["ZX", "YX"], helpers)
+            self.workflow("Compare Zinnia and Yarrow.", ["ZX", "YX"], helpers, bounds={"rounds": 2})
 
         self.assertEqual([(n, left) for n, left, _ in captured], [(1, 1), (2, 0)])
         entries = {e["sequence"]: json.loads(e["payload"])["items"] for e in self.entries}
@@ -800,6 +828,10 @@ class LoopTests(WorkflowCase):
 
         for r, (_, _, evidence), (_, message) in zip(self.trace["rounds"], captured, helpers.calls["enough"], strict=True):
             for a in r["actions"]:
+                if a["need"].startswith("k"):
+                    # Key figures are background lookups: the enough model never sees them.
+                    self.assertNotIn(a["need"], evidence)
+                    continue
                 items = entries[a["sequence"]]
                 self.assertTrue(items)
                 if a["tool"] == "search_text":
@@ -820,7 +852,6 @@ class LoopTests(WorkflowCase):
                         if token is not None and token != "":
                             self.assertIn(str(token), message)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_valid_next_actions_for_unmet_needs_run(self):
         needs = [need(i, t, TOPIC) for i, t in enumerate(TICKERS[:7], 1)]
         first = verdict("gather_more", row(1, "not_met", "search", RETRY),
@@ -832,12 +863,12 @@ class LoopTests(WorkflowCase):
         second = verdict("enough", *(row(i) for i in range(1, 8)))
         question = "Compare " + ", ".join(NAMES[t] for t in TICKERS[:7]) + "."
         helpers = Helpers(needs, [first, second])
-        self.workflow(question, TICKERS[:7], helpers)
+        self.workflow(question, TICKERS[:7], helpers, bounds={"rounds": 2})
         self.assertEqual(len(helpers.calls["enough"]), 2)
         self.assertEqual(self.trace["stopped"], "enough")
         r1, r2 = self.trace["rounds"]
-        self.assertEqual(self.trace["unmet"], [])
-        self.assertEqual(self.sent.split(MISSING)[1].strip(), "(none)")
+        self.assertEqual(self.passage_unmet(), [])
+        self.assertEqual(self.passages_missing(), [])
         self.assertEqual((r1["n"], r2["n"]), (1, 2))
         self.assertTrue(r1["enough"]["dropped"])
         self.assertCountEqual([a["need"] for a in r2["actions"]], ["n1", "n7"])
@@ -847,15 +878,14 @@ class LoopTests(WorkflowCase):
             self.assertIn(a["arguments"]["query"], [RETRY, "changed reserves"] if n == 1 else [RETRY])
         self.assert_logged_actions()
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_valid_other_period_retries_the_unmet_fact_only(self):
         needs = [need(), need(2, "ZX", None, "fact", "revenue", "2024-01-25")]
         helpers = Helpers(needs, [verdict("gather_more", row(1), row(2, "not_met", "other_period", "2026-01-25")),
                                   verdict("enough", row(1), row(2))])
-        self.workflow("Compare Zinnia filings.", ["ZX"], helpers)
+        self.workflow("Compare Zinnia filings.", ["ZX"], helpers, bounds={"rounds": 2})
         self.assertEqual((len(helpers.calls["judge"]), len(helpers.calls["enough"])), (1, 2))
         self.assertEqual(self.trace["stopped"], "enough")
-        first, second = self.calls("get_facts")
+        first, second = self.model_calls("get_facts")
         self.assertFalse(first["handles"])
         self.assertTrue(second["handles"])
         self.assertEqual(second["arguments"], dict(tickers=["ZX"], metric="revenue", span="year",
@@ -864,11 +894,12 @@ class LoopTests(WorkflowCase):
         self.assertEqual((action["need"], action["sequence"]), ("n2", second["sequence"]))
         self.assert_logged_actions()
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_no_new_relevant_handle_stops_before_valid_retry(self):
+        # The key-figure facts served in round 1 are not new evidence for the question's need.
         helpers = Helpers(verdicts=[verdict("gather_more", row(1, "not_met", "search", RETRY))],
                           rank=lambda _: {"items": [], "none_answer": True})
         self.workflow(helpers=helpers)
+        self.assertTrue(self.key_figure_calls() and any(e["handles"] for e in self.key_figure_calls()))
         self.assertEqual(self.trace["stopped"], "nothing_new")
         self.assertEqual(len(self.trace["rounds"]), 1)
         self.assertEqual(self.calls("select_evidence"), [])
@@ -881,7 +912,6 @@ class LoopTests(WorkflowCase):
         self.assertEqual([r["enough"]["status"] for r in self.trace["rounds"]], ["unscored"])
         self.assertEqual(len(self.calls("select_evidence")), 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_rounds_eight_companies_sixteen_judges(self):
         ticks = TICKERS[:8]
         needs = [need(i, t) for i, t in enumerate(ticks, 1)]
@@ -912,7 +942,7 @@ class LoopTests(WorkflowCase):
                     active -= 1
 
         helpers = Helpers(needs, more, companies=ticks, rank=rank)
-        self.workflow("Compare the market.", [], helpers)
+        self.workflow("Compare the market.", [], helpers, bounds={"rounds": 2})
         self.assertEqual(self.trace["stopped"], "bounds")
         self.assertLessEqual(peak, 4)
         self.assertEqual([r["n"] for r in self.trace["rounds"]], [1, 2])
@@ -930,8 +960,8 @@ class LoopTests(WorkflowCase):
                 best = search_entry["handles"][0]
                 self.assertIn(best, selected[ticker])
                 self.assertIn(best, self.sent)
-        self.assertEqual(len(self.trace["unmet"]), 8)
-        self.assertCountEqual(self.sent.split(MISSING)[1].strip().splitlines(), [t + ": " + TOPIC for t in ticks])
+        self.assertEqual(len(self.passage_unmet()), 8)
+        self.assertCountEqual(self.passages_missing(), [t + ": " + TOPIC for t in ticks])
 
     def check_judge_bound(self, helpers, **settings):
         self.workflow(helpers=helpers, **settings)
@@ -945,16 +975,14 @@ class LoopTests(WorkflowCase):
         selection, = self.calls("select_evidence")
         self.assertEqual(selection["handles"], search_entry["handles"][:6])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_estimated_cost_stops_judge_before_charging(self):
-        # Still below $0.75. At $4/M even the passage text alone costs more than the balance.
-        self.check_judge_bound(Helpers(needs_cost="0.7499"))
+        # Still below $5.00. At $4/M even the passage text alone costs more than the balance.
+        self.check_judge_bound(Helpers(needs_cost="4.9999"))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
-    def test_judge_deadline_below_and_at_sixty_seconds(self):
+    def test_judge_deadline_below_and_at_ninety_seconds(self):
         elapsed, clock = self.workflow_clock()
         real_run = standin.run_calls
-        for finish in (59, 60):
+        for finish in (89, 90):
             elapsed[0] = 0
             def run(tool, calls):
                 result = real_run(tool, calls)
@@ -967,13 +995,12 @@ class LoopTests(WorkflowCase):
                 for name, obj in list(vars(rf).items()):
                     if obj is real_run:
                         stack.enter_context(patch.object(rf, name, run))
-                if finish == 60:
+                if finish == 90:
                     self.check_judge_bound(Helpers(), clock=clock)
                 else:
                     self.workflow(clock=clock)
                     self.assertEqual(len(self.helpers.calls["judge"]), 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_enough_checks_the_remaining_budget_after_judge(self):
         elapsed, clock = self.workflow_clock()
         for exhausted in ("cost", "seconds"):
@@ -981,12 +1008,12 @@ class LoopTests(WorkflowCase):
                 elapsed[0] = 0
                 def rank(user):
                     if exhausted == "seconds":
-                        elapsed[0] = 60
+                        elapsed[0] = 90
                     return {"items": [dict(n=1, grade="answers")], "none_answer": False}
 
                 # The judge is affordable at dispatch. Its reported charge leaves
                 # $0.0001, less than the input cost of the next sufficiency check.
-                helpers = Helpers(rank=rank, judge_cost="0.7489" if exhausted == "cost" else "0.0010")
+                helpers = Helpers(rank=rank, judge_cost="4.9989" if exhausted == "cost" else "0.0010")
                 self.workflow(helpers=helpers, clock=clock)
                 self.assertEqual(len(helpers.calls["judge"]), 1)
                 self.assertFalse(helpers.calls["enough"])

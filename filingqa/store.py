@@ -215,10 +215,12 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
 
 def derive_facts(db, accession: str) -> None:
     groups = {}
-    for ordinal, name, members, numerator, denominator, start, end, label, value in db.execute(
+    for ordinal, name, members, numerator, denominator, start, end, label, value, place in db.execute(
         """SELECT f.ordinal, f.name, CAST(f.members AS TEXT),
                   CAST(u.numerator AS TEXT), CAST(u.denominator AS TEXT),
-                  f.period_start, f.period_end, u.label, f.value
+                  f.period_start, f.period_end, u.label, f.value,
+                  CASE WHEN f.row IS NOT NULL THEN 'table'
+                       WHEN f.block IS NOT NULL THEN 'prose' END
            FROM figure AS f JOIN unit AS u USING (accession, unit_id)
            WHERE f.accession = ? AND f.value IS NOT NULL AND f.period_end IS NOT NULL
              AND u.conflict = 0
@@ -226,7 +228,7 @@ def derive_facts(db, accession: str) -> None:
         (accession,),
     ):
         key = (name, members, numerator, denominator, start, end)
-        groups.setdefault(key, []).append((ordinal, label, value))
+        groups.setdefault(key, []).append((ordinal, label, value, place))
 
     for (name, members, numerator, denominator, start, end), figures in groups.items():
         identity = [
@@ -245,9 +247,14 @@ def derive_facts(db, accession: str) -> None:
             else:
                 span = "other"
 
-        _, label, value = figures[0]
+        _, label, value, _ = figures[0]
         first_value = Decimal(value)
-        conflict = any(Decimal(other_value) != first_value for _, _, other_value in figures[1:])
+        conflict = any(Decimal(other_value) != first_value for _, _, other_value, _ in figures[1:])
+        if conflict:
+            settled = _table_value_with_rounded_prose(figures)
+            if settled is not None:
+                label, value = settled
+                conflict = False
         db.execute(
             """INSERT INTO fact (fact_id, accession, name, numerator, denominator, unit_label,
                                  period_start, period_end, span, members, value, conflict)
@@ -257,8 +264,39 @@ def derive_facts(db, accession: str) -> None:
         )
         db.executemany(
             "INSERT INTO fact_figure (fact_id, ordinal) VALUES (?, ?)",
-            ((fact_id, ordinal) for ordinal, _, _ in figures),
+            ((fact_id, ordinal) for ordinal, _, _, _ in figures),
         )
+
+
+def _table_value_with_rounded_prose(figures):
+    """The (label, value) of a fact whose figures disagree only by prose rounding.
+
+    A statement prints "2,104" while the text says "$2.1 billion": both are
+    tagged as the same fact. Every table figure must give the same value, and
+    every other figure must be visible prose whose value is that table value
+    rounded to the prose figure's own precision (its last non-zero digit).
+    Anything else, including two table figures that differ, is a real conflict
+    and gives None.
+    """
+    table = [(label, value) for _, label, value, place in figures if place == "table"]
+    if not table or any(Decimal(value) != Decimal(table[0][1]) for _, value in table):
+        return None
+    exact = Decimal(table[0][1])
+    for _, _, value, place in figures:
+        if place == "table":
+            continue
+        rounded = Decimal(value)
+        if place != "prose":
+            return None
+        precision = rounded.normalize().as_tuple().exponent
+        # The prose must be coarser than the table, and within half a unit of its last digit.
+        if precision <= exact.normalize().as_tuple().exponent:
+            if rounded != exact:
+                return None
+            continue
+        if 2 * abs(exact - rounded) > Decimal(1).scaleb(precision):
+            return None
+    return table[0]
 
 
 def rebuild(db: sqlite3.Connection, accession: str) -> dict:

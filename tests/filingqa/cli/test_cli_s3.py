@@ -813,7 +813,6 @@ class AskThroughTheRealAskTests(AskTestCase):
     """`ask --mode` with the real ask.ask, a real store and a real ledger. Only the provider is
     a recorder: it returns a reply that cites nothing, so no tool is called."""
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_loop_mode_writes_a_record_and_prints_its_tokens(self):
         code, stdout, stderr = invoke(self.arguments(), BOTH)
         self.assertEqual((code, stderr), (0, ""))
@@ -826,21 +825,20 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual(record["question_id"], line["question_id"])
         self.assertEqual(record["question"], QUESTION)
         self.assertEqual(record["submission_id"], SUBMISSION)
-        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
+        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K", "10-Q"]})
         self.assertEqual(record["instructions_version"], "s8-1")
         self.assertEqual(record["settings"], {"max_tool_calls": 8, "max_result_chars": 48000})
         self.assertEqual(record["tokens"], USAGE)
         self.assertEqual(record["provider_calls"], 1)
         self.assertEqual(record["store_sha256"], store.fingerprint(self.store_path))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_one_request_has_the_instructions_the_strict_schema_and_the_scope(self):
         code, _, _ = invoke(self.arguments(), BOTH)
         self.assertEqual(code, 0)
         self.assertEqual(len(self.recorders.requests), 1)
         sent = self.recorders.requests[0]
         self.assertEqual(sent["instructions"], instructions("s8-1", 8))
-        self.assertEqual(sent["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
+        self.assertEqual(sent["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
         self.assertEqual(sent["text"]["format"]["schema"], strict_schema())
         self.assertIs(sent["store"], False)
         self.assertEqual(sent["tools"][0]["server_url"], MCP_URL)
@@ -1364,7 +1362,6 @@ class ServePageThroughTheRealAskTests(ServePageTestCase):
         self.assertFalse(self.recorders.threads[before].is_alive())
         return answer["submission_id"]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_question_becomes_a_record_the_page_can_fetch(self):
         app = self.serve()
         self.ask_one(app)
@@ -1375,14 +1372,13 @@ class ServePageThroughTheRealAskTests(ServePageTestCase):
         self.assertEqual(record["question_id"], state["question_id"])
         self.assertEqual(record["submission_id"], SUBMISSION)
         self.assertEqual(record["question"], QUESTION)
-        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
+        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K", "10-Q"]})
         self.assertEqual(record["instructions_version"], "s8-1")
         self.assertEqual(record["tokens"], USAGE)
         self.assertEqual(record["provider_calls"], 1)
         self.assertIn(state["question_id"], [item["id"] for item in self.get(app, "/api/records")])
         self.assertEqual(len(self.recorders.requests), 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_period_is_in_the_question_of_the_record_and_of_the_request(self):
         app = self.serve()
         self.ask_one(app, period="fiscal 2025")
@@ -1390,7 +1386,7 @@ class ServePageThroughTheRealAskTests(ServePageTestCase):
         record = self.get(app, f"/api/record/{state['question_id']}")
         self.assertEqual(record["question"], QUESTION + " Period: fiscal 2025.")
         self.assertEqual(self.recorders.requests[0]["input"],
-                         QUESTION + " Period: fiscal 2025.\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
+                         QUESTION + " Period: fiscal 2025.\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
 
     def test_a_provider_failure_is_a_failed_question_with_the_adapters_kind(self):
         self.recorders.error = (RuntimeError("the provider refused"), "http_429")
@@ -1409,15 +1405,14 @@ class ServePageThroughTheRealAskTests(ServePageTestCase):
         for secret in (API_KEY, TOKEN, question_key):
             self.assertNotIn(secret.encode(), sent)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_forms_of_the_question_are_the_forms_asked(self):
         app = self.serve()
-        self.ask_one(app, forms=["10-Q"])
+        self.ask_one(app, forms=["10-Q"])  # the back end always searches both forms
         state = self.get(app, f"/api/ask/{SUBMISSION}")
         record = self.get(app, f"/api/record/{state['question_id']}")
-        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-Q"]})
+        self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K", "10-Q"]})
         self.assertEqual(self.recorders.requests[0]["input"],
-                         QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-Q.")
+                         QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
 
     def test_no_key_or_token_reaches_the_browser(self):
         """The provider key, the bearer token and the per-question key are in no body and no
@@ -1591,7 +1586,6 @@ class AskThroughTheRealAdapterTests(RealAdapter, AskArguments, CommandTestCase):
         super().setUp()
         self.install_transport()
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_ask_sends_one_request_with_the_key_the_model_and_the_extras(self):
         code, stdout, stderr = invoke(self.arguments(), BOTH)
         self.assertEqual((code, stderr), (0, ""))
@@ -1607,7 +1601,7 @@ class AskThroughTheRealAdapterTests(RealAdapter, AskArguments, CommandTestCase):
         self.assertEqual(body["reasoning"], {"effort": "medium"})
         self.assertIs(body["store"], False)
         self.assertEqual(body["instructions"], instructions("s8-1", 8))
-        self.assertEqual(body["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
+        self.assertEqual(body["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K, 10-Q.")
         self.assertEqual(body["text"]["format"]["schema"], strict_schema())
         self.assertNotIn(API_KEY, canonical_text(body))
         self.assert_no_secret(stdout)

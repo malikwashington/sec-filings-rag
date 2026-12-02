@@ -20,7 +20,7 @@ from starlette.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import check, cli, openai_provider, receipt, search, server_mcp, standin, store  # noqa: E402
+from filingqa import check, cli, openai_provider, receipt, retrieve_first, search, server_mcp, standin, store  # noqa: E402
 from filingqa.ledger import Ledger  # noqa: E402
 from tests.support.s1 import make_corpus, make_filing  # noqa: E402
 
@@ -399,6 +399,19 @@ class WholeWorkflowTests(unittest.TestCase):
     def missing_text(self, run):
         return run.answer.bodies[0]["input"].split(MISSING, 1)[1].strip()
 
+    def passages_missing(self, run):
+        """The missing list as one text. Key figures are background lookups and never appear."""
+        text = self.missing_text(run)
+        self.assertEqual([line for line in text.splitlines()
+                          if line.split(": ", 1)[-1] in retrieve_first.KEY_METRICS], [])
+        return text
+
+    def passage_unmet(self, run):
+        """The unmet needs. Key figures are never unmet."""
+        unmet = run.record["workflow"]["unmet"]
+        self.assertEqual([row for row in unmet if row["need"].startswith("k")], [])
+        return unmet
+
     def assert_citations(self, run, tickers):
         selections = run.record["workflow"]["selected"]
         expected = {row["ticker"]: row["handles"][0] for row in selections}
@@ -454,7 +467,8 @@ class WholeWorkflowTests(unittest.TestCase):
                 self.assertNotIn(name, folded)
         self.assertEqual(len(workflow["rounds"]), 2)
         first, second = workflow["rounds"]
-        self.assertEqual({action["arguments"]["query"] for action in first["actions"]},
+        self.assertEqual({action["arguments"]["query"] for action in first["actions"]
+                          if action["tool"] == "search_text"},
                          {"What are the primary risk factors facing?"})
         first_tesla = [batch for batch in first["judged"] if batch["ticker"] == "TSLA"]
         self.assertEqual(len(first_tesla), 1)
@@ -475,43 +489,43 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertTrue(set(retry["handles"]) & {row["handle"] for row in first_tesla[0]["grades"]})
         self.assertGreaterEqual(len(batch["forward"]), 2)
         self.assert_judged_selections(run)
+        # The fixture store lacks most key figures; they do not keep the run from ending "enough".
         self.assertEqual(workflow["stopped"], "enough")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_01_one_named_company(self):
-        """C, A and I: defaults are 12/40,000, unscored is unmet, and quota returns eight."""
+        """C, A and I: defaults are 18/576,000, unscored is unmet, and quota returns eight."""
         run = self.run_question("What material risk does Apple describe?")
         self.assert_whole_path(run)
-        self.assert_budget(run, 9, 288000)
+        self.assert_budget(run, 18, 576000)
         searches = self.calls(run, "search_text", "served")
         selections = self.calls(run, "select_evidence", "served")
         self.assertEqual((len(searches), len(selections)), (1, 1))
         self.assertEqual(len(json.loads(searches[0]["payload"])["items"]), 20)
         self.assertFalse([entry for entry in run.entries if entry["disposition"] == "stopped"])
         enough = run.record["workflow"]["rounds"][0]["enough"]
+        # The fixture store holds revenue and none of the other key figures; none is unmet or missing.
         self.assertEqual([row["state"] for row in enough["needs"]], ["not_judged"])
         self.assertEqual(run.record["workflow"]["unmet"], [])
         self.assertEqual(self.missing_text(run), "(none)")
         self.assertEqual(run.record["not_found"], [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_02_three_named_companies(self):
         """C and A: three long searches exhaust characters and unscored evidence is called missing."""
         run = self.run_question("What material risk do Apple, Tesla, and Microsoft describe?")
-        self.assert_budget(run, 27, 864000)
+        self.assert_budget(run, 54, 1728000)
         self.assert_whole_path(run)
         self.assertEqual(len(self.calls(run, "search_text", "served")), 3)
         self.assertEqual(len(self.calls(run, "select_evidence", "served")), 3)
         self.assertFalse([entry for entry in run.entries if entry["disposition"] == "stopped"])
         self.assertEqual(run.record["not_found"], [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_03_ten_member_sector(self):
         """Each member's sizing call is logged and excluded from citable answer evidence."""
         run = self.run_question(REGIONAL_QUESTION)
-        sizing = self.calls(run, "get_facts")
-        self.assert_whole_path(run, sizing_sequences={entry["sequence"] for entry in sizing})
         workflow = run.record["workflow"]
+        sizing_sequences = {a["sequence"] for r in workflow["rounds"] for a in r["actions"] if a["need"] is None}
+        sizing = [entry for entry in self.calls(run, "get_facts") if entry["sequence"] in sizing_sequences]
+        self.assert_whole_path(run, sizing_sequences=sizing_sequences)
         members = sorted(TICKERS[:-1])
         arguments = [{"tickers": [t], "metric": "revenue", "span": "year"} for t in members]
         self.assertEqual([entry["arguments"] for entry in sizing], arguments)
@@ -528,27 +542,28 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual((scope["how"], scope["tickers"], scope["candidates"]), ("sector_largest", ranked[:8], []))
         self.assertEqual(scope["largest"], {"measure": "revenue", "of": 10, "kept": rows[:8], "dropped": rows[8:], "missing": []})
         self.assertFalse([e for e in run.entries if e["disposition"] == "error"])
-        self.assert_budget(run, 85, 2720000)
+        self.assert_budget(run, 157, 5024000)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_04_eight_companies_and_revenue(self):
         """C: eight searches, facts and selections need 24 calls, beyond today's twelve."""
         run = self.run_question(REVENUE_QUESTION)
-        self.assert_budget(run, 72, 2304000)
+        self.assert_budget(run, 144, 4608000)
         self.assert_whole_path(run)
+        # Each company also gets the four key figures that revenue does not cover.
         self.assertEqual(Counter((e["tool"], e["disposition"]) for e in run.entries),
-                         {(tool, "served"): 8 for tool in ("search_text", "get_facts", "select_evidence")})
-        for tool in ("search_text", "get_facts"):
-            self.assertCountEqual([e["arguments"]["tickers"] for e in self.calls(run, tool)],
-                                  [[ticker] for ticker in TICKERS[:8]])
+                         {("search_text", "served"): 8, ("select_evidence", "served"): 8,
+                          ("get_facts", "served"): 8 * len(retrieve_first.KEY_METRICS)})
+        self.assertCountEqual([e["arguments"]["tickers"] for e in self.calls(run, "search_text")],
+                              [[ticker] for ticker in TICKERS[:8]])
+        self.assertCountEqual([e["arguments"]["tickers"] for e in self.calls(run, "get_facts")],
+                              [[ticker] for ticker in TICKERS[:8] for _ in retrieve_first.KEY_METRICS])
         self.assertCountEqual([row["ticker"] for row in run.record["workflow"]["selected"]], TICKERS[:8])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_05_typed_call_bound_stops_cleanly(self):
         """D: today's spent key gets a 403 on tools/list instead of a recorded gather stop."""
         run = self.run_question(REVENUE_QUESTION, "--max-tool-calls", "10")
         self.assert_whole_path(run)
-        self.assert_budget(run, 10, 2304000)
+        self.assert_budget(run, 10, 4608000)
         workflow = run.record["workflow"]
         self.assertEqual(workflow["stopped"], "bounds")
         gathers = [e for e in run.entries if e["tool"] in ("search_text", "get_facts")]
@@ -562,11 +577,11 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual((stop["step"], stop["cause"], stop["calls"], stop["chars"]),
                          ("gather", "max_tool_calls", 2, chars))
         self.assertIs(stop["answer_sent"], True)
-        self.assertEqual(stop["limits"], {"max_tool_calls": 10, "max_result_chars": 2304000})
+        self.assertEqual(stop["limits"], {"max_tool_calls": 10, "max_result_chars": 4608000})
         self.assertEqual(stop["detail"], "The tool-call budget (10) leaves no slot for this call "
                                          "and one selection per company.")
         self.assertEqual([line for line in run.stderr.splitlines() if line.startswith("workflow stopped")],
-                         [f"workflow stopped at gather: max_tool_calls (2 of 10 calls, {chars} of 2304000 characters)"])
+                         [f"workflow stopped at gather: max_tool_calls (2 of 10 calls, {chars} of 4608000 characters)"])
         scope = workflow["scope"]["tickers"]
         self.assertCountEqual(scope, TICKERS[:8])
         needs = workflow["needs"]["items"]
@@ -618,7 +633,6 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertFalse([entry for entry in self.calls(run, "get_facts")
                           if entry["arguments"].get("metric") == "data_center_revenue"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_07_only_the_empty_company_is_not_found(self):
         """A: unscored passages make both companies unmet instead of only the empty company."""
         run = self.run_question("What material risk do Apple and Blank describe?")
@@ -629,14 +643,13 @@ class WholeWorkflowTests(unittest.TestCase):
         workflow = run.record["workflow"]
         expected_need = next(need for need in workflow["needs"]["items"]
                              if need["kind"] == "passage" and need["company"] == "ZZZ")
-        gap = workflow["unmet"]
+        gap = self.passage_unmet(run)
         self.assertEqual([(row["ticker"], row["need"], row["topic"]) for row in gap],
                          [("ZZZ", expected_need["id"], expected_need["topic"])])
-        self.assertEqual(self.missing_text(run), "ZZZ: " + expected_need["topic"])
+        self.assertEqual(self.passages_missing(run), "ZZZ: " + expected_need["topic"])
         silent = self.run_question("What material risk do Apple and Blank describe?", echo_gaps=False)
         self.assert_code_gaps(silent, {"ZZZ"})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_08_google_alias_and_judge_acceptance(self):
         """E: Google remains in the search topic; A with judged evidence is the run-three guard."""
         helpers = ScriptedHelpers("antitrust risk")
@@ -658,7 +671,6 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(run.record["outcome"], "answered")
         self.assertEqual(run.record["not_found"], [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_09_regional_banks_judge_acceptance(self):
         """DELIBERATE PIN for A with the judge on: the run-three regional-banks acceptance guard."""
         helpers = ScriptedHelpers("commercial real estate office loans", answer_limit=2)
@@ -671,9 +683,8 @@ class WholeWorkflowTests(unittest.TestCase):
                               ["GOOGL", "AAPL", "MSFT"])
         self.assert_citations(run, ["GOOGL", "AAPL", "MSFT"])
         self.assertEqual(run.record["not_found"], [])
-        self.assertEqual(self.missing_text(run), "(none)")
+        self.assertEqual(self.passages_missing(run), "(none)")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_10_topic_cleanup_and_code_refetch(self):
         """E and R: names remain in topics and code ENOUGH never requests Tesla's second search."""
         helpers = ScriptedHelpers("primary risk factors")
@@ -684,7 +695,6 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assert_whole_path(run)
         self.assert_topic_refetch(run)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_11_not_found_beside_a_cited_claim(self):
         """N: today's record gives the generic missing-evidence wording beside a kept citation."""
         helpers = ScriptedHelpers("primary risk factors")

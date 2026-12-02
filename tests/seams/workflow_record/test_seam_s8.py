@@ -15,6 +15,10 @@ def refs_in(record):
             for p in block["parts"] if "ref" in p]
 
 
+# The fixture store has revenue and no other key figure. Key figures are background lookups,
+# so the ones it lacks are never in the answer's missing list.
+
+
 class WorkflowRecordTests(MarketCase):
     def ask_market(self):
         records = self.root / "records"
@@ -65,7 +69,6 @@ class WorkflowRecordTests(MarketCase):
         self.assertCountEqual(refs_in(result), [h for handles in self.forward.values() for h in handles])
         self.assertEqual((result["provider_calls"], self.answer.calls), (1, 1))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_cannot_answer_carries_both_unmet_needs_to_the_saved_record(self):
         topic = "lithography shortages"
         self.helpers.needs = [need("n1", "ALP"), need("n2", "BIR", topic), need("n3", "BIR", metric="capex")]
@@ -82,12 +85,11 @@ class WorkflowRecordTests(MarketCase):
         self.assertEqual(result["reply"]["not_found"], [])
         self.assertEqual(result["not_found"], [dict(reason="no evidence served", subject="BIR", need=topic,
                                                     wording="No evidence was found for this.")])
-        fact, = [e for e in entries if e["tool"] == "get_facts"]
+        fact, = [e for e in entries if e["tool"] == "get_facts" and e["arguments"]["metric"] == "capex"]
         self.assertEqual(json.loads(fact["payload"])["items"], [])
         self.assertEqual(result["unavailable"], [dict(ticker="BIR", metric="capex", span="year", period_end=None,
                                                       status="not found in the filings searched", sequence=fact["sequence"])])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_rounds_share_one_six_passage_selection(self):
         self.helpers.needs = [need("n1", "ALP"), need("n2", "BIR", metric="revenue")]
         self.helpers.ratings = tuple((m, "related") for m, _ in RATINGS[:4]) + tuple(

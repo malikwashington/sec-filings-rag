@@ -124,11 +124,10 @@ class InterfaceTests(AskerTestCase):
         self.assertIsNone(parameters["reserved"].default)
         self.assertIs(parameters["clock"].default, time.monotonic)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_start_and_state_take_the_arguments_of_the_design(self):
         asker = asker_module().Asker
         self.assertEqual(list(inspect.signature(asker.start).parameters),
-                         ["self", "question", "scope", "submission_id"])
+                         ["self", "question", "scope", "submission_id", "rounds"])
         self.assertEqual(list(inspect.signature(asker.state).parameters), ["self", "submission_id"])
 
     def test_the_arguments_can_be_given_by_name(self):
