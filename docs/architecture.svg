@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="980" viewBox="0 0 1600 980" font-family="Helvetica, Arial, sans-serif">
+  <title>sec-filings-rag architecture: build the store, serve evidence, answer one question</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1600" height="980" fill="#FAFAF7"/>
+
+  <!-- Title and legend -->
+  <text x="40" y="42" font-size="24" font-weight="bold" fill="#1F2933">sec-filings-rag: how a question becomes a checked report</text>
+  <rect x="1150" y="22" width="26" height="20" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1186" y="38" font-size="15" fill="#3E4C59">code</text>
+  <rect x="1250" y="22" width="26" height="20" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="1286" y="38" font-size="15" fill="#3E4C59">model call (outside service)</text>
+
+  <!-- Bands -->
+  <rect x="20" y="62" width="1560" height="218" rx="8" fill="#EEF2F6"/>
+  <text x="40" y="88" font-size="16" font-weight="bold" fill="#52606D">1  BUILD THE STORE, ONCE (scripts/, filingqa load, filingqa index)</text>
+  <rect x="20" y="296" width="1560" height="252" rx="8" fill="#F2EFE9"/>
+  <text x="40" y="322" font-size="16" font-weight="bold" fill="#52606D">2  SERVE EVIDENCE (filingqa serve-mcp)</text>
+  <rect x="20" y="560" width="1560" height="400" rx="8" fill="#EDF3EE"/>
+  <text x="40" y="586" font-size="16" font-weight="bold" fill="#52606D">3  ANSWER ONE QUESTION (filingqa ask, or the page)</text>
+
+  <g fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5">
+    <!-- band 1 -->
+    <rect x="40" y="104" width="232" height="140" rx="6"/>
+    <rect x="362" y="104" width="232" height="140" rx="6"/>
+    <rect x="684" y="104" width="232" height="140" rx="6"/>
+    <rect x="1006" y="104" width="232" height="140" rx="6"/>
+    <rect x="1328" y="104" width="232" height="140" rx="6"/>
+    <!-- band 2 -->
+    <rect x="40" y="340" width="380" height="160" rx="6"/>
+    <rect x="560" y="340" width="520" height="160" rx="6"/>
+    <rect x="1220" y="340" width="340" height="160" rx="6"/>
+    <!-- band 3, code -->
+    <rect x="40" y="600" width="200" height="130" rx="6"/>
+    <rect x="40" y="770" width="200" height="100" rx="6"/>
+    <rect x="300" y="600" width="480" height="196" rx="6"/>
+    <rect x="1210" y="600" width="350" height="196" rx="6"/>
+    <rect x="1210" y="840" width="350" height="100" rx="6"/>
+    <rect x="850" y="840" width="290" height="100" rx="6"/>
+  </g>
+  <g fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5">
+    <rect x="300" y="840" width="480" height="100" rx="6"/>
+    <rect x="850" y="620" width="290" height="150" rx="6"/>
+  </g>
+
+  <!-- Box text: titles -->
+  <g font-size="18" font-weight="bold" fill="#1F2933">
+    <text x="56" y="134">Fetch</text>
+    <text x="378" y="134">Extract</text>
+    <text x="700" y="134">Check</text>
+    <text x="1022" y="134">Store (SQLite, 13 GB)</text>
+    <text x="1344" y="134">Vector index (1.9 GB)</text>
+
+    <text x="56" y="630">Company table</text>
+    <text x="56" y="370">Metrics layer, label check</text>
+    <text x="576" y="370">Tool server (MCP over HTTP)</text>
+    <text x="1236" y="370">Ledger (SQLite)</text>
+
+    <text x="56" y="800">Question</text>
+    <text x="316" y="630">Workflow, run by code</text>
+    <text x="1226" y="630">Answer checks</text>
+    <text x="1226" y="870">Answer record (JSON)</text>
+    <text x="866" y="870">Report page (web/)</text>
+    <text x="316" y="870">Helper model: Claude Opus 5.5</text>
+    <text x="866" y="650">Answering model</text>
+  </g>
+
+  <!-- Box text: details -->
+  <g font-size="15" fill="#3E4C59">
+    <text x="56" y="160" font-family="Menlo, monospace" font-size="14">fetch_filings.py</text>
+    <text x="56" y="184">10-K and 10-Q pages</text>
+    <text x="56" y="206">from sec.gov, kept with</text>
+    <text x="56" y="228">their SHA-256</text>
+
+    <text x="378" y="160" font-family="Menlo, monospace" font-size="14">extract_filing.py</text>
+    <text x="378" y="184">prose, every table cell</text>
+    <text x="378" y="206">in page order, tagged</text>
+    <text x="378" y="228">(XBRL) figures</text>
+
+    <text x="700" y="160" font-family="Menlo, monospace" font-size="14">check_extraction.py</text>
+    <text x="700" y="184">independent page reader;</text>
+    <text x="700" y="206">readings pinned by</text>
+    <text x="700" y="228">digest in audit/</text>
+
+    <text x="1022" y="160" font-family="Menlo, monospace" font-size="14">filingqa load</text>
+    <text x="1022" y="184">4,507 filings, 228 cos.</text>
+    <text x="1022" y="206">passages, cells, facts,</text>
+    <text x="1022" y="228">units, as reported</text>
+
+    <text x="1344" y="160" font-family="Menlo, monospace" font-size="14">filingqa index</text>
+    <text x="1344" y="184">voyage-4-large,</text>
+    <text x="1344" y="206">1,024 dimensions,</text>
+    <text x="1344" y="228">919,557 passages</text>
+
+    <text x="56" y="656">names, tickers, share</text>
+    <text x="56" y="678">classes, sectors:</text>
+    <text x="56" y="700">which companies a</text>
+    <text x="56" y="722">question is about</text>
+
+    <text x="56" y="396">12 tagged metrics, 5 computed</text>
+    <text x="56" y="418">by code from them</text>
+    <text x="56" y="440">a figure whose printed label</text>
+    <text x="56" y="462">does not mean the metric is</text>
+    <text x="56" y="484">withheld, with the reason</text>
+
+    <text x="576" y="396">bearer token + a key per question</text>
+    <text x="576" y="418" font-family="Menlo, monospace" font-size="14">search_text  get_facts  select_evidence</text>
+    <text x="576" y="440">results capped; every evidence item</text>
+    <text x="576" y="462">carries a handle (F-, S-, X-, C-)</text>
+    <text x="576" y="484">call and character budget per question</text>
+
+    <text x="1236" y="396">one row per call: arguments,</text>
+    <text x="1236" y="418">payload SHA-256, handles,</text>
+    <text x="1236" y="440">store and index fingerprints</text>
+    <text x="1236" y="462">committed before the result</text>
+    <text x="1236" y="484">is sent</text>
+
+    <text x="56" y="826">from the page</text>
+    <text x="56" y="848">or the command line</text>
+
+    <text x="1226" y="656">receipt: tool outputs match the</text>
+    <text x="1226" y="678">ledger by call id and digest</text>
+    <text x="1226" y="700">every handle cited was served</text>
+    <text x="1226" y="722">no typed digit, number word or</text>
+    <text x="1226" y="744">quote mark: claim rejected</text>
+    <text x="1226" y="766">figures and labels from the store</text>
+
+    <text x="1226" y="896">reply, checks, ledger, labels,</text>
+    <text x="1226" y="918">setup fingerprint, workflow rounds</text>
+
+    <text x="866" y="896">citations, sec.gov links,</text>
+    <text x="866" y="918">lineage table, CSV and graph</text>
+
+    <text x="316" y="896">needs, judge, enough: closed JSON schema;</text>
+    <text x="316" y="918">steers code only, never shown or cited</text>
+
+    <text x="866" y="676">one request per question</text>
+    <text x="866" y="698" font-family="Menlo, monospace" font-size="14">gpt-6.2-sol</text>
+    <text x="866" y="722">writes prose and handles;</text>
+    <text x="866" y="744">types no figure or quote</text>
+  </g>
+
+  <!-- Workflow step chips -->
+  <g font-size="15" text-anchor="middle">
+    <g fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.2">
+      <rect x="316" y="646" width="102" height="30" rx="15"/>
+      <rect x="538" y="646" width="102" height="30" rx="15"/>
+      <rect x="430" y="688" width="102" height="30" rx="15"/>
+      <rect x="538" y="688" width="102" height="30" rx="15"/>
+    </g>
+    <g fill="#FDF3E7" stroke="#B5651D" stroke-width="1.2">
+      <rect x="430" y="646" width="102" height="30" rx="15"/>
+      <rect x="652" y="646" width="102" height="30" rx="15"/>
+      <rect x="316" y="688" width="102" height="30" rx="15"/>
+      <rect x="652" y="688" width="102" height="30" rx="15"/>
+    </g>
+    <g fill="#1F2933">
+      <text x="367" y="666">1 resolve</text>
+      <text x="481" y="666">2 needs</text>
+      <text x="589" y="666">3 gather</text>
+      <text x="703" y="666">4 judge</text>
+      <text x="367" y="708">5 enough</text>
+      <text x="481" y="708">6 loop</text>
+      <text x="589" y="708">7 select</text>
+      <text x="703" y="708">8 answer</text>
+    </g>
+  </g>
+  <g font-size="15" fill="#3E4C59">
+    <text x="316" y="746">bounds: 2 rounds, 8 companies, $0.75, 60 s</text>
+    <text x="316" y="768">no helper model: code stands in for 2, 4, 5</text>
+  </g>
+
+  <!-- Arrows -->
+  <g stroke="#52606D" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <line x1="272" y1="174" x2="358" y2="174"/>
+    <line x1="594" y1="174" x2="680" y2="174"/>
+    <line x1="916" y1="174" x2="1002" y2="174"/>
+    <line x1="1238" y1="174" x2="1324" y2="174"/>
+
+    <line x1="1050" y1="244" x2="1050" y2="336"/>
+    <line x1="1400" y1="244" x2="1070" y2="336"/>
+
+    <line x1="1080" y1="420" x2="1216" y2="420"/>
+    <line x1="560" y1="420" x2="424" y2="420" marker-start="url(#arrow)"/>
+
+    <line x1="240" y1="665" x2="296" y2="665"/>
+    <line x1="240" y1="785" x2="296" y2="785"/>
+
+    <line x1="640" y1="600" x2="640" y2="504"/>
+    <line x1="690" y1="500" x2="690" y2="596"/>
+
+    <line x1="420" y1="796" x2="420" y2="836" marker-start="url(#arrow)"/>
+    <line x1="780" y1="695" x2="846" y2="695"/>
+    <line x1="1140" y1="695" x2="1206" y2="695"/>
+    <line x1="1390" y1="500" x2="1390" y2="596"/>
+    <line x1="1385" y1="796" x2="1385" y2="836"/>
+    <line x1="1210" y1="890" x2="1144" y2="890"/>
+  </g>
+
+  <!-- Arrow labels -->
+  <g font-size="14" fill="#323F4B" paint-order="stroke" stroke-width="5" stroke-linejoin="round">
+    <g stroke="#EEF2F6">
+      <text x="315" y="164" text-anchor="middle">raw bytes</text>
+      <text x="637" y="164" text-anchor="middle">extraction</text>
+      <text x="959" y="164" text-anchor="middle">passed</text>
+      <text x="959" y="196" text-anchor="middle">runs only</text>
+      <text x="1281" y="164" text-anchor="middle">passages</text>
+    </g>
+    <g stroke="#F2EFE9">
+      <text x="1040" y="322" text-anchor="end">passages, cells, facts</text>
+      <text x="1186" y="314">nearest passages</text>
+      <text x="1150" y="412" text-anchor="middle">every call</text>
+      <text x="492" y="412" text-anchor="middle">get_facts</text>
+      <text x="492" y="442" text-anchor="middle">value, or</text>
+      <text x="492" y="460" text-anchor="middle">a reason</text>
+      <text x="704" y="522">calls, with the question's key</text>
+      <text x="704" y="540">payloads with handles</text>
+      <text x="1402" y="530">what was served</text>
+    </g>
+    <g stroke="#EDF3EE">
+      <text x="268" y="655" text-anchor="middle">tickers</text>
+      <text x="268" y="775" text-anchor="middle">ask</text>
+      <text x="432" y="822">candidates; grades and verdicts back</text>
+      <text x="813" y="685" text-anchor="middle">evidence</text>
+      <text x="1175" y="685" text-anchor="middle">reply</text>
+      <text x="1395" y="822">claims kept and rejected</text>
+      <text x="1177" y="880" text-anchor="middle">record</text>
+    </g>
+  </g>
+</svg>
