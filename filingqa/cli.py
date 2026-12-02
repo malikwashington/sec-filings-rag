@@ -249,6 +249,28 @@ def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow
     return provider, settings, adapter
 
 
+def _workflow_error(detail: str | None, api_key: str) -> str | None:
+    if not detail:
+        return detail
+    detail = detail.replace(api_key, "[key]")[:300]
+    detail = re.sub(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", " ", detail)
+    return detail.encode("utf-8", errors="replace").decode("utf-8")
+
+
+def _log_workflow_stop(record: dict) -> None:
+    if record["status"] != "ok":
+        return
+    stop = (record.get("workflow") or {}).get("stop")
+    if isinstance(stop, dict):
+        limits = stop["limits"]
+        print(
+            f"workflow stopped at {stop['step']}: {stop['cause']} "
+            f"({stop['calls']} of {limits['max_tool_calls']} calls, "
+            f"{stop['chars']} of {limits['max_result_chars']} characters)",
+            file=sys.stderr,
+        )
+
+
 def _ask(args, *, helper_call=None) -> int:
     if (args.script is None) == (args.mode is None):
         print("give one of --script or --mode", file=sys.stderr)
@@ -329,9 +351,14 @@ def _ask(args, *, helper_call=None) -> int:
         )
         if result["status"] != "ok":
             failure = result.get("failure") or result["status"]
-            detail = adapter.last_error if live and failure == "provider_error" else None
+            if args.mode == "workflow" and result["status"] == "failed":
+                detail = _workflow_error(provider.last_error, api_key)
+            else:
+                detail = adapter.last_error if live and failure == "provider_error" else None
             print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
             return 1
+        if args.mode == "workflow":
+            _log_workflow_stop(result)
         question_id = result["question_id"]
         report = {
             "question_id": question_id,
@@ -388,6 +415,9 @@ def _serve_page(args, *, helper_call=None) -> int:
                     question, scope, submission_id, provider, args.store, page_ledger,
                     args.records, args.mcp_url, token, settings,
                 )
+                if args.mode == "workflow":
+                    _log_workflow_stop(record)
+                    return record, _workflow_error(provider.last_error, api_key)
                 return record, adapter.last_error
 
             app_options.update(
