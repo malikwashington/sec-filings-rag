@@ -1,4 +1,4 @@
-// RN42 largest-by-revenue scope wording. All inputs are saved-record data; no provider or DOM is needed.
+// RN43 largest-by-revenue scope wording. All inputs are saved-record data; no provider or DOM is needed.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
@@ -73,7 +73,7 @@ function assertEscapedText(html, expected) {
   assert.equal(decoded(html), expected);
 }
 
-describe('RN42 largest-by-revenue company scope', () => {
+describe('RN43 largest-by-revenue company scope', () => {
   test('eight kept of thirteen names the kept companies and every dropped company', () => {
     const kept = ['PFE', 'LLY', 'MRK', 'AZN', 'NVO', 'SNY', 'VRTX', 'REGN'];
     const dropped = ['JNJ', 'BMY', 'ABBV', 'AMGN', 'GILD'];
