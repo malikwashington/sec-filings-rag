@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from . import canonical, facts, search
+from . import companies as company_lookup
 
 
 @dataclass(frozen=True)
@@ -129,12 +130,34 @@ def validate(tool: str, arguments: object, names: bool = False) -> dict:
     return {**arguments, "k": k}
 
 
+def _resolve_tickers(table, inputs):
+    tickers = []
+    notes = []
+    for text in inputs:
+        match = company_lookup.lookup(table, text)
+        if match["status"] == "unknown":
+            nearest = ", ".join(
+                f'{_echo(item["ticker"])} ({_echo(item["name"])})' for item in match["nearest"]
+            ) or "none."
+            raise ToolError("unknown_company",
+                            f'No company in the corpus matches "{_echo(text)}". Nearest: {nearest}')
+        ticker, name = match["ticker"], match["name"]
+        if match["status"] == "not_in_corpus":
+            raise ToolError("not_in_corpus", f"{_echo(name)} ({_echo(ticker)}) is not in the corpus.")
+        tickers.append(ticker)
+        if text != ticker:
+            notes.append(f"{text} was read as {ticker} ({name}).")
+    return tickers, notes
+
+
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
          max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0,
-         settings: SearchSettings | None = None) -> dict:
+         settings: SearchSettings | None = None, companies=None) -> dict:
     too_small = "The empty payload exceeds max_chars"
     try:
-        validated = validate(tool, arguments)
+        validated = validate(tool, arguments, names=companies is not None)
+        if tool == "select_evidence":
+            raise ToolError("unknown_tool", f"Unknown tool {tool}")
         empty = {"items": [], "left_out": None}
         empty_exceeds_cap = len(payload(call_id, tool, empty).decode("utf-8")) > max_chars
         deadline_error = (
@@ -144,19 +167,27 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if max_seconds <= 0:
             raise ToolError(*deadline_error)
 
-        tickers = validated["tickers"]
-        placeholders = ", ".join("?" for _ in tickers)
         deadline = monotonic() + max_seconds
         db.set_progress_handler(lambda: monotonic() >= deadline, 1000)
-        known = {ticker for (ticker,) in db.execute(
-            f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
-        )}
-        for ticker in tickers:
-            if ticker not in known:
-                raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
-        for ticker in tickers:
-            if ticker not in scope.tickers:
-                raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
+        notes = []
+        if companies is None:
+            tickers = validated["tickers"]
+            placeholders = ", ".join("?" for _ in tickers)
+            known = {ticker for (ticker,) in db.execute(
+                f"SELECT DISTINCT ticker FROM filing WHERE ticker IN ({placeholders})", tickers
+            )}
+            for ticker in tickers:
+                if ticker not in known:
+                    raise ToolError("unknown_ticker", f"No filing for ticker {_echo(ticker)}")
+        elif "tickers" in validated:
+            tickers, notes = _resolve_tickers(companies, validated["tickers"])
+        else:
+            tickers = scope.tickers or None
+
+        if companies is None or scope.tickers:
+            for ticker in tickers:
+                if ticker not in scope.tickers:
+                    raise ToolError("out_of_scope", f"Ticker {_echo(ticker)} is outside the scope")
 
         if tool == "get_facts":
             metric = validated["metric"]
@@ -174,7 +205,7 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     "collapse": settings.collapse,
                     "keep": settings.keep,
                     "drop_names": settings.drop_names,
-                    "period": search.read_period(query) if settings.read_period else None,
+                    "period": search.read_period(query) if settings.read_period and tickers is not None else None,
                     "depth": settings.depth,
                     "period_window": settings.period_window,
                     "near_share": settings.near_share,
@@ -182,6 +213,8 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                     "index": settings.index,
                     "embedder": settings.embedder,
                 }
+            if companies is not None:
+                options["snippet_chars"] = validated["chars"]
             items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
     except sqlite3.OperationalError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
@@ -199,6 +232,8 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         omitted = len(items) - len(kept)
         left_out = {"items": omitted, "how": "Narrow the request."} if omitted else None
         result = {"items": kept, "left_out": left_out}
+        if notes:
+            result["note"] = notes
         if len(payload(call_id, tool, result).decode("utf-8")) <= max_chars:
             return result
         if not kept:
