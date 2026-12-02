@@ -1,4 +1,4 @@
-"""The statement title may end with a reporting period (MCA)."""
+"""ME5 recognizes statement captions and excludes reconciliation and supplemental captions."""
 import sqlite3
 import tempfile
 import unittest
@@ -14,7 +14,6 @@ MNST = "0001104659-26-020831"
 DE = "0001558370-22-018703"
 OI = "us-gaap:OperatingIncomeLoss"
 MNST_CAPTION = (
-    "See accompanying notes to consolidated financial statements. 72 Table of Contents "
     "MONSTER BEVERAGE CORPORATION AND SUBSIDIARIES CONSOLIDATED STATEMENTS OF INCOME FOR THE "
     "YEARS ENDED DECEMBER 31, 2025, 2024 AND 2023 (In Thousands, Except Per Share Amounts)"
 )
@@ -63,7 +62,7 @@ def mnst_table():
     return "<table>" + "".join(rows) + "</table>"
 
 
-def fixture_filing(accession, ticker, filed, periods, caption, table):
+def fixture_filing(accession, ticker, filed, periods, caption, table, *, registrant=None):
     contexts = "".join(
         f'<xbrli:context id="fy{end[:4]}"><xbrli:period><xbrli:startDate>{start}</xbrli:startDate>'
         f'<xbrli:endDate>{end}</xbrli:endDate></xbrli:period></xbrli:context>'
@@ -74,7 +73,7 @@ def fixture_filing(accession, ticker, filed, periods, caption, table):
             f'xmlns:iso4217="{ISO4217}" xmlns:currency="{ISO4217}" xmlns:custom="http://example.test/custom" '
             f'xmlns:us-gaap="http://fasb.org/us-gaap/2025"><body><ix:header>'
             f'{contexts}{UNIT_DECLARATIONS}{shares}</ix:header><p>{escape(caption)}</p>{table}</body></html>')
-    return make_filing(accession, ticker=ticker, registrant=ticker, filed=filed, period_end=periods[0][1],
+    return make_filing(accession, ticker=ticker, registrant=registrant or ticker, filed=filed, period_end=periods[0][1],
                        page=page.encode(), extraction=extract(page))
 
 
@@ -84,7 +83,8 @@ class OperatingIncomeTests(unittest.TestCase):
         cls.definition = facts.load_metrics(METRICS_FILE)["operating_income"]
         folder = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         periods = [(f"{year}-01-01", f"{year}-12-31") for year in (2025, 2024, 2023)]
-        mnst = fixture_filing(MNST, "MNST", "2026-02-27", periods, MNST_CAPTION, mnst_table())
+        mnst = fixture_filing(MNST, "MNST", "2026-02-27", periods, MNST_CAPTION, mnst_table(),
+                              registrant="Monster Beverage Corporation")
         de = fixture_filing(
             DE, "DE", "2022-12-15", [("2021-11-01", "2022-10-30")],
             "Segment information for the years ended October 30, 2022 and October 31, 2021",
@@ -198,6 +198,42 @@ class StatementCaptionTests(unittest.TestCase):
     def test_title_without_period(self):
         """DELIBERATE PIN. The reporting period remains optional."""
         self.assert_caption("Consolidated statements of income (in thousands)", {"income"})
+
+    def test_prose_ending_with_the_statement_title(self):
+        """DELIBERATE PIN. A caption can still end with the title after introductory prose."""
+        self.assert_caption("The statements follow. Consolidated statements of income", {"income"})
+
+    def test_title_at_start_with_period_and_units(self):
+        self.assert_caption("Statements of income for the years ended December 31, 2025 and 2024 "
+                            "(in thousands)", {"income"})
+
+    def test_title_inside_a_different_subject(self):
+        """DELIBERATE PIN. A segment caption may refer to a statement within its own subject."""
+        for caption in (
+            "Segment information comparing consolidated statements of income for the years ended December 31, 2025",
+            "Segment information from consolidated statements of income of the guarantor "
+            "for the year ended June 30, 2025",
+            "Selected figures from statements of operations for the year ended June 30, 2025",
+        ):
+            self.assert_caption(caption, set())
+
+    def test_reconciliation_and_supplemental_captions(self):
+        for qualifier in ("ReConCiLiation", "SuPpleMental"):
+            for caption in (
+                f"{qualifier} schedule for consolidated statements of income",
+                f"Consolidated statements of income ({qualifier} in thousands)",
+                f"Consolidated statements of income for the years ended December 31, 2025 ({qualifier})",
+            ):
+                self.assert_caption(caption, set())
+
+    def test_reconciliation_and_supplemental_table_rows(self):
+        for qualifier in ("RECONCILIATION", "SUPPLEMENTAL"):
+            with self.subTest(qualifier=qualifier):
+                self.db.execute("DELETE FROM cell")
+                for position, text in enumerate((qualifier, "Consolidated balance sheets")):
+                    self.db.execute("INSERT INTO cell (accession, block, row, position, text) VALUES (?, 1, 0, ?, ?)",
+                                    (MNST, position, text))
+                self.assertEqual(meaning.statements_of(self.db, MNST, 1), set())
 
     def test_notes_and_incomplete_periods(self):
         """DELIBERATE PIN. Only a title followed by a complete period can end the caption this way."""
