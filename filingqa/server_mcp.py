@@ -40,7 +40,8 @@ async def _inspect_post(receive):
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
               clock=lambda: datetime.now(timezone.utc),
-              settings: tools.SearchSettings | None = None, index_path: Path | None = None):
+              settings: tools.SearchSettings | None = None, index_path: Path | None = None,
+              companies=None, soft_stop=False, quota=False):
     fingerprint_lock = Lock()
     cached_fingerprint = None
 
@@ -91,16 +92,32 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
     setup = provenance.server_setup(settings, index_sha256)
 
     async def list_tools(_context, _params):
+        named = companies is not None
         tickers = {
             "type": "array",
             "items": {"type": "string"},
             "minItems": 1,
             "maxItems": 20,
         }
+        facts_description = "Retrieve annual or quarterly financial facts for the requested tickers and metric."
+        search_description = "Search filing passages for the requested tickers and return matching excerpts."
+        search_properties = {
+            "query": {"type": "string", "minLength": 1, "maxLength": 200},
+            "tickers": tickers,
+            "k": {"type": "integer", "minimum": 1, "maximum": 20 if named else 10, "default": 5},
+        }
+        if named:
+            tickers["items"].update(minLength=1, maxLength=100)
+            search_properties["chars"] = {"type": "integer", "minimum": 300, "maximum": 1200, "default": 300}
+            facts_description = "Retrieve annual or quarterly financial facts by ticker or company name for a metric."
+            search_description = (
+                "Search filing passages by ticker or company name and return matching excerpts. "
+                "Omit tickers to search the current scope, or the entire corpus if no company scope is set."
+            )
         return ListToolsResult(tools=[
             Tool(
                 name="get_facts",
-                description="Retrieve annual or quarterly financial facts for the requested tickers and metric.",
+                description=facts_description,
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -120,15 +137,11 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ),
             Tool(
                 name="search_text",
-                description="Search filing passages for the requested tickers and return matching excerpts.",
+                description=search_description,
                 inputSchema={
                     "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "minLength": 1, "maxLength": 200},
-                        "tickers": tickers,
-                        "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
-                    },
-                    "required": ["query", "tickers"],
+                    "properties": search_properties,
+                    "required": ["query"] if named else ["query", "tickers"],
                     "additionalProperties": False,
                 },
             ),
@@ -169,6 +182,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 handles = []
             else:
                 options = {"settings": settings} if tool == "search_text" and settings is not None else {}
+                if companies is not None:
+                    options["companies"] = companies
+                if quota:
+                    options["quota"] = quota
                 try:
                     result = tools.call(
                         db, scope, tool, arguments, call_id, max_chars=allowance, **options,
