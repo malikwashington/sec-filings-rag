@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from tests.filingqa.record import test_record_s4 as s4
-from filingqa import facts, receipt, record, search
-from filingqa.check import check
+from tests.filingqa.record import test_record_s4 as s4  # noqa: E402
+from filingqa import facts, receipt, record, search  # noqa: E402
+from filingqa.check import check  # noqa: E402
 
 ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status",
