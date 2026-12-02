@@ -453,7 +453,7 @@ class Ledger:
                     """
                     SELECT c.question_id, c.call_id, c.sequence, c.tool, c.arguments,
                            c.disposition, c.payload_sha256, p.payload, c.handles,
-                           c.store_sha256, c.admitted, c.recorded, c.index_sha256
+                           c.store_sha256, c.admitted, c.recorded, c.index_sha256, c.server_setup
                     FROM calls AS c
                     LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
                     WHERE c.question_id = ?
@@ -466,6 +466,8 @@ class Ledger:
             entry["arguments"] = json.loads(entry["arguments"])
             if entry["handles"] is not None:
                 entry["handles"] = json.loads(entry["handles"])
+            if entry["server_setup"] is not None:
+                entry["server_setup"] = json.loads(entry["server_setup"])
         return entries
 
     def reserve_submission(self, submission_id: str, question: str, scope: Scope,
