@@ -2,8 +2,10 @@ import json
 import os
 import re
 import time
+from concurrent.futures import Future
 from hashlib import sha256
-from urllib.error import HTTPError
+from threading import Thread
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import numpy as np
@@ -44,10 +46,10 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _http_transport(url, headers, body):
+def _http_transport(url, headers, body, *, timeout=30):
     request = Request(url, data=body, headers=headers, method="POST")
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=30) as response:
+        with build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
             return response.status, response.read()
     except HTTPError as error:
         with error:
@@ -61,6 +63,7 @@ class _HTTPEmbedder:
         self._key = None
 
     def embed(self, texts, kind) -> np.ndarray:
+        deadline = time.monotonic() + 8 if kind == "query" else None
         rows = np.empty((len(texts), self.dims), dtype=np.float32)
         if len(texts) == 0:
             return rows
@@ -79,20 +82,54 @@ class _HTTPEmbedder:
             text = text or " "
             if batch and (len(batch) == self._max_inputs
                           or characters + len(text) > self._max_characters):
-                self._embed_batch(batch, kind, headers, rows[start:index])
+                self._embed_batch(batch, kind, headers, rows[start:index], deadline)
                 start = index
                 batch = []
                 characters = 0
             batch.append(text)
             characters += len(text)
-        self._embed_batch(batch, kind, headers, rows[start:])
+        self._embed_batch(batch, kind, headers, rows[start:], deadline)
         return rows
 
-    def _embed_batch(self, batch, kind, headers, rows):
-        body = canonical(self._payload(batch, kind))
-        for attempt in range(self._retries + 1):
+    def _query_request(self, headers, body, deadline):
+        timeout = min(5, deadline - time.monotonic())
+        if timeout <= 0:
+            raise EmbedError("embedding network error")
+        result = Future()
+
+        def request():
             try:
-                status, response = self._transport(self._endpoint, headers, body)
+                args = (self._endpoint, headers, body)
+                if self._transport is _http_transport:
+                    response = self._transport(*args, timeout=timeout)
+                else:
+                    response = self._transport(*args)
+                result.set_result(response)
+            except BaseException as error:
+                result.set_exception(error)
+
+        # Socket timeouts alone cannot bound DNS resolution or a slow response body.
+        Thread(target=request, daemon=True).start()
+        try:
+            return result.result(timeout=max(0, min(timeout, deadline - time.monotonic())))
+        except URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise EmbedError("embedding network error") from None
+            raise
+        except TimeoutError:
+            raise EmbedError("embedding network error") from None
+
+    def _embed_batch(self, batch, kind, headers, rows, deadline=None):
+        if kind == "query" and deadline is None:
+            deadline = time.monotonic() + 8
+        body = canonical(self._payload(batch, kind))
+        retries = 2 if kind == "query" else self._retries
+        for attempt in range(retries + 1):
+            try:
+                if deadline is None:
+                    status, response = self._transport(self._endpoint, headers, body)
+                else:
+                    status, response = self._query_request(headers, body, deadline)
             except OSError:
                 status = None
 
@@ -100,11 +137,13 @@ class _HTTPEmbedder:
                 self._read_vectors(response, rows)
                 return
             retryable = status is None or status == 429 or 500 <= status < 600
-            if not retryable or attempt == self._retries:
+            delay = min(2 ** attempt, 30)
+            if (not retryable or attempt == retries
+                    or (deadline is not None and time.monotonic() + delay >= deadline)):
                 if status is None:
                     raise EmbedError("embedding network error")
                 raise EmbedError(f"embedding HTTP status {status}")
-            self._sleeper(min(2 ** attempt, 30))
+            self._sleeper(delay)
 
     def _read_vectors(self, response, rows):
         try:
@@ -143,7 +182,7 @@ class OpenAIEmbedder(_HTTPEmbedder):
     _key_strip = None
     _max_inputs = 256
     _max_characters = 250_000
-    _retries = 5
+    _retries = 8
 
     def _payload(self, batch, kind):
         return {"model": self.name, "dimensions": self.dims, "input": batch}
