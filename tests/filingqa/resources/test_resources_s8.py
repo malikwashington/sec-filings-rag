@@ -381,10 +381,10 @@ class WorkflowTests(unittest.TestCase):
             (("needs",), [[], [met], [met, need]], [None, need, [1], [None], [met, dict(need, id=2)]]),
             (("verdict",), ["enough", "cannot_answer"], ["retry"]),
             (("needs", 0, "id"), ["n2"], [None, 1, []]),
-            (("needs", 0, "state"), ["partly"], ["met", "unmet", None, 5]),
-            (("needs", 0, "next"), other_actions, [[], "give_up", 0]),
+            (("needs", 0, "state"), ["partly", "met"], ["unmet", None, 5]),
+            (("needs", 0, "next"), [None, *other_actions], [[], "give_up", 0]),
             (("needs", 0, "next", "value"), ["x", "x" * 81], [False, 2, [], {}]),
-            (("needs", 1, "next"), [], [action, *other_actions]),
+            (("needs", 1, "next"), [action, *other_actions], []),
         ], {
             ("verdict",): ["enough", "gather_more", "cannot_answer"],
             ("needs", 0, "state"): ["met", "partly", "not_met"],
