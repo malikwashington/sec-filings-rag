@@ -61,8 +61,13 @@ async function submit(event) {
   formChanged();
   if (state !== 'ready') return;
 
+  const tab = window.open('', '_blank');
   setSubmitting(true);
   try {
+    if (tab) {
+      tab.document.write('<!doctype html><title>Filing QA report</title><p>Working on your question…</p>');
+      tab.document.close();
+    }
     const body = buildAskBody(readForm(), crypto.randomUUID());
     const accepted = await fetchJson('/api/ask', {
       method: 'POST',
@@ -78,12 +83,21 @@ async function submit(event) {
       if (poll.status === 'pending') transition({ ...poll, type: 'poll' }, poll);
     } while (poll.status === 'pending');
 
-    if (poll.question_id) {
-      location.assign(reportAddress(poll.question_id));
+    if (poll.status === 'done' && poll.question_id) {
+      const address = new URL(reportAddress(poll.question_id), location.href).href;
+      if (tab && !tab.closed) {
+        tab.location.href = address;
+      } else {
+        location.assign(reportAddress(poll.question_id));
+      }
+      state = 'ready';
+      status.textContent = statusWords(state);
       return;
     }
+    if (tab && !tab.closed) tab.close();
     transition({ ...poll, type: 'poll' }, poll);
   } catch (error) {
+    if (tab && !tab.closed) tab.close();
     transition({ type: 'request_failed' }, error);
   } finally {
     setSubmitting(false);
