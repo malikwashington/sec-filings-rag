@@ -3,6 +3,7 @@ import sqlite3
 from time import monotonic
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 from . import canonical, facts, search
 from . import companies as company_lookup
@@ -33,13 +34,14 @@ class ToolError(Exception):
     code: str
     message: str
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, details: dict | None = None) -> None:
         message = re.sub(r"[\ud800-\udfff]", "\ufffd", message)
         if len(message) > 200:
             message = message[:199] + "…"
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details
 
 
 def _echo(value: str) -> str:
@@ -195,7 +197,10 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                 items = facts.get_facts(db, tickers, metric, validated["span"],
                                         validated["period_end"], scope.forms)
             except ValueError as error:
-                raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
+                metrics_path = Path(__file__).with_name("resources") / "metrics.json"
+                available = list(facts.load_metrics(metrics_path))
+                raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}",
+                                details={"available": available}) from error
         else:
             query = validated["query"]
             options = {}
