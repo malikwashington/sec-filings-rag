@@ -692,6 +692,41 @@ function renderAnswer(record, cited) {
   return sections + companySections.join("");
 }
 
+function reportCompanyScope(record) {
+  const given = record.scope.tickers;
+  if (given.length) return { companies: given.join(", ") };
+
+  const scope = record.workflow?.scope;
+  if (!scope) {
+    const named = (record.resolution?.companies ?? []).map(({ ticker }) => ticker);
+    return { companies: named.length ? `${named.join(", ")} (named in the question)` : "every company in the corpus" };
+  }
+
+  const { tickers, how } = scope;
+  const chosen = tickers.join(", ");
+  const sectors = record.resolution?.sectors ?? [];
+  const labels = sectors.map(({ label }) => label).join(", ");
+  if (how === "resolved") return { companies: `${chosen} (named in the question)` };
+  if (how === "proposed") return { companies: `${chosen} (proposed by the needs step)` };
+  if (how === "sector") {
+    const sector = labels || (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
+    return { companies: `${chosen} (sector${sector ? ` ${sector}` : ""})` };
+  }
+  if (how === "candidate_search") {
+    if (!sectors.length) return { companies: `${chosen} (chosen by candidate search)` };
+    const members = sectors.flatMap(({ tickers }) => tickers)
+      .filter((ticker, index, all) => all.indexOf(ticker) === index);
+    const unsearched = members.filter((ticker) => !tickers.includes(ticker));
+    return {
+      companies: `${chosen} (the ${tickers.length} companies with most matches of ${members.length} in ${labels})`,
+      notice: unsearched.length
+        ? `${unsearched.length} more ${unsearched.length === 1 ? "company in this sector was" : "companies in this sector were"} not searched: ${unsearched.join(", ")}.`
+        : "",
+    };
+  }
+  return { companies: chosen };
+}
+
 export function renderBody(record) {
   const legacy = renderReport(record);
   if (legacy.startsWith('<p class="error">')) return legacy;
@@ -701,9 +736,11 @@ export function renderBody(record) {
     const failed = status === "failed";
     const badge = failed ? "failed" : outcome;
     const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
+    const { companies, notice } = reportCompanyScope(record);
     const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
-      + `<p>Companies: ${escape(scope.tickers.join(", "))} · Filings: ${escape(scope.forms.join(", "))}`
+      + `<p>Companies: ${escape(companies)} · Filings: ${escape(scope.forms.join(", "))}`
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
+      + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
     const lookup = renderLookup(record);
     if (failed) {
