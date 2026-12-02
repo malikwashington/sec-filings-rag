@@ -91,8 +91,9 @@ describe('RN43 largest-by-revenue company scope', () => {
   test('eight kept of nine has a one-ticker notice', () => {
     const kept = ['PFE', 'LLY', 'MRK', 'AZN', 'NVO', 'SNY', 'VRTX', 'REGN'];
     const record = largestRecord(kept, ['JNJ']);
+    record.workflow.scope.largest.missing = [{ ticker: 'JNJ', why: 'no_value' }];
     assert.equal(companies(record),
-      `${kept.join(', ')} (the 8 largest of 9 companies in Pharmaceuticals by latest annual revenue)`);
+      `${kept.join(', ')} (the 8 largest of 9 companies in Pharmaceuticals, ranked by latest annual revenue; no revenue found for: JNJ)`);
     assertNotice(record, 'Not included: JNJ.');
   });
 
