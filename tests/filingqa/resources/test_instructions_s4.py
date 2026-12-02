@@ -119,8 +119,8 @@ ASK_PATTERN = re.compile(r"(?: |\n  |\n- )" + wrapped_sentence(ASK_BY_NAME))
 
 
 class FileTests(unittest.TestCase):
-    def test_the_file_holds_exactly_the_two_s3_versions_and_the_two_s4_versions(self):
-        self.assertEqual(set(load(self)), {"s3-1", "s3-1r", "s4-1", "s4-1r"})
+    def test_the_file_holds_exactly_the_s3_s4_and_s8_versions(self):
+        self.assertEqual(set(load(self)), {"s3-1", "s3-1r", "s4-1", "s4-1r", "s8-1", "s8-1r", "s8-1w"})
 
     def test_each_s4_version_has_exactly_mode_and_text_and_its_own_mode(self):
         instructions = load(self)
