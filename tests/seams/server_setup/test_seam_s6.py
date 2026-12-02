@@ -60,7 +60,9 @@ class ServerSetupRoundTripTests(SetupCase):
         if unmatched:
             server = dict.fromkeys(server)
             errors = dict.fromkeys(server, "a tool call carried no server setup")
-        setup = expected_setup({**asking_parts(ASK_SETTINGS, sent_schema, self.store), **server}, errors)
+        asking = asking_parts(ASK_SETTINGS, sent_schema, self.store)
+        asking["source_digests_sha256"] = None
+        setup = expected_setup({**asking, **server}, errors)
         accession, url, document, extraction = self.filing_row
         source = {"accession": accession, "sec_url": url, "document_sha256": document,
                   "document_canonical_sha256": None, "extraction_sha256": extraction, "fetched_at": None, "fetched_at_basis": None,
