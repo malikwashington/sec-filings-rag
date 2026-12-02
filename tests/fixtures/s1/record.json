@@ -86,6 +86,7 @@
         {"text": "The company describes its exposure: "},
         {"ref": "S-0001045810-26-000021/12@36899-37199", "rendered": {
           "kind": "text",
+          "company": "NVDA",
           "quote": "Export control restrictions have affected, and may continue to affect our ability to serve certain customers and markets. These restrictions could adversely affect our business and operating results, and additional restrictions could increase these risks and limit product demand in affected markets.",
           "context": "Risk factors. Export control restrictions have affected, and may continue to affect our ability to serve certain customers and markets. These restrictions could adversely affect our business and operating results, and additional restrictions could increase these risks and limit product demand in affected markets. Management continues to monitor developments.",
           "accession": "0001045810-26-000021",
