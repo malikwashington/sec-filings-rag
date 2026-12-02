@@ -9,6 +9,7 @@ from filingqa.tools import Scope
 
 ANSWER = "gpt-6.2-sol"
 HELPER = "claude-opus-5-5"
+NO_EMBEDDINGS = {"provider": "voyage", "model": "voyage-4-large", "calls": 0, "tokens": 0, "cost_usd": "0"}
 NO_HELPERS = {
     "provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {},
 }
@@ -48,7 +49,6 @@ def saved_response():
 
 
 class RecordCostTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_saved_two_round_cost_block(self):
         cost = build(saved_response())["cost"]
         self.assertEqual(cost, {
@@ -61,18 +61,18 @@ class RecordCostTests(unittest.TestCase):
                     "enough": {"calls": 2, "cost_usd": "0.0537"},
                 },
             },
-            "total_usd": "0.217154", "mismatch": None,
+            "embeddings": NO_EMBEDDINGS, "total_usd": "0.217154", "total_excludes": [], "mismatch": None,
         })
         for row in (cost["answer"], cost["helpers"], *cost["helpers"]["by_step"].values()):
             self.assertIs(type(row["calls"]), int)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_no_workflow(self):
         response = {"usage": {"cost_usd": "0.001200"}}
         self.assertEqual(build(response, model="another-answer-model")["cost"], {
             "answer": {"provider": "openai", "model": "another-answer-model",
                        "calls": 1, "cost_usd": "0.001200"},
-            "helpers": NO_HELPERS, "total_usd": "0.001200", "mismatch": None,
+            "helpers": NO_HELPERS, "embeddings": NO_EMBEDDINGS, "total_usd": "0.001200",
+            "total_excludes": [], "mismatch": None,
         })
 
     def test_workflow_with_only_placeholders(self):
@@ -120,11 +120,11 @@ class RecordCostTests(unittest.TestCase):
                 self.assertEqual(cost["helpers"]["cost_usd"], "0.1874")
                 self.assertIsNone(cost["total_usd"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_failed_record_without_response(self):
         self.assertEqual(build(None, failure="store_unavailable", provider_calls=0)["cost"], {
             "answer": {"provider": "openai", "model": ANSWER, "calls": 1, "cost_usd": None},
-            "helpers": NO_HELPERS, "total_usd": None, "mismatch": None,
+            "helpers": NO_HELPERS, "embeddings": NO_EMBEDDINGS, "total_usd": None,
+            "total_excludes": [], "mismatch": None,
         })
 
     def test_failed_record_with_costs_already_incurred(self):
@@ -152,6 +152,26 @@ class RecordCostTests(unittest.TestCase):
         cost = build(response)["cost"]
         self.assertEqual(cost["helpers"]["cost_usd"], "0.1874")
         self.assertEqual(cost["total_usd"], "0.217154")
+        # Nothing was reported to compare the step sum with, so there is no mismatch.
+        self.assertIsNone(cost["mismatch"])
+
+    def test_null_workflow_cost_is_not_a_mismatch(self):
+        response = saved_response()
+        response["workflow"]["cost_usd"] = None
+        cost = build(response)["cost"]
+        self.assertIsNone(cost["mismatch"])
+        self.assertEqual(cost["helpers"]["cost_usd"], "0.1874")
+
+    def test_answer_model_chosen_only_in_the_provider_adapter(self):
+        """The request never names a model, so the record cannot either; the cost is still counted."""
+        built = build_record(
+            "What did the companies report?", "q-cost", Scope(("AAPL",), ("10-K",)),
+            {}, saved_response(), "ok", None, [], {}, None, None, datetime(2026, 12, 2, tzinfo=UTC),
+        )
+        self.assertIsNone(built["model"])
+        self.assertEqual(built["cost"]["answer"],
+                         {"provider": "openai", "model": None, "calls": 1, "cost_usd": "0.029754"})
+        self.assertEqual(built["cost"]["total_usd"], "0.217154")
 
     def test_models_follow_calls_across_rounds(self):
         response = saved_response()
