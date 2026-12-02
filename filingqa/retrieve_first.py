@@ -3,12 +3,13 @@ import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from importlib.resources import files
 
-from . import companies, standin
+from . import companies, model_steps, standin
+from .facts import load_metrics
 from .search import query_words, read_period
 
 
@@ -212,10 +213,21 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
     return actions
 
 
-def _gather_batches(state, round_state, actions, tool, bounds):
+def _last_sequence(state):
     # The MCP item ID is unrelated to the ledger's sequence.
     previous = [row for rnd in state["rounds"] for row in rnd["actions"]]
-    sequence = max((row["sequence"] or 0 for row in previous + state["selected"]), default=0)
+    return max((row["sequence"] or 0 for row in previous + state["selected"]), default=0)
+
+
+def _call_sequence(result, previous):
+    if result["status"] != "completed" and result["error"]["code"] in {"refused", "budget_spent"}:
+        return None
+    return previous + 1
+
+
+def _gather_batches(state, round_state, actions, tool, bounds):
+    sequence = _last_sequence(state)
+    fact_calls = state.get("_fact_calls")
     topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
     limit = min(bounds.candidates, 20)
     admitted = Counter()
@@ -226,10 +238,12 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     for action in actions:
         _, result = standin.run_calls(tool, [action])
         completed = result["status"] == "completed"
-        refused = not completed and result["error"]["code"] in {"refused", "budget_spent"}
-        if not refused:
-            sequence += 1
-        round_state["actions"].append({**action, "sequence": None if refused else sequence})
+        admitted_sequence = _call_sequence(result, sequence)
+        if admitted_sequence is not None:
+            sequence = admitted_sequence
+        round_state["actions"].append({**action, "sequence": admitted_sequence})
+        if fact_calls is not None and action["tool"] == "get_facts":
+            fact_calls.append((action, result))
         if not completed or action["tool"] != "search_text" or action["need"] is None:
             continue
 
@@ -270,7 +284,8 @@ def _unscored_batch(passages, reason):
 
 
 def run_round(state, actions, tool, judge_call, bounds):
-    started = time.monotonic()
+    clock = state.get("_clock", time.monotonic)
+    started = clock()
     rounds = state["rounds"]
     if not rounds or "enough" in rounds[-1]:
         rounds.append({"n": len(rounds) + 1, "actions": [], "judged": []})
@@ -304,7 +319,7 @@ def run_round(state, actions, tool, judge_call, bounds):
             estimate = _judge_estimate(model, rubric, topic, passages) if model != "none" else 0
             if len(pending) == 4 or (pending and cost + reserved + estimate > ceiling):
                 collect()
-            expired = state["seconds"] + (time.monotonic() - started) >= bounds.seconds
+            expired = state["seconds"] + (clock() - started) >= bounds.seconds
             if expired or cost + estimate > ceiling:
                 collect()
                 round_state["judged"].append({**row, **_unscored_batch(passages, "bounds")})
@@ -315,16 +330,12 @@ def run_round(state, actions, tool, judge_call, bounds):
                 pending.append((row, executor.submit(judge_call, ticker, topic, passages)))
                 reserved += estimate
         collect()
-    state["seconds"] += time.monotonic() - started
+    state["seconds"] += clock() - started
     return state
 
 
-def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]:
-    if not tickers or max_calls < 1:
-        return []
-
+def _mentioned_metrics(question, metrics):
     folded = question.casefold()
-    span = "quarter" if _QUARTER.search(folded) else "year"
     matches = []
     for metric in metrics:
         name = metric.replace("_", " ").casefold()
@@ -346,13 +357,19 @@ def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]
         )
     }
 
-    calls = []
-    for metric, positions in matches:
-        if positions & longest_positions:
-            calls.extend(
-                {"tool": "get_facts", "arguments": {"tickers": [ticker], "metric": metric, "span": span}}
-                for ticker in tickers
-            )
+    return [metric for metric, positions in matches if positions & longest_positions]
+
+
+def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]:
+    if not tickers or max_calls < 1:
+        return []
+
+    span = "quarter" if _QUARTER.search(question.casefold()) else "year"
+    calls = [
+        {"tool": "get_facts", "arguments": {"tickers": [ticker], "metric": metric, "span": span}}
+        for metric in _mentioned_metrics(question, metrics)
+        for ticker in tickers
+    ]
 
     query = _every_word_query(question, tickers) if all_words else question[:200]
     if query or not all_words:
@@ -407,3 +424,194 @@ class RetrieveFirstProvider:
             if isinstance(item, dict) and item.get("type") == "message"
         ]
         return {"output": [*output, *messages], "usage": response.get("usage")}
+
+
+_SCOPE_SUFFIX = re.compile(
+    r"\n\nCompanies in scope: ([^\n]*)\.\nForms in scope: ([^\n]*)\.\Z"
+)
+_GRADE_ORDER = {"answers": 0, "part": 1, "related": 2, "unscored": 3}
+
+
+def _code_needs(question, period, tickers, table):
+    metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
+    mentioned = _mentioned_metrics(question, metrics)
+    words = query_words(question)
+    items = []
+    for ticker in tickers:
+        name = companies.lookup(table, ticker).get("name", "")
+        excluded = set(query_words(name)) | {ticker.lower()}
+        remaining = [word for word in words if word not in excluded]
+        topic = " ".join(remaining) if remaining != words else question
+        items.append({
+            "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
+            "topic": topic, "metric": None, "period": period,
+        })
+        for metric in mentioned:
+            kind = "calculated" if metrics[metric]["kind"] == "calculated" else "fact"
+            items.append({
+                "id": f"n{len(items) + 1}", "kind": kind, "company": ticker,
+                "topic": None, "metric": metric, "period": period,
+            })
+    return items
+
+
+def _code_enough(state, fact_calls):
+    round_state = state["rounds"][-1]
+    need_by_sequence = {row["sequence"]: row["need"] for row in round_state["actions"]}
+    grades = {}
+    for batch in round_state["judged"]:
+        key = need_by_sequence[batch["sequence"]], batch["ticker"]
+        grades.setdefault(key, set()).update(row["grade"] for row in batch["grades"])
+    valued = {
+        (action["need"], item["ticker"])
+        for action, result in fact_calls if result["status"] == "completed"
+        for item in json.loads(result["output"])["items"]
+        if item.get("value") is not None
+    }
+
+    rows = []
+    for need in state["needs"]["items"]:
+        tickers = state["scope"]["tickers"] if need["company"] == "each" else [need["company"]]
+        for ticker in tickers:
+            key = need["id"], ticker
+            grades_seen = grades.get(key, set())
+            if key in valued or grades_seen & {"answers", "part"}:
+                outcome = "met"
+            elif "related" in grades_seen:
+                outcome = "partly"
+            else:
+                outcome = "not_met"
+                state["unmet"].append({
+                    "need": need["id"], "ticker": ticker,
+                    "topic": need["topic"], "metric": need["metric"],
+                })
+            rows.append({"id": need["id"], "state": outcome, "next": None})
+    verdict = "gather_more" if state["unmet"] else "enough"
+    round_state["enough"] = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
+    if state["stopped"] is None:
+        state["stopped"] = "nothing_new" if state["unmet"] else "enough"
+
+
+def _select_calls(state, tool, bounds):
+    forwarded = {}
+    for round_state in state["rounds"]:
+        for batch in round_state["judged"]:
+            grades = {row["handle"]: row["grade"] for row in batch["grades"]}
+            ranked = forwarded.setdefault(batch["ticker"], [])
+            ranked.extend((_GRADE_ORDER[grades[handle]], handle) for handle in batch["forward"])
+
+    results = []
+    for ticker in state["scope"]["tickers"]:
+        ranked = sorted(forwarded.get(ticker, ()), key=lambda row: row[0])
+        handles = list(dict.fromkeys(handle for _, handle in ranked))[:min(bounds.per_company, 6)]
+        if handles:
+            action = {"tool": "select_evidence", "arguments": {"handles": handles}}
+            _, result = standin.run_calls(tool, [action])
+            sequence = _call_sequence(result, _last_sequence(state))
+            state["selected"].append({"ticker": ticker, "sequence": sequence, "handles": handles})
+            results.append((ticker, result))
+    return results
+
+
+class WorkflowProvider:
+    def __init__(self, inner, table, helpers, settings):
+        self.inner = inner
+        self.table = table
+        self.helpers = helpers
+        self.settings = settings
+
+    @property
+    def last_error(self):
+        return self.inner.last_error
+
+    @property
+    def calls(self):
+        return self.inner.calls
+
+    def create_response(self, request):
+        clock = self.settings.get("clock", time.monotonic)
+        started = clock()
+        given_input = request["input"]
+        suffix = _SCOPE_SUFFIX.search(given_input)
+        question = given_input[:suffix.start()] if suffix else given_input
+        given, forms = [], []
+        if suffix:
+            scope_line, forms_line = suffix.groups()
+            if not scope_line.startswith("every company in the corpus") and not scope_line.endswith(
+                "(chosen by the workflow from the question)"
+            ):
+                given = scope_line.split(", ") if scope_line else []
+            forms = forms_line.split(", ") if forms_line else []
+
+        state = new_state(question, given, forms)
+        settings = state["settings"]
+        bounds = self.settings.get("bounds", {})
+        if not isinstance(bounds, Bounds):
+            bounds = replace(Bounds(), **bounds)
+        bounds = replace(bounds, candidates=self.settings.get("candidates", bounds.candidates))
+        settings["bounds"].update({name: getattr(bounds, name) for name in settings["bounds"]})
+        settings["candidates"] = bounds.candidates
+        for name in ("needs_model", "judge_model", "enough_model"):
+            settings[name] = self.settings.get(name, settings[name])
+
+        resolution = companies.resolve(self.table, question)
+        period = read_period(question)
+        resolution.update(question=question, period=period)
+        needs = state["needs"]
+        scope = state["scope"]
+        tickers, _ = _gather_scope(scope, needs, resolution, self.table)
+        needs["items"] = _code_needs(question, period, list(dict.fromkeys(tickers))[:min(bounds.companies, 8)], self.table)
+        actions = gather_actions(state, needs, resolution, self.table, bounds)
+        tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
+        if actions and actions[0]["need"] is None:
+            action = actions[0]
+            _, result = standin.run_calls(tool, [action])
+            sequence = _call_sequence(result, _last_sequence(state))
+            state["rounds"].append({"n": 1, "actions": [{**action, "sequence": sequence}], "judged": []})
+            items = json.loads(result["output"])["items"] if result["status"] == "completed" else []
+            scope["candidates"] = candidate_scope(items, None)
+            tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
+            needs["items"] = _code_needs(question, period, tickers, self.table)
+            actions = gather_actions(state, needs, resolution, self.table, bounds)
+
+        def judge_call(ticker, topic, passages):
+            company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
+            rubric = _WORKFLOW["rubrics"][settings["rubrics"]["judge"]]
+            return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
+
+        fact_calls = []
+        state.update(_fact_calls=fact_calls, _clock=clock, seconds=clock() - started)
+        run_round(state, actions, tool, judge_call, bounds)
+        del state["_fact_calls"], state["_clock"]
+        _code_enough(state, fact_calls)
+        evidence = _select_calls(state, tool, bounds)
+        evidence.extend((action["arguments"]["tickers"][0], result) for action, result in fact_calls)
+        names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
+        if suffix and not given:
+            chosen = ", ".join(f"{ticker} ({name})" for ticker, name in names.items())
+            chosen = f"{chosen} (chosen by the workflow from the question)" if chosen else "every company in the corpus"
+            given_input = f"{question}\n\nCompanies in scope: {chosen}.\nForms in scope: {', '.join(forms)}."
+        blocks = [given_input]
+        for ticker, name in names.items():
+            calls = [result for owner, result in evidence if owner == ticker and result["status"] == "completed"]
+            blocks.append("\n".join([
+                f"Evidence for {name} ({ticker}):",
+                *(f"call {number}: {item['name']} {item['arguments']}\n{item['output']}"
+                  for number, item in enumerate(calls, 1)),
+            ]))
+        missing = [f"{row['ticker']}: {row['topic'] or row['metric']}" for row in state["unmet"]]
+        blocks.append("\n".join([
+            "Not found in the filings searched (say so; do not fill these):", *(missing or ["(none)"]),
+        ]))
+
+        inner_request = request.copy()
+        del inner_request["tools"]
+        inner_request["input"] = "\n\n".join(blocks)
+        state["seconds"] = clock() - started
+        response = self.inner.create_response(inner_request)
+        messages = [
+            item for item in response["output"]
+            if isinstance(item, dict) and item.get("type") == "message"
+        ]
+        return {"output": [*(result for _, result in evidence), *messages],
+                "usage": response.get("usage"), "workflow": state}
