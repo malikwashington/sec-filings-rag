@@ -90,9 +90,11 @@ def cited_record(db, store_hash, **keywords):
 
 def store_sources(db):
     rows = db.execute("SELECT accession, sec_url, page_sha256, extraction_sha256 FROM filing")
-    return {acc: {"accession": acc, **dict(zip(STORE_FIELDS, fields)),
-                  "fetched_at": None, "fetched_at_basis": None, "errors": {"fetched_at": FETCH_REASON}}
-            for acc, *fields in rows}
+    return {acc: {"accession": acc, "sec_url": url, "document_sha256": served,
+                  "document_canonical_sha256": None, "extraction_sha256": extraction,
+                  "fetched_at": None, "fetched_at_basis": None,
+                  "errors": {"fetched_at": FETCH_REASON, "document_canonical_sha256": "no source digests given"}}
+            for acc, url, served, extraction in rows}
 
 
 def expected_s4b_record(args, filings):
@@ -174,7 +176,7 @@ class RecordReportFrontS6Tests(unittest.TestCase):
             lookup.execute("DELETE FROM filing WHERE accession=?", (G_K,))
             sources = provenance.sources(lookup, sections, None)
         missing = {**filings[G_K], **dict.fromkeys(STORE_FIELDS),
-                   "errors": {"fetched_at": FETCH_REASON, **dict.fromkeys(STORE_FIELDS, "not in the store")}}
+                   "errors": {**filings[G_K]["errors"], **dict.fromkeys(STORE_FIELDS, "not in the store")}}
         self.assertEqual(sources, [filings[N_OLD], filings[N_Q], missing])
 
     def test_missing_field_preserves_other_source_values(self):
