@@ -1,6 +1,7 @@
 """COH builds spelling vocabularies from an already-loaded catalog."""
 import copy
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from filingqa import companies
@@ -38,6 +39,21 @@ class SpellingNamesTests(unittest.TestCase):
             with self.subTest(resolution=resolution):
                 self.assertEqual(companies.spelling_names(self.table, resolution),
                                  {"scope": {}, "known": self.known})
+
+    def test_first_catalog_row_supplies_words_for_a_shared_ticker(self):
+        summit = entry(20, "DUP", "Summit", ["highlands"], *BANK, former=("Ridgeway",))
+        alpine = entry(10, "DUP", "Alpine", ["foothills"], *BANK, former=("Lowland",))
+        known = ["alpine", "foothills", "highlands", "lowland", "ridgeway", "summit"]
+        for first, second, scoped in (
+            (summit, alpine, ["highlands", "ridgeway", "summit"]),
+            (alpine, summit, ["alpine", "foothills", "lowland"]),
+        ):
+            with self.subTest(first=first["name"]):
+                table = replace(self.table, companies=(first, second), stored=frozenset({"DUP"}),
+                                aliases={**self.table.aliases, "names": {}})
+                resolution = {"companies": [{"ticker": "DUP", "name": second["name"]}]}
+                self.assertEqual(companies.spelling_names(table, resolution),
+                                 {"scope": {"DUP": scoped}, "known": known})
 
     def test_repeat_calls_are_pure_and_use_only_the_given_table(self):
         resolution = {"companies": [{"ticker": "ES", "name": "Eversource"}]}
