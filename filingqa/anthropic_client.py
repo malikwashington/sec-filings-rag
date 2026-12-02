@@ -10,10 +10,50 @@ def _read_json(data):
     return json.loads(data, parse_constant=_reject_json_constant)
 
 
-def _score(response, result):
+_JSON_TYPES = {
+    "object": (dict,),
+    "array": (list,),
+    "string": (str,),
+    "boolean": (bool,),
+    "null": (type(None),),
+    "integer": (int,),
+    "number": (int, float),
+}
+
+
+def _matches_shape(value, schema):
+    if isinstance(schema, bool):
+        return schema
+    types = schema.get("type", ())
+    if isinstance(types, str):
+        types = (types,)
+    if types and not any(type(value) in _JSON_TYPES[kind] for kind in types):
+        return False
+    if "const" in schema and value != schema["const"]:
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    if isinstance(value, dict):
+        properties = schema.get("properties", {})
+        if not all(key in value for key in schema.get("required", ())):
+            return False
+        additional = schema.get("additionalProperties", True)
+        if not all(_matches_shape(item, properties.get(key, additional))
+                   for key, item in value.items()):
+            return False
+    if isinstance(value, list) and "items" in schema:
+        if not all(_matches_shape(item, schema["items"]) for item in value):
+            return False
+    if "if" in schema:
+        branch = "then" if _matches_shape(value, schema["if"]) else "else"
+        return _matches_shape(value, schema.get(branch, True))
+    return True
+
+
+def _score(response, schema, result):
     try:
         reply = _read_json(response)
-    except ValueError:
+    except (ValueError, RecursionError):
         return
     if not isinstance(reply, dict):
         return
@@ -36,9 +76,12 @@ def _score(response, result):
         and isinstance(block.get("text"), str)
     )
     try:
-        result["value"] = _read_json(text)
-    except ValueError:
+        value = _read_json(text)
+        if not _matches_shape(value, schema):
+            return
+    except (ValueError, RecursionError):
         return
+    result["value"] = value
     result["status"] = "ok"
     result["reason"] = None
 
@@ -82,7 +125,7 @@ def call(
         if status == 200:
             result["status"] = "unscored"
             result["reason"] = "Unreadable Messages reply"
-            _score(response, result)
+            _score(response, schema, result)
         else:
             result["reason"] = f"HTTP {status}"
     result["seconds"] = clock() - started
