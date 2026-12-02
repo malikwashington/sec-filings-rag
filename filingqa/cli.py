@@ -245,7 +245,24 @@ def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
     elif args.mode == "workflow":
         settings.update(per_call=per_call, retrieve=retrieve, budget=budget, quota=False)
-        provider = retrieve_first.WorkflowProvider(adapter, table, helpers, {**options, "budget": budget})
+
+        def latest(tickers, form):
+            with closing(store.open_store(args.store)) as db:
+                return search.latest_filing(db, list(tickers), form)
+
+        def period(tickers, period):
+            with closing(store.open_store(args.store)) as db:
+                results = {}
+                for ticker in tickers:
+                    try:
+                        results[ticker] = search.period_filings(db, ticker, period)
+                    except ValueError:
+                        results[ticker] = []
+                return results
+
+        provider = retrieve_first.WorkflowProvider(
+            adapter, table, helpers, {**options, "budget": budget, "filings": {"latest": latest, "period": period}},
+        )
     return provider, settings, adapter
 
 
