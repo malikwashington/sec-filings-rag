@@ -218,14 +218,38 @@ for tens, word in ((20, "twenty"), (30, "thirty"), (40, "forty")):
     _COUNT_WORDS[word] = tens
 _COUNT_WORDS["fifty"] = 50
 
-_COUNT = r"[1-4][0-9]|50|[1-9]|" + "|".join(
-    word.replace(" ", r"[\s-]+") for word in sorted(_COUNT_WORDS, key=len, reverse=True)
+_NUMBER_WORD = (
+    "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|"
+    "fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion"
 )
-_RANKING = re.compile(
-    rf"\b(?:(?P<before>{_COUNT})[\s-]+)?"
-    rf"(?:largest|biggest|top)\b(?:[\s-]+(?P<after>{_COUNT})\b)?",
-    re.IGNORECASE,
+_COUNT = (
+    rf"(?>[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)"
+    rf"|(?:{_NUMBER_WORD})\b(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD})\b)*"
 )
+_COUNT_BEFORE = re.compile(rf"\b(?<![\d,.])({_COUNT})[\s-]+\Z", re.IGNORECASE)
+_COUNT_AFTER = re.compile(rf"[\s-]+({_COUNT})\b", re.IGNORECASE)
+_RANKING = re.compile(r"\b(?:largest|biggest|top)\b", re.IGNORECASE)
+
+
+def _ranking_count(question, ranking):
+    adjacent = (
+        _COUNT_AFTER.match(question, ranking.end()),
+        _COUNT_BEFORE.search(question, 0, ranking.start()),
+    )
+    for match in adjacent:
+        if match is None:
+            continue
+        count = match[1].lower()
+        if count[0].isdigit():
+            if len(count) == 4 and count.isdecimal():
+                continue
+            digits = count.replace(",", "").lstrip("0")
+            if digits.isdecimal() and len(digits) <= 2 and int(digits) <= 50:
+                return int(digits)
+            return True
+        return _COUNT_WORDS.get(re.sub(r"[\s-]+", " ", count), True)
+    return True
 
 
 def resolve(table, question) -> dict:
@@ -299,13 +323,7 @@ def resolve(table, question) -> dict:
         "table_sha256": table.sha256,
     }
     if not hits and (ranking := _RANKING.search(question)):
-        count = ranking["after"] or ranking["before"]
-        if count is None:
-            resolution["largest"] = True
-        elif count.isdecimal():
-            resolution["largest"] = int(count)
-        else:
-            resolution["largest"] = _COUNT_WORDS[re.sub(r"[\s-]+", " ", count.lower())]
+        resolution["largest"] = _ranking_count(question, ranking)
     return resolution
 
 
