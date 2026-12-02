@@ -209,6 +209,34 @@ def read_latest(text: str) -> dict[str, str] | None:
     return {"form": "10-K" if match["annual"] else "10-Q", "which": "latest"}
 
 
+def latest_filing(db, tickers, form):
+    tickers = tuple(tickers)
+    if not tickers:
+        return {}
+
+    placeholders = ", ".join("?" for _ in tickers)
+    rows = db.execute(
+        f"""
+        WITH ranked AS (
+            SELECT ticker, accession, filed, period_end,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY ticker ORDER BY filed DESC, accession DESC
+                   ) AS filing_rank
+            FROM filing
+            WHERE form = ? AND ticker IN ({placeholders})
+        )
+        SELECT ticker, accession, filed, period_end
+        FROM ranked
+        WHERE filing_rank = 1
+        """,
+        (form, *tickers),
+    )
+    return {
+        ticker: {"accession": accession, "filed": filed, "period_end": period_end}
+        for ticker, accession, filed, period_end in rows
+    }
+
+
 def _fiscal_period_ranges(db, ticker, year, quarter):
     ends = [
         date.fromisoformat(end)
