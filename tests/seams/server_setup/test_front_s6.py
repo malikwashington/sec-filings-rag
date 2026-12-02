@@ -117,7 +117,6 @@ class ServerWritesSetupTests(SetupCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_each_admitted_call_has_its_apps_canonical_note_before_service(self):
         fake = embed.FakeEmbedder(64)
         fake.name = "café-64"
@@ -131,13 +130,13 @@ class ServerWritesSetupTests(SetupCase):
         seen = []
         embed_text = fake.embed
 
-        def inspect_note(texts, kind):
+        def inspect_note(texts, kind, **extra):
             if kind == "query":
                 with closing(sqlite3.connect(self.path)) as db:
                     db.row_factory = sqlite3.Row
                     rows = db.execute("SELECT * FROM calls WHERE question_id = ? ORDER BY sequence", ("q",))
                     seen.append([(row["call_id"], dict(row).get("server_setup")) for row in rows])
-            return embed_text(texts, kind)
+            return embed_text(texts, kind, **extra)
 
         with (patch.object(fake, "embed", side_effect=inspect_note),
               TestClient(self.app()) as first, TestClient(self.app(settings=other)) as second):
@@ -151,13 +150,17 @@ class ServerWritesSetupTests(SetupCase):
         self.assertEqual(payloads[0]["items"], [])
         self.assertTrue(payloads[1]["items"])
         indexed = expected_note(other, path)
-        notes = [expected_note(), indexed, indexed]
-        rows = [(payload["call_id"], encoded(note).decode()) for payload, note in zip(payloads, notes)]
+        before = [expected_note(), indexed, indexed]
+        # After service, only the call that embedded a query gains the embedding usage.
+        embedded = {**indexed, "embedding": {"calls": 1, "model": fake.name, "provider": "openai", "tokens": None}}
+        notes = [before[0], embedded, indexed]
+        rows = [(payload["call_id"], encoded(note).decode()) for payload, note in zip(payloads, before)]
+        final = [(payload["call_id"], encoded(note).decode()) for payload, note in zip(payloads, notes)]
         self.assertTrue(seen)
         for observed in seen:
             self.assertEqual(observed, rows[:2])
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("SELECT call_id, server_setup FROM calls ORDER BY sequence").fetchall(), rows)
+            self.assertEqual(db.execute("SELECT call_id, server_setup FROM calls ORDER BY sequence").fetchall(), final)
         self.assertEqual(self.reader.server_setups("q"), notes)
 
     def test_note_failure_leaves_one_missing_slot_and_still_serves(self):
