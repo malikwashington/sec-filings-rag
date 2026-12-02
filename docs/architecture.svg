@@ -134,7 +134,7 @@
   <text x="490" y="980" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">metric names</text>
   <text x="490" y="1000" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">out: needs (topic, company,</text>
   <text x="490" y="1020" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">metric, period)</text>
-  <text x="870" y="960" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">in: up to 20 passages</text>
+  <text x="870" y="960" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">in: up to 20 new passages</text>
   <text x="870" y="980" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">of one company</text>
   <text x="870" y="1000" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">out: answers, part,</text>
   <text x="870" y="1020" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">related; rest dropped</text>
