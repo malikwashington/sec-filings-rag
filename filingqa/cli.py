@@ -154,7 +154,7 @@ def _helper_spend_today(records, now) -> Decimal:
                 continue
             created = datetime.fromisoformat(record["created"])
             cost = Decimal(record["workflow"]["cost_usd"])
-            if cost.is_finite() and created.astimezone().date() == today:
+            if cost.is_finite() and created.astimezone(now.tzinfo).date() == today:
                 total += cost
         except (OSError, ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
             continue
