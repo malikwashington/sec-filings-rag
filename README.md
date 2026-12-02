@@ -1,31 +1,159 @@
 # SEC filings question answering
 
-A tool that answers a business question about public companies from their SEC annual and quarterly reports (10-K and 10-Q), using one request to a language model, and shows where every figure and quotation came from.
+This answers a business question about public companies from their SEC annual and quarterly reports (10-K and 10-Q). The answer comes back as a report: every figure and quotation in it is cited, each cited filing links to sec.gov, and a lineage table traces each claim to the tool call that served it.
 
-It is built so that the model never types a number or a quote. The model chooses what to fetch; code fetches it from data that has been checked against the filing, and code checks every citation against a record of what was actually served.
+The model never types a number or a quotation. It writes prose and points at evidence by handle. Code fetches the evidence and records every piece it served in a ledger. It then checks every handle in the reply against that ledger and prints the figures, quotations and labels from the store. If a claim's own words contain a digit, a number word or a quote mark, the claim is rejected and counted in the report.
 
-## Status
+[docs/architecture.md](docs/architecture.md) shows how the parts fit and what is checked at each boundary.
 
-Work in progress. This page is a placeholder and will be replaced when the first end-to-end slice merges.
-
-| Part | State |
-|---|---|
-| Extraction of filings into text, tables and tagged figures, with an independent checker | On `main`. The checker's page readings are pinned for 4,507 filings of 230 companies; the pin table and its log are under `audit/` |
-| Thin end-to-end slice: store, facts, search, tool server, ledger, answer checks, report | Built on the branch `build/s1`, not yet merged |
-| Store for the whole corpus, a search command, a retrieval scorer | In progress |
-| A request to a real model | Not started; everything so far runs against a scripted stand-in |
+![Architecture](docs/architecture.svg)
 
 ## Run the tests
 
-You need [uv](https://docs.astral.sh/uv/). Python must be exactly 3.14.8: the page readings depend on that interpreter's HTML parser.
+You need [uv](https://docs.astral.sh/uv/) and Node 26. Python must be exactly 3.14.8, because the pinned page readings depend on that interpreter's HTML parser.
 
 ```sh
 uv venv --python 3.14.8
+uv sync --frozen --no-install-project
 .venv/bin/python -m unittest discover -s tests -t .
+node --test tests/web/
 ```
 
-The filings themselves are not in the repository; no test needs them.
+On `main` at `d2a1ab5`, 4,367 Python tests pass (2 skipped) in about 3.5 minutes, and 428 Node tests pass. No test needs the network beyond the loopback address, and none needs the filings or a key.
+
+## Try it without the data
+
+The repository holds two NVIDIA 10-K filings as test fixtures. The commands below build a small store from them and search it. They then ask a question through the real tool server, ledger and checks, with a scripted stand-in in place of the model, and open the report. Nothing is paid for and no key is needed. Run them from the repository root in one shell:
+
+```sh
+D=$(mktemp -d)
+mkdir -p $D/root/data $D/root/pages $D/root/audit
+cp tests/fixtures/s1/catalog.sqlite $D/root/data/
+cp tests/fixtures/s1/pages/*.htm.gz $D/root/pages/
+cp tests/fixtures/s1/page_readings.jsonl tests/fixtures/s1/pins.jsonl $D/root/audit/
+cp -R tests/fixtures/s1/check_extraction $D/root/audit/
+.venv/bin/python -m filingqa load --root $D/root --extractions tests/fixtures/s1/extractions --all --out $D/nvda.sqlite
+.venv/bin/python -m filingqa search --store $D/nvda.sqlite --tickers NVDA --query "data center demand" --k 3 --text
+cat > $D/script.json <<'JSON'
+{"calls": [
+  {"tool": "get_facts", "arguments": {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"}},
+  {"tool": "search_text", "arguments": {"tickers": ["NVDA"], "query": "data center demand", "k": 3}}],
+ "reply": {"not_found": [], "sections": [{"kind": "summary", "blocks": [
+  {"type": "claim", "parts": [{"text": "Revenue for the fiscal year was "}, {"ref": "$handle:0:0"}]},
+  {"type": "claim", "parts": [{"text": "The company explains its growth: "}, {"ref": "$handle:1:0"}]},
+  {"type": "claim", "parts": [{"text": "Revenue rose to 216 billion dollars: "}, {"ref": "$handle:0:0"}]}]}]}}
+JSON
+export FILINGQA_TOKEN=$(openssl rand -hex 24)
+.venv/bin/python -m filingqa serve-mcp --store $D/nvda.sqlite --ledger $D/ledger.sqlite --port 8791 &
+sleep 3
+.venv/bin/python -m filingqa ask --script $D/script.json --tickers NVDA \
+  --question "What was NVIDIA's revenue, and what drove it?" \
+  --store $D/nvda.sqlite --ledger $D/ledger.sqlite --records $D/records \
+  --mcp-url http://127.0.0.1:8791/mcp
+.venv/bin/python -m filingqa serve-page --records $D/records --port 8792 &
+```
+
+What you should see:
+
+- `load` prints a JSON report that includes the store's SHA-256: 2 filings, 519 passages, 2,142 facts and 16 conflicts. It refuses any folder without a passing checker run in `audit/`, so the pins and the run log are copied first.
+- `search` prints three passages from the fiscal 2025 10-K, each with its handle (`S-<accession>/<block>@<start>-<end>`).
+- `ask` prints `{"outcome":"partial",...,"status":"ok"}`. The third claim typed "216 billion dollars", so the check rejected it. The first claim shows revenue of 215,938 million USD, taken from the store with its printed label and location.
+- http://127.0.0.1:8792/ shows the report: the question, the kept claims, "Figures cited", and "Filings cited" with sec.gov links. It also shows the data lineage table and buttons to download the report, the lineage CSV and the lineage graph. On this small store the lineage section says the filings cannot be checked by digest, because the fixture has no source-digest file.
+
+When you are done, stop the two background servers and remove `$D`.
+
+## Run it on the whole corpus
+
+The whole corpus is 4,507 filings of 228 companies, filed from 2022 on. It takes up an SQLite store of 13 GB and a vector index of 1.9 GB. **Neither file is distributed with this repository.** [scripts/README.md](scripts/README.md) lists the steps that built them. The load took 69 minutes and the embedding about 2.4 hours. Rebuilding the same corpus also needs a filing catalog that is not in the repository.
+
+If you have both files, put the keys in `.env`: `OPENAI_API_KEY` for the answer, `VOYAGE_API_KEY` for query embeddings and `ANTHROPIC_API_KEY` for the helper model. Then start the tool server:
+
+```sh
+set -a; . ./.env; set +a
+export FILINGQA_TOKEN=$(openssl rand -hex 24)
+.venv/bin/python -m filingqa serve-mcp --store STORE.sqlite --index INDEX.idx --embedder voyage-4-large \
+  --mode vector --collapse near --drop-names --read-period --ledger run/ledger.sqlite --port 8765
+```
+
+The tool server listens on 127.0.0.1 unless `--host` says otherwise. It prints one JSON line with its search settings and the index fingerprint, and answers 401 to any request without the token. The first start takes about 10 to 20 seconds while it fingerprints the store.
+
+Ask a question from a second shell that has the same keys and token:
+
+```sh
+.venv/bin/python -m filingqa ask --mode workflow --mcp-url http://127.0.0.1:8765/mcp \
+  --store STORE.sqlite --ledger run/ledger.sqlite --records run/records \
+  --question "What does Google say about antitrust risk in its latest annual report?"
+```
+
+The command prints one JSON line with the question id, status, outcome and the path of the record. You do not pass a company list: the workflow finds the companies from the question.
+
+Started this way, the helper steps (needs, relevance, sufficiency) run as code fallbacks, and the report shows each round as "not judged". To run them on the helper model, start the same command through `cli.main` with the Anthropic client:
+
+```sh
+.venv/bin/python -c 'import sys; from filingqa import cli, anthropic_client; sys.exit(cli.main(sys.argv[1:], helper_call=anthropic_client.call))' \
+  ask --mode workflow ...same arguments as above...
+```
+
+To ask from a browser, start the page:
+
+```sh
+.venv/bin/python -m filingqa serve-page --mode workflow --records run/records --port 8780 \
+  --store STORE.sqlite --ledger run/ledger.sqlite --mcp-url http://127.0.0.1:8765/mcp
+```
+
+Give the page the same ledger file as the tool server. If they use different ledgers, the tool server refuses the page's key. The page then fails with `workflow gather: ExceptionGroup...`, which does not say why.
+
+There are two other modes. `--mode retrieve` runs a fixed plan of searches in code, then one answering request. `--mode loop` lets the provider call the tool server itself, so the tool server must be reachable from the internet.
+
+### What a run looked like
+
+These six questions ran on 2026-12-02 against `main` at `d2a1ab5`, in workflow mode with the helper model on. Each cost is the OpenAI answer plus the helper calls, estimated from logged tokens.
+
+| Question | Outcome | Companies | Rounds | Seconds (answer / whole) | Cost |
+|---|---|---|---|---|---|
+| Which regional banks flag commercial real estate office loans as a risk, and how do they describe it? | answered | HBAN, KEY, RF | 1 | 7.6 / 41 | $0.02 + $0.15 |
+| How are semiconductor companies describing export controls to China? | partial | 8 (see Known limits) | 2 | 26 / 75 | $0.04 + $0.45 |
+| What are the primary risk factors facing Apple, Tesla, and JPMorgan, and how do they compare? | partial, 1 claim rejected | AAPL, TSLA, JPM | 1 | 8.4 / 51 | $0.03 + $0.13 |
+| What regulatory risks do the major pharmaceutical companies face, and how are they addressing them? | answered | 8 (see Known limits) | 2 | 36 / 95 | $0.05 + $0.54 |
+| How has NVIDIA's revenue and growth outlook changed over the last two years? | answered | NVDA | 1 | 6.7 / 34 | $0.02 + $0.07 |
+| What does Google say about antitrust risk in its latest annual report? | answered | GOOGL | 1 | 5.5 / 28 | $0.01 + $0.03 |
+
+For the Google question, all three passages sent to the answer came from Alphabet's 10-K filed 2026-02-05. That is the latest annual report the store holds for Alphabet.
 
 ## How it is checked
 
-Every push runs four checks: the test suite; a lint pass; a comparison of the extractor against an independent reader on six real filing pages; and a check that the pinned page readings have not been edited by hand. The workflows are under `.github/workflows/`.
+Five GitHub Actions workflows run on every push and pull request (`.github/workflows/`):
+
+- `tests`: the interpreter is Python 3.14.8, the Python suite and the Node tests under `tests/web/report/` pass, and the run leaves the repository unchanged.
+- `lint`: ruff 0.17.6 with rules `E4`, `E7`, `E9`, `F`.
+- `pinned-pages`: on six real filing pages in `tests/fixtures/extract_filing/`, the extractor agrees with the independent page reader, and the reading matches the one pinned in `audit/page_readings.jsonl`.
+- `audit-trail`: the pin table is the one its log last recorded (by SHA-256), and every line under `audit/` is a JSON object.
+- `one-file-per-commit`: on `build/*` branches, each commit changes at most one file outside `tests/`.
+
+Changes reach `main` only by pull request, and the first four checks must pass. `CONTRIBUTING.md` has the local command for each check.
+
+## Decisions a reader would not guess
+
+The architecture document covers each of these with its alternative. In short:
+
+- The answer is one model request. Before that request, code-run steps may call a model for three jobs: say what the question needs, grade passages for relevance, and judge whether enough was found. Their output steers code only and is never shown or cited. Each call is recorded with its rubric hash, its grades and its cost.
+- The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 2 rounds, 8 companies, $0.75 of helper spend and 60 seconds.
+- Citations are checked against the ledger of what the tool server served for this question, not against what exists in the store.
+- Computed figures (EBITDA, margins, growth, free cash flow) are defined in `filingqa/resources/metrics.json` and calculated by code. The model has no calculator tool.
+- If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". An audit of every annual report in the store found 301 of 12,080 annual figures withheld this way. A sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone.
+- Extraction was checked before anything was built on it. An independent page reader produced a reading of each filing, its digest is pinned per filing, and 4,507 of 4,507 filings pass.
+- Search uses `voyage-4-large` vectors, chosen on a gold set: for 62 of 68 paraphrased questions it ranked the gold passage in the top 5, against 46 for OpenAI `text-embedding-3-small`.
+
+## Known limits
+
+- **"The largest N companies of a sector" is ranked wrongly.** When a sector has more companies than the bound, the workflow ranks them by revenue with one `get_facts` call. That tool keeps the first 10 items, sorted by ticker and then period (`filingqa/tools.py`, around line 279), so only the first few companies alphabetically get a revenue. In the runs above, PFE and MRK were left out of pharma and NVDA, QCOM and TXN out of semiconductors, yet the report says "the 8 largest by latest annual revenue". A fix is written and tested on a branch but not merged.
+- The helper model stays off unless the process starts with a helper client, as shown above. The page and the plain `filingqa` command run code fallbacks. A branch turns the helpers on by default when a key is present; it is not merged.
+- A misspelled company name in the answer's prose is not flagged.
+- The label check raises some false alarms: Monster's operating income, "net" capital expenditure lines and W. R. Berkley's "Stock incentive plans". It reads labels only, so a correct label on the wrong column passes. The audit left out quarterly figures and the computed metrics.
+- Model wording varies between runs. The Apple, Tesla and JPMorgan question has come back both answered and partial, with one claim rejected.
+- There is no segment revenue. A question about data center revenue, for example, gets a "Not available, and why" row for that metric.
+- There is no answer cache, so asking the same question twice costs twice.
+- Keyword and hybrid search take about 15 seconds a query on the whole corpus. Vector search is the default.
+- The page works but has had no design pass.
+- `verify-source` needs network access and `SEC_CONTACT`. It checks only records that carry the canonical source digests.
+- CI runs only the Node tests under `tests/web/report/` (338 of them). The page tests directly under `tests/web/` run locally with the command above.

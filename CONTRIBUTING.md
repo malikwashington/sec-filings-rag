@@ -2,10 +2,11 @@
 
 ## Set up and run the tests
 
-You need [uv](https://docs.astral.sh/uv/) and nothing else; the project has no dependencies to install. From the repository root:
+You need [uv](https://docs.astral.sh/uv/). The project depends on `mcp` and `numpy`, pinned in `uv.lock`. From the repository root:
 
 ```sh
 uv venv --python 3.14.8
+uv sync --frozen --no-install-project
 .venv/bin/python --version                              # must print: Python 3.14.8
 .venv/bin/python -m unittest discover -s tests -t .
 git status --porcelain                                  # must print nothing
