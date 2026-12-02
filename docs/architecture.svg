@@ -68,6 +68,7 @@
   <text x="1486" y="452" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">calls questions payloads</text>
   <text x="1486" y="474" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">submissions spent_questions</text>
   <text x="1486" y="496" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">late_call</text>
+  <text x="1486" y="518" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">a key it does not hold is refused</text>
   <line x1="512" y1="446" x2="638" y2="446" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
   <text x="575" y="436" font-size="14" fill="#323F4B" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" paint-order="stroke" stroke="#F2EFE9" stroke-width="5" stroke-linejoin="round">get_facts</text>
   <text x="575" y="468" font-size="13" fill="#323F4B" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" paint-order="stroke" stroke="#F2EFE9" stroke-width="5" stroke-linejoin="round">value or a reason</text>
@@ -156,7 +157,7 @@
   <text x="56" y="1002" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">stands in for 2, 4, 5;</text>
   <text x="56" y="1024" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">the record says so</text>
   <text x="480" y="1132" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Bounds per question: 2 rounds, 8 companies, 20 candidates a company,</text>
-  <text x="480" y="1154" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">$0.75 of helper spend, 60 s; select keeps up to 6 passages a company.</text>
+  <text x="480" y="1154" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">$1.10 of helper spend, 90 s; select keeps up to 6 passages a company.</text>
   <rect x="1250" y="902" width="270" height="120" rx="6" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
   <text x="1266" y="930" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Answering model:</text>
   <text x="1266" y="953" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">OpenAI gpt-6.2-sol</text>
@@ -169,12 +170,13 @@
   <text x="1596" y="1002" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">no typed digit, number or quote</text>
   <rect x="1580" y="1092" width="280" height="100" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="1596" y="1120" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Answer record (JSON)</text>
-  <text x="1596" y="1148" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">claims, ledger, provenance,</text>
-  <text x="1596" y="1170" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">workflow rounds</text>
-  <rect x="1250" y="1092" width="270" height="100" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1596" y="1148" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">claims, ledger, cost,</text>
+  <text x="1596" y="1170" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">provenance, workflow rounds</text>
+  <rect x="1250" y="1092" width="270" height="112" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="1266" y="1120" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Report page</text>
   <text x="1266" y="1148" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">web/report.html</text>
   <text x="1266" y="1170" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">GET /api/record/&lt;id&gt;</text>
+  <text x="1266" y="1192" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">claims, sources, cost table</text>
   <line x1="1499" y1="774" x2="1460" y2="900" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
   <text x="1505" y="812" font-size="13" fill="#323F4B" text-anchor="start" font-family="Helvetica, Arial, sans-serif" paint-order="stroke" stroke="#EDF3EE" stroke-width="5" stroke-linejoin="round">selected evidence</text>
   <line x1="1522" y1="962" x2="1578" y2="962" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
