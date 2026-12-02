@@ -166,7 +166,7 @@ class ServePageVersionTests(LiveInstructions, CommandTestCase):
 
 class AskScriptUnchangedTests(CommandTestCase):
     def test_script_keeps_the_s1_settings_with_s4_entries_present(self):
-        """DELIBERATE PIN. CL20 applies only to live modes."""
+        """CL20 keeps the scripted S1 version. CL25 records the script mode and both null settings."""
         del os.environ["OPENAI_API_KEY"]
         self.enterContext(instruction_file(self.folder, ENTRIES))
         from filingqa import ask
@@ -178,8 +178,13 @@ class AskScriptUnchangedTests(CommandTestCase):
             self.invoke(["ask", *self.common, "--script", str(script), "--question", QUESTION])
         call = inspect.signature(run).bind(*run.call_args.args, **run.call_args.kwargs)
         settings = call.arguments["settings"]
-        self.assertEqual(settings, {"max_tool_calls": 8, "max_result_chars": 24000, "key_ttl_seconds": 300,
-                                    "model": "stand-in", "instructions_version": "s1-1"})
+        self.assertEqual(settings, {
+            "max_tool_calls": 8, "max_result_chars": 24000, "key_ttl_seconds": 300,
+            "model": "stand-in", "instructions_version": "s1-1",
+            "ask_mode": "script",
+            "provider_extra": None,
+            "retrieve": None,
+        })
 
 
 if __name__ == "__main__":
