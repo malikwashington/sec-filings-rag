@@ -754,8 +754,9 @@ function reportCompanyScope(record) {
   if (how === "sector_largest") {
     const { kept, dropped, of } = scope.largest;
     const largest = kept.map(({ ticker }) => ticker).join(", ");
+    const sector = sectors.length ? labels : (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
     return {
-      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${labels} by latest annual revenue)`,
+      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${sector} by latest annual revenue)`,
       notice: dropped.length ? `Not included: ${dropped.map(({ ticker }) => ticker).join(", ")}.` : "",
     };
   }
