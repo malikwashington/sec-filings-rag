@@ -1,10 +1,11 @@
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files
 
-from . import standin
-from .search import query_words
+from . import companies, standin
+from .search import query_words, read_period
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,100 @@ def _every_word_query(question, tickers):
     words = [word for word in query_words(question) if word not in excluded]
     longest = sorted(range(len(words)), key=lambda index: len(words[index]), reverse=True)[:3]
     return " ".join(words[index] for index in sorted(longest))
+
+
+def candidate_scope(payload_items, limit=8) -> list:
+    rows = {}
+    for rank, item in enumerate(payload_items, 1):
+        ticker = item["ticker"]
+        if item["kind"] != "evidence" or not ticker:
+            continue
+        row = rows.setdefault(ticker, {"ticker": ticker, "hits": 0, "best_rank": rank})
+        row["hits"] += 1
+    ranked = sorted(rows.values(), key=lambda row: (-row["hits"], row["best_rank"], row["ticker"]))
+    return ranked[:limit]
+
+
+def _gather_scope(scope, needs, resolution, table):
+    if scope["how"] == "candidate_search":
+        return [row["ticker"] for row in scope["candidates"]], "candidate_search"
+    if scope["tickers"]:
+        return scope["tickers"], scope["how"] or "given"
+    if resolution["companies"]:
+        return [company["ticker"] for company in resolution["companies"]], "resolved"
+
+    proposal = needs.get("proposed") or {}
+    proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
+    tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
+    if tickers:
+        return tickers, "proposed"
+    if resolution["sectors"]:
+        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]], "sector"
+
+    labels = set(proposal.get("sectors", ()))
+    tickers = []
+    for company in table.companies:
+        if company["sub_industry"] in labels:
+            ticker = next((ticker for ticker in company["tickers"] if ticker in table.stored), None)
+            if ticker:
+                tickers.append(ticker)
+    return sorted(tickers), "sector" if tickers else None
+
+
+def gather_actions(state, needs, resolution, table, bounds) -> list:
+    """Plan retrieval using the question carried with the resolution.
+
+    After a candidate action, the caller stores candidate_scope(items, None)
+    in scope.candidates and calls again to plan the per-company retrieval.
+    """
+    scope = state["scope"]
+    tickers, how = _gather_scope(scope, needs, resolution, table)
+    tickers = list(dict.fromkeys(tickers))
+    limit = min(bounds.companies, 8)
+    question = resolution.get("question", "")
+    proposal = needs.get("proposed") or {}
+    phrases = proposal.get("phrases") or []
+    fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+    query = (phrases[0] if phrases else fallback_query or question)[:200]
+
+    if how != "candidate_search" and (not tickers or (how == "sector" and len(tickers) > 8)):
+        scope.update(tickers=[], how="candidate_search", candidates=[])
+        if not query:
+            return []
+        arguments = {"query": query, "k": 40 if tickers else 50, "chars": 300}
+        if tickers:
+            arguments["tickers"] = tickers
+        return [{"need": None, "tool": "search_text", "arguments": arguments}]
+
+    tickers = tickers[:limit]
+    scope.update(tickers=tickers, how=how)
+    default_period = resolution.get("period") or read_period(question) or proposal.get("period")
+    actions = []
+    for need in needs["items"]:
+        company = need["company"]
+        targets = tickers if company == "each" else [company] if company in tickers else []
+        if need["kind"] == "passage":
+            topic = need["topic"] or query
+            if not topic:
+                continue
+            tool = "search_text"
+            arguments = {"query": topic[:200], "k": min(bounds.candidates, 20), "chars": 1200}
+        else:
+            period = need["period"] or default_period or ""
+            parsed = read_period(period) or ""
+            span = "quarter" if _QUARTER.search(f"{question} {period} {parsed}".lower()) else "year"
+            tool = "get_facts"
+            arguments = {"metric": need["metric"], "span": span}
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", period):
+                try:
+                    arguments["period_end"] = date.fromisoformat(period).isoformat()
+                except ValueError:
+                    pass
+        actions.extend(
+            {"need": need["id"], "tool": tool, "arguments": {**arguments, "tickers": [ticker]}}
+            for ticker in targets
+        )
+    return actions
 
 
 def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]:
