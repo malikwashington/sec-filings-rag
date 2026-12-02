@@ -251,53 +251,82 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
 
 
 def largest_by_revenue(state, tool, members, limit) -> dict:
-    action = {
-        "need": None,
-        "tool": "get_facts",
-        "arguments": {"tickers": members[:20], "metric": "revenue", "span": "year"},
-    }
+    actions = [
+        {"need": None, "tool": "get_facts",
+         "arguments": {"tickers": [ticker], "metric": "revenue", "span": "year"}}
+        for ticker in members
+    ]
     sequence = _last_sequence(state)
-    _, result = standin.run_calls(tool, [action])
-    _count_tool_result(state, result)
-    if not state["rounds"]:
-        state["rounds"].append({"n": 1, "actions": [], "judged": []})
-    state["rounds"][0]["actions"].append({**action, "sequence": _call_sequence(result, sequence)})
-
     latest = {}
-    if result["status"] == "completed":
+    missing = {}
+    failed = False
+    if actions:
+        _, *results = standin.run_calls(tool, actions)
+        if not state["rounds"]:
+            state["rounds"].append({"n": 1, "actions": [], "judged": []})
+    else:
+        results = []
+
+    for ticker, action, result in zip(members, actions, results, strict=True):
+        _count_tool_result(state, result)
+        call_sequence = _call_sequence(result, sequence)
+        state["rounds"][0]["actions"].append({**action, "sequence": call_sequence})
+        next_sequence = sequence + 1
+        if call_sequence is not None:
+            sequence = call_sequence
+
+        if result["status"] != "completed":
+            missing[ticker] = "tool_error"
+            if not failed:
+                code = result["error"]["code"]
+                state["stop"] = {
+                    "step": "candidates", "cause": "tool_error", "tool": "get_facts",
+                    "sequence": next_sequence, "calls": 1, "chars": len(result["output"] or ""),
+                    "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
+                }
+                failed = True
+            continue
+
         payload = json.loads(result["output"])
         stop = _result_stop(action["tool"], result, payload)
         if stop is not None:
             cause, detail = stop
-            _record_stop(state, "candidates", cause, action["tool"], sequence + 1, detail)
-        for item in payload["items"]:
-            if item["kind"] != "evidence":
-                continue
-            ticker = item["ticker"]
-            period_end = item["period_end"]
-            value = item["value"]
-            rank = (period_end, Decimal(value))
-            if ticker not in latest or rank > latest[ticker][:2]:
-                latest[ticker] = (*rank, value)
-    else:
-        code = result["error"]["code"]
-        state["stop"] = {
-            "step": "candidates", "cause": "tool_error", "tool": "get_facts",
-            "sequence": sequence + 1, "calls": 1, "chars": len(result["output"] or ""),
-            "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
-        }
+            _record_stop(state, "candidates", cause, action["tool"], call_sequence, detail)
+        if payload["left_out"] is not None:
+            missing[ticker] = "truncated"
+            continue
+        evidence = (
+            (item["period_end"], Decimal(item["value"]), item["value"])
+            for item in payload["items"] if item["kind"] == "evidence"
+        )
+        best = max(evidence, key=lambda row: row[:2], default=None)
+        if best is None:
+            missing[ticker] = "no_value"
+        else:
+            latest[ticker] = best
 
-    measured = sorted(ticker for ticker in members if ticker in latest)
+    if latest:
+        newest = date.fromisoformat(max(row[0] for row in latest.values()))
+        if newest.year > 2:
+            day = 28 if (newest.month, newest.day) == (2, 29) else newest.day
+            cutoff = newest.replace(year=newest.year - 2, day=day).isoformat()
+            for ticker in latest.copy():
+                if latest[ticker][0] < cutoff:
+                    missing[ticker] = "stale"
+                    del latest[ticker]
+
+    measured = sorted(latest)
     measured.sort(key=lambda ticker: latest[ticker][1], reverse=True)
     ranked = [
         {"ticker": ticker, "revenue": latest[ticker][2], "period_end": latest[ticker][0]}
         for ticker in measured
     ]
-    ranked.extend(
-        {"ticker": ticker, "revenue": None, "period_end": None}
-        for ticker in sorted(ticker for ticker in members if ticker not in latest)
-    )
-    return {"measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:]}
+    missing_tickers = sorted(missing)
+    ranked.extend({"ticker": ticker, "revenue": None, "period_end": None} for ticker in missing_tickers)
+    return {
+        "measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:],
+        "missing": [{"ticker": ticker, "why": missing[ticker]} for ticker in missing_tickers],
+    }
 
 
 def _gather_scope(scope, needs, resolution, table):
