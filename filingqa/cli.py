@@ -163,7 +163,7 @@ def _helper_spend_today(records, now) -> Decimal:
             # astimezone interprets a naive timestamp as machine-local time.
             if cost.is_finite() and cost >= 0 and created.astimezone(now.tzinfo).date() == today:
                 total += cost
-        except (OSError, ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
+        except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
             continue
     return total
 
