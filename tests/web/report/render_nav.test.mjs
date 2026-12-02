@@ -84,27 +84,6 @@ test('the Eliza top row links the verbatim logo to #top and shows the report lab
   assert.equal(top.replace(eliza.brand.logoSvg, '').replace(/<[^>]*>/g, '').trim(), eliza.brand.reportLabel);
 });
 
-test('section links match every body heading in order', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const titles = headings(renderBody(record));
-  assert.ok(titles.length > 1, 'expected multiple headings in the ok fixture');
-  const nav = navContent(renderDocument(record, eliza, undefined));
-  const row = navRows(nav).links;
-  const links = Array.from(row.matchAll(/<a href="(#s-[^"]*)">([\s\S]*?)<\/a>/g),
-    match => [match[1], match[2]]);
-  assert.deepEqual(links, titles.map((title, index) => [`#s-${index + 1}`, title]));
-});
-
-test('the report starts at #top and only document headings gain section IDs', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const body = renderBody(record);
-  assert.doesNotMatch(body, /\sid="s-/);
-  const html = renderDocument(record, eliza, undefined);
-  const report = reportContent(html);
-  let number = 0;
-  const expected = body.replace(/<h2>/g, () => `<h2 id="s-${++number}">`);
-  assert.ok(number > 0, 'expected headings to receive IDs');
-  assert.ok(report === expected, 'expected the renderBody bytes apart from the top and heading IDs');
-});
-
 test('the document stylesheet makes the report nav sticky at the top', () => {
   const html = renderDocument(record, eliza, undefined);
   const rules = Array.from(documentStyles(html).matchAll(/(?:^|[{}])\s*(?:nav(?:\.report-nav)?|\.report-nav)\s*\{([^{}]*)/g),
