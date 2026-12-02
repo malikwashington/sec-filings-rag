@@ -498,7 +498,7 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["stopped"], "nothing_new")
 
     def test_01_one_named_company(self):
-        """C, A and I: defaults are 12/40,000, unscored is unmet, and quota returns eight."""
+        """C, A and I: defaults are 18/576,000, unscored is unmet, and quota returns eight."""
         run = self.run_question("What material risk does Apple describe?")
         self.assert_whole_path(run)
         self.assert_budget(run, 18, 576000)
@@ -612,9 +612,9 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertCountEqual([r["subject"] for r in run.record["not_found"]], [*passages, *fact_gaps])
         self.assertCountEqual([(r["ticker"], r["metric"], r["status"]) for r in run.record["unavailable"]],
                               [(ticker, "revenue", "not found in the filings searched") for ticker in fact_gaps]
-                              # net_income is the one plain-fact key figure beside revenue; the
-                              # calculated ones are not listed as unavailable.
-                              + [(ticker, "net_income", "not found in the filings searched") for ticker in scope])
+                              # The other key figures, plain and calculated, are listed too.
+                              + [(ticker, metric, "not found in the filings searched")
+                                 for ticker in scope for metric in retrieve_first.KEY_METRICS[1:]])
         silent = self.run_question(REVENUE_QUESTION, "--max-tool-calls", "10", echo_gaps=False)
         silent_searches = {e["arguments"]["tickers"][0] for e in self.calls(silent, "search_text", "served")}
         self.assert_code_gaps(silent, set(scope) - silent_searches)

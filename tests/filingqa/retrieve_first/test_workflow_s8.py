@@ -979,7 +979,7 @@ class LoopTests(WorkflowCase):
         # Still below $5.00. At $4/M even the passage text alone costs more than the balance.
         self.check_judge_bound(Helpers(needs_cost="4.9999"))
 
-    def test_judge_deadline_below_and_at_sixty_seconds(self):
+    def test_judge_deadline_below_and_at_ninety_seconds(self):
         elapsed, clock = self.workflow_clock()
         real_run = standin.run_calls
         for finish in (89, 90):
