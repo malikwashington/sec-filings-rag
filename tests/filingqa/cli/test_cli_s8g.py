@@ -91,7 +91,6 @@ class WorkflowFilingTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         return results[0]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_workflow_provider_adds_only_the_two_lookups(self):
         self.question("--mode", "workflow", "--tickers", "GOOGL", "--judge-candidates", "7",
                       "--max-tool-calls", "4", "--max-result-chars", "12345",
@@ -108,11 +107,11 @@ class WorkflowFilingTests(unittest.TestCase):
             "needs_model": "claude-opus-5-5", "judge_model": "claude-opus-5-5",
             "enough_model": "claude-opus-5-5", "candidates": 7,
             "helpers": {"on": True, "reason": "key", "daily_limit_usd": None, "note": None},
-            "bounds": {"candidate_searches": 3, "companies": 8, "cost_usd": "0.75",
-                       "needs_per_company": 4, "per_company": 6, "rounds": 2, "seconds": 60},
+            "bounds": {"candidate_searches": 3, "companies": 8, "cost_usd": "5.00",
+                       "needs_per_company": 4, "per_company": 6, "rounds": 3, "seconds": 90},
             "budget": {"max_tool_calls": 4, "max_result_chars": 12345, "per_call": 32000,
                        "derived": {"companies": 1, "candidate_searches": 0,
-                                   "max_tool_calls": 9, "max_result_chars": 288000}},
+                                   "max_tool_calls": 18, "max_result_chars": 576000}},
         })
 
     def test_latest_returns_each_requested_tickers_latest_exact_form(self):
