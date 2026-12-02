@@ -62,7 +62,8 @@ class Ledger:
                     max_chars INTEGER NOT NULL,
                     expires_at TEXT NOT NULL,
                     closed_at TEXT,
-                    per_call INTEGER NOT NULL DEFAULT 6000
+                    per_call INTEGER NOT NULL DEFAULT 6000,
+                    quota INTEGER NOT NULL DEFAULT 1
                 );
                 CREATE TABLE IF NOT EXISTS calls (
                     call_id TEXT PRIMARY KEY NOT NULL,
@@ -106,6 +107,8 @@ class Ledger:
                 db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
             if not any(row[1] == "per_call" for row in db.execute("PRAGMA table_info(questions)")):
                 db.execute("ALTER TABLE questions ADD COLUMN per_call INTEGER NOT NULL DEFAULT 6000")
+            if not any(row[1] == "quota" for row in db.execute("PRAGMA table_info(questions)")):
+                db.execute("ALTER TABLE questions ADD COLUMN quota INTEGER NOT NULL DEFAULT 1")
             if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
             db.commit()
@@ -128,7 +131,8 @@ class Ledger:
             ]
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
-                      max_chars: int, ttl_seconds: int, now: datetime, per_call: int = 6000) -> None:
+                      max_chars: int, ttl_seconds: int, now: datetime, per_call: int = 6000,
+                      quota: bool = True) -> None:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         scope_json = json.dumps(
             {"tickers": scope.tickers, "forms": scope.forms},
@@ -140,11 +144,11 @@ class Ledger:
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 """
-                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at, per_call)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at, per_call, quota)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at, per_call),
+                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at, per_call, quota),
             )
             if cursor.rowcount == 0:
                 raise ValueError("Question id or key already exists")
@@ -402,6 +406,16 @@ class Ledger:
             raise Refused("unknown_key")
         scope = json.loads(row[0])
         return Scope(tickers=tuple(scope["tickers"]), forms=tuple(scope["forms"]))
+
+    def quota_of(self, key: str) -> bool:
+        key_hash = hashlib.sha256(key.encode()).hexdigest()
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute(
+                "SELECT quota FROM questions WHERE key_hash = ?", (key_hash,),
+            ).fetchone()
+        if row is None:
+            raise Refused("unknown_key")
+        return bool(row[0])
 
     def question_of(self, key: str) -> str:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
