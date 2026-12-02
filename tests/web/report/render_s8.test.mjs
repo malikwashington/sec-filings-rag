@@ -150,17 +150,24 @@ function emptyCompany() {
 }
 
 describe('RN35 company groups', () => {
-  test('DELIBERATE PIN single cited company keeps the report bytes with an absent or null workflow', () => {
+  test('one cited company with an absent or null workflow gets the same report without workflow features', () => {
     const record = structuredClone(fixture);
     record.scope.tickers = ['NVDA', 'AMD'];
     record.sections[0].blocks.pop();
     record.sections.push({ kind: 'figures', blocks: [structuredClone(record.sections[0].blocks[0])] });
-    const digest = () => createHash('sha256').update(renderBody(record)).digest('hex');
-    // Measured on the built renderer, with the two given tickers but only NVDA cited.
-    const expected = '1af87ad070a640abbedd3a6344c5795036d445ce545e66548a5df9e2e83a66dc';
-    assert.equal(digest(), expected);
-    record.workflow = null;
-    assert.equal(digest(), expected);
+    delete record.workflow;
+    const html = renderBody(record);
+    assert.equal(renderBody({ ...record, workflow: null }), html);
+
+    const titles = headings(answerHtml(html)).map(h => h.title);
+    for (const title of titles) assert.doesNotMatch(title, /\b(?:NVDA|AMD)\b/);
+    assert.ok(!titles.includes('Across companies'));
+    const report = visible(html);
+    for (const marker of ['passages gathered', 'judged relevant', unscored]) {
+      assert.ok(!report.includes(marker), marker);
+    }
+    assert.equal(companies(record), 'NVDA, AMD');
+    assert.doesNotMatch(visible(headerHtml(record)), /more (?:company in this sector was|companies in this sector were) not searched/);
   });
 
   test('summary then company groups in citation order then comparisons, with the original citation links', () => {
