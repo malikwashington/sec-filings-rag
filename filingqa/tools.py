@@ -45,57 +45,87 @@ def _echo(value: str) -> str:
     return value if len(value) <= 60 else value[:60] + "…"
 
 
-def validate(tool: str, arguments: object) -> dict:
+def validate(tool: str, arguments: object, names: bool = False) -> dict:
+    shape = None
     if tool == "get_facts":
         required = {"tickers", "metric", "span"}
-        optional = "period_end"
+        optional = {"period_end"}
+        if names:
+            shape = ('Arguments must be {"tickers": list of tickers or company names, '
+                     '"metric": a metric name, "span": "year" or "quarter", "period_end": optional YYYY-MM-DD}.')
     elif tool == "search_text":
         required = {"query", "tickers"}
-        optional = "k"
+        optional = {"k"}
+        if names:
+            required = {"query"}
+            optional = {"tickers", "k", "chars"}
+            shape = ('Arguments must be {"query": 1 to 200 characters, '
+                     '"tickers": optional list of tickers or company names}.')
+    elif names and tool == "select_evidence":
+        required = {"handles"}
+        optional = set()
+        shape = 'Arguments must be {"handles": 1 to 6 strings}.'
     else:
         raise ToolError("unknown_tool", f"Unknown tool {_echo(tool)}")
 
-    if not isinstance(arguments, dict):
-        raise ToolError("bad_arguments", "Arguments must be a dict")
-    if not required <= arguments.keys() <= required | {optional}:
-        raise ToolError("bad_arguments", f"Missing or unexpected arguments for {tool}")
+    def bad_arguments(message: str) -> ToolError:
+        return ToolError("bad_arguments", shape if shape is not None else message)
 
-    tickers = arguments["tickers"]
-    if (
-        not isinstance(tickers, list)
-        or not 1 <= len(tickers) <= 20
-        or not all(isinstance(ticker, str) for ticker in tickers)
-    ):
-        raise ToolError("bad_arguments", "tickers must be a list of 1 to 20 strings")
-    if any(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers):
-        raise ToolError("bad_arguments", "Each ticker must match [A-Z][A-Z0-9.-]{0,11}")
+    if not isinstance(arguments, dict):
+        raise bad_arguments("Arguments must be a dict")
+    if not required <= arguments.keys() <= required | optional:
+        raise bad_arguments(f"Missing or unexpected arguments for {tool}")
+
+    if tool == "select_evidence":
+        selected = arguments["handles"]
+        if (not isinstance(selected, list) or not 1 <= len(selected) <= 6
+                or not all(isinstance(handle, str) for handle in selected)):
+            raise bad_arguments("handles must be a list of 1 to 6 strings")
+        return dict(arguments)
+
+    if "tickers" in arguments:
+        tickers = arguments["tickers"]
+        if (not isinstance(tickers, list) or not 1 <= len(tickers) <= 20
+                or not all(isinstance(ticker, str) for ticker in tickers)):
+            raise bad_arguments("tickers must be a list of 1 to 20 strings")
+        if names:
+            if any(not 1 <= len(ticker) <= 100 for ticker in tickers):
+                raise bad_arguments("Each ticker must be 1 to 100 characters")
+        elif any(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers):
+            raise bad_arguments("Each ticker must match [A-Z][A-Z0-9.-]{0,11}")
 
     if tool == "get_facts":
         metric = arguments["metric"]
         if not isinstance(metric, str) or len(metric) > 64:
-            raise ToolError("bad_arguments", "metric must be a string of at most 64 characters")
+            raise bad_arguments("metric must be a string of at most 64 characters")
         span = arguments["span"]
         if not isinstance(span, str) or span not in ("year", "quarter"):
-            raise ToolError("bad_arguments", "span must be year or quarter")
+            raise bad_arguments("span must be year or quarter")
         period_end = arguments.get("period_end")
         if period_end is not None:
             message = "period_end must be a real date in YYYY-MM-DD format or None"
             if not isinstance(period_end, str):
-                raise ToolError("bad_arguments", message)
+                raise bad_arguments(message)
             try:
                 parsed = date.fromisoformat(period_end)
             except ValueError:
-                raise ToolError("bad_arguments", message) from None
+                raise bad_arguments(message) from None
             if parsed.isoformat() != period_end:
-                raise ToolError("bad_arguments", message)
+                raise bad_arguments(message)
         return {**arguments, "period_end": period_end}
 
     query = arguments["query"]
     if not isinstance(query, str) or not 1 <= len(query) <= 200:
-        raise ToolError("bad_arguments", "query must be a string of 1 to 200 characters")
+        raise bad_arguments("query must be a string of 1 to 200 characters")
     k = arguments.get("k", 5)
-    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= 10:
-        raise ToolError("bad_arguments", "k must be an integer from 1 to 10")
+    max_k = 20 if names else 10
+    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= max_k:
+        raise bad_arguments(f"k must be an integer from 1 to {max_k}")
+    if names:
+        chars = arguments.get("chars", 300)
+        if not isinstance(chars, int) or isinstance(chars, bool) or not 300 <= chars <= 1200:
+            raise bad_arguments("chars must be an integer from 300 to 1200")
+        return {**arguments, "k": k, "chars": chars}
     return {**arguments, "k": k}
 
 
