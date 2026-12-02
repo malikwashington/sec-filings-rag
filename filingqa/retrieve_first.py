@@ -1,7 +1,91 @@
+import json
 import re
+from dataclasses import dataclass
+from importlib.resources import files
 
 from . import standin
 from .search import query_words
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    kind: str
+    setting: str | None
+
+
+STEPS = (
+    Step("resolve", "code", None),
+    Step("needs", "model", "needs_model"),
+    Step("gather", "code", None),
+    Step("judge", "model", "judge_model"),
+    Step("enough", "model", "enough_model"),
+    Step("loop", "code", None),
+    Step("select", "code", None),
+    Step("answer", "model", "model"),
+)
+
+_DEFAULTS = json.loads(
+    files(__package__).joinpath("resources", "workflow.json").read_text(encoding="utf-8")
+)["defaults"]
+
+
+@dataclass(frozen=True)
+class Bounds:
+    rounds: int = _DEFAULTS["bounds"]["rounds"]
+    companies: int = _DEFAULTS["bounds"]["companies"]
+    candidates: int = _DEFAULTS["candidates"]
+    per_company: int = _DEFAULTS["per_company"]
+    cost_usd: str = _DEFAULTS["bounds"]["cost_usd"]
+    seconds: int = _DEFAULTS["bounds"]["seconds"]
+    needs_calls: int = 1
+
+    @property
+    def passages(self) -> int:
+        return self.companies * self.candidates * self.rounds
+
+    @property
+    def judge_calls(self) -> int:
+        return self.companies * self.rounds
+
+    @property
+    def enough_calls(self) -> int:
+        return self.rounds
+
+
+def new_state(question, scope_tickers, forms):
+    bounds = Bounds()
+    tickers = list(scope_tickers)
+    return {
+        "v": 1,
+        "settings": {
+            "needs_model": _DEFAULTS["needs_model"],
+            "judge_model": _DEFAULTS["judge_model"],
+            "enough_model": _DEFAULTS["enough_model"],
+            "rubrics": {"needs": "needs-1", "judge": "judge-1", "enough": "enough-1"},
+            "candidates": bounds.candidates,
+            "bounds": {
+                "rounds": bounds.rounds,
+                "companies": bounds.companies,
+                "per_company": bounds.per_company,
+                "cost_usd": bounds.cost_usd,
+                "seconds": bounds.seconds,
+            },
+        },
+        "needs": {"status": "code", "items": [], "dropped": [], "proposed": None, "usage": None},
+        "scope": {
+            "tickers": tickers,
+            "forms": list(forms),
+            "how": "given" if tickers else None,
+            "candidates": [],
+        },
+        "rounds": [],
+        "stopped": None,
+        "selected": [],
+        "unmet": [],
+        "cost_usd": "0",
+        "seconds": 0,
+    }
 
 
 _SYNONYMS = {
