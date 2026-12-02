@@ -1,25 +1,15 @@
-import { filterCompanies, validateForm, buildAskBody, nextState, statusWords } from './page.mjs';
-import { renderBody, renderDocument, lineageCsv } from './report/render.mjs';
+import { filterCompanies, validateForm, buildAskBody, nextState, statusWords, reportAddress } from './page.mjs';
 
 const byId = (id) => document.getElementById(id);
-const records = byId('records');
-const report = byId('report');
 const status = byId('status');
 const ask = byId('ask');
 const askForm = ask.form;
 const search = byId('company-search');
 const matches = byId('company-matches');
 const chips = byId('company-chips');
-const narrow = byId('narrow');
-const resolved = byId('resolved');
-const resolvedChips = byId('resolved-chips');
 const question = byId('question');
 const period = byId('period');
 const examples = byId('examples');
-const print = byId('print');
-const downloadHtml = byId('download-html');
-const downloadCsv = byId('download-csv');
-const downloadGraph = byId('download-graph');
 
 let state = 'loading';
 let options;
@@ -28,8 +18,6 @@ let formInputs = [];
 let tickers = new Set();
 let forms = new Set();
 let submitting = false;
-let currentRecord;
-let latestRequest = 0;
 
 function transition(event, poll) {
   state = nextState(state, event);
@@ -44,28 +32,6 @@ async function fetchJson(url, init) {
   }
   return body;
 }
-
-async function loadTheme() {
-  try {
-    return await fetchJson('/report/themes/eliza.json');
-  } catch {
-    try {
-      return await fetchJson('/report/theme.json');
-    } catch {
-      return undefined;
-    }
-  }
-}
-
-const theme = loadTheme();
-theme.then((value) => {
-  const css = renderDocument(null, value).match(/<style>([\s\S]*?)<\/style>/)?.[1];
-  if (css) {
-    const style = document.createElement('style');
-    style.textContent = css;
-    document.head.prepend(style);
-  }
-});
 
 function readForm() {
   return { tickers: [...tickers], forms: [...forms], period: period.value, question: question.value };
@@ -163,106 +129,12 @@ function configureForms() {
 
 function setSubmitting(value) {
   submitting = value;
-  resolved.hidden = value || resolvedChips.children.length === 0;
-  records.disabled = value;
   for (const control of askForm.elements) {
     // Company checkboxes also have a selection limit when the form is idle.
     if (!matches.contains(control)) control.disabled = value;
     else control.disabled = value || (!control.checked && tickers.size >= options.limits.max_tickers);
   }
   updateForm();
-}
-
-function showResolvedCompanies(record) {
-  const resolution = record?.resolution;
-  const namedCompanies = resolution?.companies ?? [];
-  const covered = new Set(record?.workflow?.scope?.tickers ?? [
-    ...namedCompanies.map(({ ticker }) => ticker),
-    ...(resolution?.sectors ?? []).flatMap(({ tickers }) => tickers),
-  ]);
-  const names = new Map(companies.map(({ ticker, name }) => [ticker, name]));
-  for (const { ticker, name } of namedCompanies) names.set(ticker, name);
-
-  const companyChips = [...covered].map((ticker) => {
-    const chip = document.createElement('span');
-    const label = document.createElement('span');
-    const name = names.get(ticker);
-    label.textContent = name ? `${name} (${ticker}) ` : `${ticker} `;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = `Remove ${ticker}`;
-    remove.disabled = !options?.asking;
-    remove.addEventListener('click', () => {
-      if (submitting || !options?.asking) return;
-      covered.delete(ticker);
-      chip.remove();
-      resolved.hidden = covered.size === 0;
-      tickers = new Set(covered);
-      narrow.hidden = false;
-      narrow.open = true;
-      updateCompanySelection();
-    });
-    chip.append(label, remove);
-    return chip;
-  });
-  resolvedChips.replaceChildren(...companyChips);
-  resolved.hidden = submitting || covered.size === 0;
-}
-
-function displayRecord(record) {
-  if (record) report.innerHTML = renderBody(record);
-  else report.innerHTML = '';
-  currentRecord = record;
-  showResolvedCompanies(record);
-  for (const button of [print, downloadHtml, downloadCsv, downloadGraph]) {
-    button.hidden = record?.status !== 'ok';
-  }
-}
-
-function recordAddress(id) {
-  return `/?id=${encodeURIComponent(id)}`;
-}
-
-async function showRecord(id, updateAddress = false) {
-  const request = ++latestRequest;
-  displayRecord(null);
-  if (!id) return;
-  try {
-    const record = await fetchJson(`/api/record/${encodeURIComponent(id)}`);
-    if (request !== latestRequest) return;
-    displayRecord(record);
-    if (updateAddress) history.pushState(null, '', recordAddress(id));
-    if (state !== 'loading' && state !== 'view_only') {
-      status.textContent = statusWords(record.status === 'ok' ? 'done_ok' : 'done_failed', record);
-    }
-  } catch (error) {
-    if (request === latestRequest) status.textContent = statusWords('error', error);
-  }
-}
-
-function recordOption({ id, question, created, outcome, status }) {
-  return new Option([question, created, outcome ?? status].filter(Boolean).join(' · '), id);
-}
-
-function selectedId() {
-  return new URLSearchParams(location.search).get('id');
-}
-
-async function loadRecords() {
-  const id = selectedId();
-  try {
-    const entries = await fetchJson('/api/records');
-    if (submitting || latestRequest) return;
-    records.replaceChildren(...entries.map(recordOption));
-  } catch (error) {
-    if (submitting || latestRequest) return;
-    if (!id) {
-      status.textContent = statusWords('error', error);
-      return;
-    }
-  }
-  records.value = id ?? records.value;
-  await showRecord(id ?? records.value);
 }
 
 async function submit(event) {
@@ -273,8 +145,6 @@ async function submit(event) {
   if (state !== 'ready') return;
 
   setSubmitting(true);
-  latestRequest++;
-  displayRecord(null);
   try {
     const body = buildAskBody(readForm(), crypto.randomUUID());
     const accepted = await fetchJson('/api/ask', {
@@ -292,14 +162,8 @@ async function submit(event) {
     } while (poll.status === 'pending');
 
     if (poll.question_id) {
-      const id = poll.question_id;
-      const record = await fetchJson(`/api/record/${encodeURIComponent(id)}`);
-      displayRecord(record);
-      const previous = [...records.options].find((option) => option.value === id);
-      previous?.remove();
-      records.prepend(recordOption({ ...record, id }));
-      records.value = id;
-      history.pushState(null, '', recordAddress(id));
+      location.assign(reportAddress(poll.question_id));
+      return;
     }
     transition({ ...poll, type: 'poll' }, poll);
   } catch (error) {
@@ -309,65 +173,6 @@ async function submit(event) {
   }
 }
 
-function download(content, type, name) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function fetchLineageGraph(record) {
-  const response = await fetch('/api/lineage-graph', {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/csv;charset=utf-8' },
-    body: lineageCsv(record),
-  });
-  if (!response.ok) {
-    let body;
-    try {
-      body = await response.json();
-    } catch {
-      // An unreadable HTTP error body has no server message to display.
-    }
-    throw new Error(typeof body?.message === 'string' ? body.message : '');
-  }
-  return response.text();
-}
-
-print.addEventListener('click', () => window.print());
-downloadHtml.addEventListener('click', async () => {
-  const record = currentRecord;
-  if (!record) return;
-  const graph = await fetchLineageGraph(record).catch(() => undefined);
-  download(renderDocument(record, await theme, graph), 'text/html;charset=utf-8', `filing-report-${record.question_id}.html`);
-});
-downloadGraph.addEventListener('click', async () => {
-  const record = currentRecord;
-  if (!record) return;
-  let graph;
-  try {
-    graph = await fetchLineageGraph(record);
-  } catch (error) {
-    const message = typeof error?.message === 'string' ? error.message : '';
-    status.textContent = message || 'The lineage graph could not be made.';
-    return;
-  }
-  download(graph, 'text/html;charset=utf-8', `lineage-graph-${record.question_id}.html`);
-});
-downloadCsv.addEventListener('click', () => {
-  const record = currentRecord;
-  if (!record) return;
-  download(lineageCsv(record), 'text/csv;charset=utf-8', `lineage-${record.question_id}.csv`);
-});
-records.addEventListener('change', () => showRecord(records.value, true));
-window.addEventListener('popstate', () => {
-  if (submitting) return;
-  const id = selectedId() ?? records.options[0]?.value ?? '';
-  records.value = id;
-  showRecord(id);
-});
 askForm.addEventListener('submit', submit);
 
 status.textContent = statusWords(state);
@@ -411,4 +216,3 @@ try {
 } catch (error) {
   transition({ type: 'load_failed' }, error);
 }
-await loadRecords();
