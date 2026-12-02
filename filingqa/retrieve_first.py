@@ -136,6 +136,14 @@ def _gather_scope(scope, needs, resolution, table):
         return [row["ticker"] for row in scope["candidates"]], "candidate_search"
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
+    hint = needs.get("scope_hint")
+    if hint is not None:
+        proposal = needs.get("proposed") or {}
+        if resolution["companies"]:
+            return hint, "resolved"
+        if proposal.get("companies"):
+            return hint, "proposed"
+        return hint, "sector" if hint else None
     if resolution["companies"]:
         return [company["ticker"] for company in resolution["companies"]], "resolved"
 
@@ -559,8 +567,25 @@ class WorkflowProvider:
         resolution.update(question=question, period=period)
         needs = state["needs"]
         scope = state["scope"]
-        tickers, _ = _gather_scope(scope, needs, resolution, self.table)
-        needs["items"] = _code_needs(question, period, list(dict.fromkeys(tickers))[:min(bounds.companies, 8)], self.table)
+        needs_model = settings["needs_model"]
+        if needs_model and needs_model != "none":
+            model_resolution = resolution
+            if given:
+                model_resolution = {
+                    **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
+                }
+            metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
+            labels = sorted({company["sub_industry"] for company in self.table.companies
+                             if company["sub_industry"]})
+            rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
+            needs.update(model_steps.needs(
+                self.helpers, needs_model, question, model_resolution, metrics, labels, forms, rubric, self.table,
+            ))
+            state["cost_usd"] = needs["cost_usd"] or "0"
+        if needs["status"] != "scored":
+            tickers, _ = _gather_scope(scope, needs, resolution, self.table)
+            tickers = list(dict.fromkeys(tickers))[:min(bounds.companies, 8)]
+            needs["items"] = _code_needs(question, period, tickers, self.table)
         actions = gather_actions(state, needs, resolution, self.table, bounds)
         tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
         if actions and actions[0]["need"] is None:
@@ -570,8 +595,9 @@ class WorkflowProvider:
             state["rounds"].append({"n": 1, "actions": [{**action, "sequence": sequence}], "judged": []})
             items = json.loads(result["output"])["items"] if result["status"] == "completed" else []
             scope["candidates"] = candidate_scope(items, None)
-            tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
-            needs["items"] = _code_needs(question, period, tickers, self.table)
+            if needs["status"] != "scored":
+                tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
+                needs["items"] = _code_needs(question, period, tickers, self.table)
             actions = gather_actions(state, needs, resolution, self.table, bounds)
 
         def judge_call(ticker, topic, passages):
