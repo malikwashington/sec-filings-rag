@@ -62,14 +62,17 @@
 <body>
   <h1>Filing QA</h1>
   <form hidden>
-    <fieldset>
-      <legend>Companies</legend>
-      <label class="field-label" for="company-search">Search by name or ticker</label>
-      <input id="company-search" type="search" autocomplete="off">
-      <div id="company-matches"></div>
-      <div id="company-count" role="status"></div>
-      <div id="company-chips"></div>
-    </fieldset>
+    <details id="narrow" hidden>
+      <summary>Narrow to companies</summary>
+      <fieldset>
+        <legend>Companies</legend>
+        <label class="field-label" for="company-search">Search by name or ticker</label>
+        <input id="company-search" type="search" autocomplete="off">
+        <div id="company-matches"></div>
+        <div id="company-count" role="status"></div>
+        <div id="company-chips"></div>
+      </fieldset>
+    </details>
     <fieldset>
       <legend>Filings</legend>
       <label><input id="form-10-K" type="checkbox" value="10-K" checked> Annual reports (10-K)</label>
@@ -93,6 +96,10 @@
     <p id="model-line"></p>
   </form>
   <p id="status" role="status"></p>
+  <section id="resolved" hidden>
+    <h2>Companies in this answer</h2>
+    <div id="resolved-chips"></div>
+  </section>
   <div>
     <button id="print" type="button" hidden>Print</button>
     <button id="download-html" type="button" hidden>Download report (HTML)</button>
