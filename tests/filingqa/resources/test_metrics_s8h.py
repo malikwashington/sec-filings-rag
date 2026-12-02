@@ -78,6 +78,10 @@ class LabelRuleTests(unittest.TestCase):
         # EBITDA and its margin gained a pre-tax fallback and pretax_income was added (D119); the rest is as at d937987.
         changed = ("capex", "stock_compensation", "ebitda", "ebitda_margin", "pretax_income")
         other = {k: v for k, v in self.metrics.items() if k not in changed}
+        # Depreciation gained `parts` (2026-12-02), pinned in tests/filingqa/calc/test_calc_da_parts.py;
+        # the rest of its definition is as at d937987.
+        other["depreciation_amortization"] = {
+            k: v for k, v in other["depreciation_amortization"].items() if k != "parts"}
         canonical = json.dumps(other, sort_keys=True, separators=(",", ":")).encode()
         self.assertEqual(hashlib.sha256(canonical).hexdigest(),
                          "44c2c28a8bbde42b72ceef7a35a54415511cb1b29a54c629aadbfd2e5140ffea")

@@ -19,17 +19,33 @@ def _sec_url(url: str | None) -> str | None:
     return url if url and url.startswith("https://www.sec.gov/") else None
 
 
+def _tag_words(tag: str) -> str:
+    """"us-gaap:AmortizationOfIntangibleAssets" -> "Amortization of intangible assets"."""
+    words = re.findall(r"[A-Z][a-z0-9]*|[a-z0-9]+", tag.partition(":")[2] or tag)
+    text = " ".join(word if word.isupper() else word.lower() for word in words)
+    return text[:1].upper() + text[1:]
+
+
 def render_fact(db, item) -> dict:
     accession = item["accession"]
     handle = item["handle"]
     metrics = facts.load_metrics(Path(facts.__file__).with_name("resources") / "metrics.json")
     definition = metrics.get(item["metric"], {})
+    # A line summed into a total (depreciation, amortisation) is read by its
+    # part's own label rule; the total's rule would never match it.
+    part = next((part for part in facts.part_definitions(definition)
+                 if item.get("tag") in part["candidates"]
+                 and item.get("tag") not in definition.get("candidates", ())), None)
+    if part is not None:
+        definition = part
     ordinal = printed_label = None
     if "label" in definition:
         verdict = meaning.check(db, definition, handle)
         if verdict["ok"]:
             ordinal = verdict["ordinal"]
             printed_label = verdict["label"]
+    if part is not None and printed_label is None:
+        printed_label = _tag_words(item["tag"])
 
     company, sec_url, block, row, position, cell_text, figure_count = db.execute(
         """
