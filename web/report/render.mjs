@@ -333,6 +333,8 @@ export function lineageRows(record) {
 
     const form = scopeLabel(record.scope.forms);
     const scopeCompany = scopeLabel(record.scope.tickers);
+    const askMode = record.settings?.ask_mode;
+    const useQuotationCompany = record.workflow != null || askMode === "workflow" || askMode === "loop";
     const companies = Object.create(null);
     for (const { rendered } of cited) {
       if (rendered.kind === "fact") companies[rendered.accession] ??= rendered.company;
@@ -369,6 +371,9 @@ export function lineageRows(record) {
       const figure = isFact || isCalc ? rendered : {};
       const fact = isFact ? rendered : {};
       const quote = rendered.kind === "text" ? rendered : {};
+      const quoteCompany = useQuotationCompany && typeof quote.company === "string" && quote.company !== ""
+        ? quote.company
+        : companies[rendered.accession] ?? scopeCompany;
       const handle = start !== null && end !== null
         ? ref.replace(/@[^@]*$/, `@${start}-${end}`)
         : ref;
@@ -382,7 +387,7 @@ export function lineageRows(record) {
         claim,
         handle,
         kind: isCalc ? "computed figure" : isFact ? "tagged fact" : "text",
-        company: isFact || isCalc ? figure.company ?? "" : companies[rendered.accession] ?? scopeCompany,
+        company: isFact || isCalc ? figure.company ?? "" : quoteCompany,
         form,
         filed: rendered.filed ?? "",
         accession: rendered.accession ?? "",
