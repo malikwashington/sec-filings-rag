@@ -148,6 +148,14 @@ def ask(
         except Exception:
             resolution = {"v": 1, "error": "the question could not be resolved"}
 
+    effective = companies.effective_scope(resolution, scope.tickers)
+    effective_scope = Scope(tuple(effective["tickers"]) if table is not None else scope.tickers, companies.ALL_FORMS)
+    scope_note = None
+    if effective["set_aside"]:
+        given = ", ".join(scope.tickers)
+        named = ", ".join(effective_scope.tickers)
+        scope_note = f"The companies chosen ({given}) were set aside: the question names {named}."
+
     question_id = None
     store_sha256 = None
     source_digests = None
@@ -164,6 +172,8 @@ def ask(
     record_request = {
         "submission_id": submission_id,
         "key_sha256": None,
+        "scope_requested": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "scope_note": scope_note,
     }
 
     def read_asker_parts(request):
@@ -192,7 +202,7 @@ def ask(
                     "errors": {"setup": "could not compute the question setup"},
                 }
         return record.build_record(
-            question, question_id, scope,
+            question, question_id, effective_scope,
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
             provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
@@ -239,7 +249,7 @@ def ask(
             "status": "failed",
             "failure": failure or "internal_error",
             "outcome": None,
-            "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+            "scope": {"tickers": list(effective_scope.tickers), "forms": list(effective_scope.forms)},
             "instructions_version": None,
             "model": None,
             "settings": None,
@@ -295,7 +305,7 @@ def ask(
             ledger.open_question(
                 question_id,
                 key,
-                scope,
+                effective_scope,
                 record_request["settings"]["max_tool_calls"],
                 record_request["settings"]["max_result_chars"],
                 settings.get("key_ttl_seconds", 300),
@@ -305,22 +315,10 @@ def ask(
             )
             provider_input = question
             if settings.get("scope_in_input") is True:
-                if scope.tickers:
-                    company_scope = ", ".join(scope.tickers)
-                else:
-                    company_scope = "every company in the corpus"
-                    named = ", ".join(
-                        f"{company['ticker']} ({company['name']})"
-                        for company in (resolution or {}).get("companies", ())
-                    )
-                    if named:
-                        if settings.get("ask_mode") == "workflow":
-                            company_scope = f"{named} (chosen by the workflow from the question)"
-                        else:
-                            company_scope += f"; named in the question: {named}"
+                company_scope = ", ".join(effective_scope.tickers) or "every company in the corpus"
                 provider_input += (
                     f"\n\nCompanies in scope: {company_scope}."
-                    f"\nForms in scope: {', '.join(scope.forms)}."
+                    f"\nForms in scope: {', '.join(effective_scope.forms)}."
                 )
             request = build_request(
                 provider_input,
@@ -417,7 +415,7 @@ def ask(
                             pass
                     checked = check.check(
                         reply, evidence, spelling,
-                        company_count=len(scope.tickers) or len((resolution or {}).get("companies", ())) or None,
+                        company_count=len(effective_scope.tickers) or None,
                     )
                     if not checked["schema_ok"]:
                         failure = "schema_mismatch"
