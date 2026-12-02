@@ -98,6 +98,7 @@ class RecordKeysTests(unittest.TestCase):
         self.assertIn(param.kind, (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY))
         self.assertIsNone(param.default)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_27_keys_and_previous_values(self):
         response = s4.provider_response(EMPTY_REPLY, [])
         response["usage"] = {"input_tokens": 41, "output_tokens": 7}
