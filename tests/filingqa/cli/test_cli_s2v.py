@@ -66,7 +66,6 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-import warnings
 from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -1076,20 +1075,49 @@ class ServeMcpRealBuildTests(CliCase):
         patch = mock.patch("uvicorn.run")
         self.served = patch.start()
         self.addCleanup(patch.stop)
+        self.opened = []
+        real_open = index.open_index
+
+        def open_index(*args, **kwargs):
+            opened = real_open(*args, **kwargs)
+            self.addCleanup(opened._file.close)
+            opened.close = mock.Mock(wraps=opened.close)
+            self.opened.append(opened)
+            return opened
+
+        self.enterContext(mock.patch.object(index, "open_index", side_effect=open_index))
         # The control: with the matching index and embedder the command starts a server, so
         # each refusal below is of what it names and not of the options themselves.
         self.assertEqual(self.serve("--mode", "vector", "--index", str(self.index_path),
                                     "--embedder", "fake-64")[0], 0)
         self.served.reset_mock()
+        self.opened.clear()
 
     def serve(self, *arguments):
-        # A server keeps its index open for as long as it lives (F107.9: closing it is later
-        # work), so an app built by an earlier command may be collected during this one. Its
-        # ResourceWarning is kept out of the stderr compared below.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", ResourceWarning)
-            return invoke(["serve-mcp", "--store", str(self.store_path),
-                           "--ledger", str(self.folder / "ledger.sqlite"), "--port", "8765", *arguments])
+        return invoke(["serve-mcp", "--store", str(self.store_path),
+                       "--ledger", str(self.folder / "ledger.sqlite"), "--port", "8765", *arguments])
+
+    def assert_index_closed_after_run(self, error=None):
+        def run(app, **kwargs):
+            opened, = self.opened
+            self.assertFalse(opened._file.closed)
+            if error is not None:
+                raise error
+
+        self.served.side_effect = run
+        code, _, stderr = self.serve("--mode", "vector", "--index", str(self.index_path),
+                                     "--embedder", "fake-64")
+        self.assertEqual((code, stderr), (0, "") if error is None else (1, f"{error}\n"))
+        self.served.assert_called_once()
+        opened, = self.opened
+        opened.close.assert_called_once_with()
+        self.assertTrue(opened._file.closed)
+
+    def test_index_is_closed_once_when_uvicorn_returns(self):
+        self.assert_index_closed_after_run()
+
+    def test_index_is_closed_once_when_uvicorn_raises(self):
+        self.assert_index_closed_after_run(RuntimeError("uvicorn stopped"))
 
     def assert_not_started(self, *arguments):
         code, stdout, stderr = self.serve(*arguments)
