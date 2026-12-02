@@ -264,6 +264,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "handles", "admitted", "recorded",
     )
     response = provider_response if isinstance(provider_response, dict) else {}
+    workflow = response.get("workflow")
     output = response.get("output")
     if not isinstance(output, list):
         output = []
@@ -382,6 +383,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "outcome": outcome,
         "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
         "resolution": resolution,
+        "workflow": workflow if isinstance(workflow, dict) else None,
         "instructions_version": provider_request.get("instructions_version"),
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
