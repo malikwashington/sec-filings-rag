@@ -51,13 +51,14 @@ FACT_ARGUMENTS = {
 USAGE = {"input_tokens": 11, "output_tokens": 7}
 # The form of `created` in section 6: UTC, written with a Z.
 CREATED_FORM = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z\Z")
-# Section 6: the one shape of a record, failed or not.
+# S8 C6 keeps this 24-key shape for the minimal final record.
 RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
+FULL_RECORD_KEYS = RECORD_KEYS | {"resolution", "workflow"}
 # 10.5: what the minimal final record carries; the lists are empty and every other key is null.
 MINIMAL_CARRIED = {
     "record_version", "question_id", "submission_id", "question", "scope", "created", "status",
@@ -336,7 +337,7 @@ class WholeBuildCase(unittest.TestCase):
 
     def assert_failed(self, result, failure):
         self.assertEqual((result.get("status"), result.get("failure")), ("failed", failure))
-        self.assertEqual(set(result), RECORD_KEYS)
+        self.assertEqual(set(result), FULL_RECORD_KEYS)
         self.assertEqual(result["record_version"], 1)
         self.assertEqual(result["sections"], [])
         self.assertEqual(result["rejected"], [])
@@ -563,7 +564,7 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
         provider = CountingProvider(response=response)
         result = self.ask_to_a_final_state(provider, submission_id="usage-surrogate")
         self.assertEqual(provider.calls, 1)
-        self.assertEqual(set(result), RECORD_KEYS)
+        self.assertEqual(set(result), FULL_RECORD_KEYS)
         self.assertIsNone(result["tokens"])
         self.assertEqual(result["key_sha256"], self.key_sha256(provider))
         self.assertEqual(result["provider_calls"], 1)
