@@ -891,7 +891,18 @@ export function renderBody(record) {
     const workflow = renderWorkflow(record.workflow);
     const lookup = renderLookup(record);
     if (failed) {
-      return `<article class="report">${header}${workflow}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      let message;
+      switch (record.failure) {
+        case "ledger_mismatch":
+          message = "This question failed. The page and the tool server are using different ledger files. Restart both with the same --ledger.";
+          break;
+        case "tools_refused":
+          message = "This question failed. The tool server refused this question (wrong token or expired key). Tell the operator.";
+          break;
+        default:
+          message = `This question failed: ${escape(record.failure)}.`;
+      }
+      return `<article class="report">${header}${workflow}<p>${message}</p>${lookup}</article>`;
     }
 
     const numberRejections = record.rejected.filter((entry) => entry.reason === "literal_number");
