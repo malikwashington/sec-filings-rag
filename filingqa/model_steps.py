@@ -181,6 +181,8 @@ def _needs_scope(resolution, proposed, table):
     resolved = [row["ticker"] for row in resolution["companies"]]
     if resolved:
         return list(dict.fromkeys(resolved))
+    if proposed["companies"] and not resolution.get("largest"):
+        return list(dict.fromkeys(proposed["companies"]))
     if resolution["sectors"]:
         tickers = [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
     else:
