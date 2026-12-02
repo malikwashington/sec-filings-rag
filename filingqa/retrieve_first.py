@@ -46,6 +46,8 @@ class Bounds:
     cost_usd: str = _DEFAULTS["bounds"]["cost_usd"]
     seconds: int = _DEFAULTS["bounds"]["seconds"]
     needs_calls: int = 1
+    needs_per_company: int = _DEFAULTS["bounds"]["needs_per_company"]
+    candidate_searches: int = _DEFAULTS["bounds"]["candidate_searches"]
 
     @property
     def passages(self) -> int:
@@ -77,6 +79,8 @@ def new_state(question, scope_tickers, forms):
                 "per_company": bounds.per_company,
                 "cost_usd": bounds.cost_usd,
                 "seconds": bounds.seconds,
+                "needs_per_company": bounds.needs_per_company,
+                "candidate_searches": bounds.candidate_searches,
             },
         },
         "needs": {"status": "code", "items": [], "dropped": [], "proposed": None, "usage": None},
