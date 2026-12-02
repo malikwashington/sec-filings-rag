@@ -38,6 +38,33 @@ async def _inspect_post(receive):
     }
 
 
+def _select_evidence(ledger, key, arguments, call_id, allowance):
+    requested = tools.validate("select_evidence", arguments, names=True)["handles"]
+    wanted = set(requested)
+    copies = {}
+    for entry in ledger.entries(ledger.question_of(key)):
+        if entry["tool"] != "search_text" or entry["disposition"] != "served":
+            continue
+        for item in json.loads(entry["payload"])["items"]:
+            if item["kind"] == "evidence" and item["handle"] in wanted:
+                copies.setdefault(item["handle"], item)
+        if copies.keys() == wanted:
+            break
+
+    items = []
+    for handle in requested:
+        if handle not in copies:
+            raise tools.ToolError(
+                "unknown_handle", f"Handle {handle[:60]} was not served to this question.",
+            )
+        items.append(copies[handle])
+
+    result = {"items": items, "left_out": None}
+    if len(tools.payload(call_id, "select_evidence", result).decode("utf-8")) > allowance:
+        raise tools.ToolError("too_small", "The selection exceeds max_chars")
+    return result
+
+
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
               clock=lambda: datetime.now(timezone.utc),
               settings: tools.SearchSettings | None = None, index_path: Path | None = None,
@@ -114,7 +141,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 "Search filing passages by ticker or company name and return matching excerpts. "
                 "Omit tickers to search the current scope, or the entire corpus if no company scope is set."
             )
-        return ListToolsResult(tools=[
+        listed = [
             Tool(
                 name="get_facts",
                 description=facts_description,
@@ -145,7 +172,26 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     "additionalProperties": False,
                 },
             ),
-        ])
+        ]
+        if named:
+            listed.append(Tool(
+                name="select_evidence",
+                description="Retrieve exact copies of passages already served by search_text for this question.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "handles": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "minItems": 1,
+                            "maxItems": 6,
+                        },
+                    },
+                    "required": ["handles"],
+                    "additionalProperties": False,
+                },
+            ))
+        return ListToolsResult(tools=listed)
 
     def refuse_call(tool, reason):
         if reason in ("closed", "expired"):
@@ -184,12 +230,17 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 options = {"settings": settings} if tool == "search_text" and settings is not None else {}
                 if companies is not None:
                     options["companies"] = companies
+                    if tool == "search_text":
+                        options["max_items"] = 20
                 if quota:
                     options["quota"] = quota
                 try:
-                    result = tools.call(
-                        db, scope, tool, arguments, call_id, max_chars=allowance, **options,
-                    )
+                    if tool == "select_evidence" and companies is not None:
+                        result = _select_evidence(ledger, key, arguments, call_id, allowance)
+                    else:
+                        result = tools.call(
+                            db, scope, tool, arguments, call_id, max_chars=allowance, **options,
+                        )
                 except tools.ToolError as error:
                     disposition = "refused"
                     payload = _BUDGET_SPENT
