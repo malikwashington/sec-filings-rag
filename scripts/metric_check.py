@@ -12,6 +12,13 @@ if __name__ == "__main__" and not __package__:
 
 from filingqa import canonical, facts, meaning, store
 
+RESOURCES = Path(facts.__file__).with_name("resources")
+# The accepted labels of every tagged metric on the full store (store-all-s2, 2026-12-02),
+# and the sample of design-v1-s4.md B2 drawn from that store.
+KNOWN_LABELS = RESOURCES / "known_labels.json"
+SAMPLE = RESOURCES / "metric_sample.json"
+WITHHELD = ("label mismatch", "not in statement", "no printed label")
+
 
 def _selection(db, filing, metric, definition):
     accession, ticker, form, period_end = (
@@ -157,15 +164,18 @@ def _compare(readings_path, selected_path):
 
 
 def _labels(store_path, known_path, write_known):
-    metrics_path = Path(facts.__file__).with_name("resources") / "metrics.json"
-    metrics = facts.load_metrics(metrics_path)
+    metrics = facts.load_metrics(RESOURCES / "metrics.json")
     try:
         known = json.loads(known_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
+        if not write_known:
+            print(f"known labels {str(known_path)!r} not found: every accepted label counts as new",
+                  file=sys.stderr)
         known = {}
 
     accepted = {}
     has_new = False
+    totals = Counter()
     with closing(store.open_store(store_path)) as db:
         annual = defaultdict(list)
         for period_end, ticker in db.execute(
@@ -192,10 +202,13 @@ def _labels(store_path, known_path, write_known):
                         status = item["status"]
                         cause = status.partition(": ")[0]
                         refused[cause] += 1
-                        if cause in {"label mismatch", "not in statement", "no printed label"}:
+                        if cause in WITHHELD:
                             refused_labels[status].add(item["ticker"])
 
             accepted[metric] = sorted(labels)
+            withheld = sum(refused[cause] for cause in WITHHELD)
+            totals.update(served=served, withheld=withheld, new_labels=0)
+            totals.update({cause: refused[cause] for cause in WITHHELD})
             new_labels = sorted(labels.difference(known.get(metric, ())))
             has_new |= bool(new_labels)
             print(canonical({
@@ -205,6 +218,19 @@ def _labels(store_path, known_path, write_known):
                 "refused_labels": {status: sorted(tickers) for status, tickers in refused_labels.items()},
                 "new_labels": new_labels,
             }).decode("utf-8"))
+            totals["new_labels"] += len(new_labels)
+
+    # The figure the README quotes: annual figures withheld by the label check, of all
+    # that had a candidate (served plus withheld).
+    print(canonical({
+        "total": {
+            "served": totals["served"],
+            "withheld": totals["withheld"],
+            "of": totals["served"] + totals["withheld"],
+            "withheld_by_cause": {cause: totals[cause] for cause in WITHHELD},
+            "new_labels": totals["new_labels"],
+        },
+    }).decode("utf-8"))
 
     if write_known:
         known_path.write_bytes(canonical(accepted))
@@ -217,16 +243,24 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     select = commands.add_parser("select")
     select.add_argument("--store", type=Path, required=True)
-    select.add_argument("--sample", type=Path, required=True)
+    select.add_argument("--sample", type=Path, default=SAMPLE,
+                        help=f"JSON list of {{accession, metric}} (default: {SAMPLE.name} in filingqa/resources)")
     select.add_argument("--out", type=Path, required=True)
     compare = commands.add_parser("compare")
     compare.add_argument("--readings", type=Path, required=True)
     compare.add_argument("--selected", type=Path, required=True)
     labels = commands.add_parser("labels")
     labels.add_argument("--store", type=Path, required=True)
-    labels.add_argument("--known", type=Path, required=True)
-    labels.add_argument("--write-known", action="store_true")
+    labels.add_argument("--known", type=Path, default=None,
+                        help=f"accepted labels per metric (default: {KNOWN_LABELS.name} in filingqa/resources)")
+    labels.add_argument("--write-known", action="store_true",
+                        help="write this store's accepted labels to --known, which must then be given")
     args = parser.parse_args(argv)
+    if args.command == "labels" and args.known is None:
+        if args.write_known:
+            # The default list is tracked: replacing it is a choice to make by name.
+            parser.error("--write-known needs --known FILE")
+        args.known = KNOWN_LABELS
     if args.command == "compare":
         return _compare(args.readings, args.selected)
     if args.command == "labels":
