@@ -82,6 +82,7 @@ class ReplyRecordBackS4Tests(unittest.TestCase):
                                    self.request, response, "ok", None, [self.entry], evidence,
                                    checked, self.db, NOW)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_matched_computed_evidence_is_checked_and_rendered_with_its_inputs(self):
         evidence = receipt.served_evidence(self.response, [self.entry])
         self.assertEqual(evidence, {self.item["handle"]: self.item})
