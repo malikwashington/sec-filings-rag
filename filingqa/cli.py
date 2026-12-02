@@ -184,7 +184,7 @@ def _warn_missing_helper_key(args):
         print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
 
 
-def _workflow_options(args, helper_call):
+def _workflow_options(args, helper_call, rounds=None):
     resources = Path(__file__).with_name("resources")
     config = json.loads((resources / "workflow.json").read_text(encoding="utf-8"))
     defaults = config["defaults"]
@@ -225,6 +225,10 @@ def _workflow_options(args, helper_call):
         override = getattr(args, name)
         models[name] = (defaults[name] if override is None else override) if helpers else "none"
     bounds = defaults["bounds"].copy()
+    if rounds is None:
+        rounds = getattr(args, "rounds", None)
+    if rounds is not None:
+        bounds["rounds"] = rounds
     if "per_company" not in bounds:
         bounds["per_company"] = defaults["per_company"]
     candidates = defaults["candidates"] if args.judge_candidates is None else args.judge_candidates
@@ -536,8 +540,10 @@ def _serve_page(args, *, helper_call=None) -> int:
             table = _load_company_table(args)
             _warn_missing_helper_key(args)
 
-            def run(question, scope, submission_id):
-                workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
+            def run(question, scope, submission_id, rounds=None):
+                workflow = None
+                if args.mode == "workflow":
+                    workflow = _workflow_options(args, helper_call, rounds=rounds)
                 provider, settings, adapter = _live_ask_provider(
                     args, api_key, question, scope.tickers, table=table, workflow=workflow,
                 )
@@ -842,6 +848,7 @@ def main(argv=None, *, helper_call=None) -> int:
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path)
     _add_live_options(ask)
+    ask.add_argument("--rounds", nargs="?", const="", metavar="1..5")
     ask.add_argument("--tickers", nargs="+")
     ask.add_argument("--companies", type=Path, metavar="FILE")
     ask.add_argument("--company-aliases", type=Path, metavar="FILE")
@@ -906,6 +913,15 @@ def main(argv=None, *, helper_call=None) -> int:
     if args.command == "serve-mcp":
         return _serve_mcp(args)
     if args.command == "ask":
+        rounds = None
+        if args.rounds is not None:
+            try:
+                rounds = int(args.rounds)
+            except ValueError:
+                pass
+            if rounds not in range(1, 6):
+                print("--rounds must be an integer from 1 to 5", file=sys.stderr)
+                return 1
         if args.script is not None and args.mode is None:
             # Only script mode uses argparse's required-option errors.
             for argument in ask_required:
@@ -914,6 +930,7 @@ def main(argv=None, *, helper_call=None) -> int:
                 args = parser.parse_args(argv)
             except SystemExit as exc:
                 return exc.code
+        args.rounds = rounds
         return _ask(args, helper_call=helper_call)
     if args.command == "serve-page":
         return _serve_page(args, helper_call=helper_call)
