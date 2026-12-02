@@ -15,7 +15,7 @@ from filingqa.tools import Scope  # noqa: E402
 ENTRY_KEYS = {
     "question_id", "call_id", "sequence", "tool", "arguments", "disposition",
     "payload_sha256", "payload", "handles", "store_sha256", "admitted", "recorded",
-    "index_sha256",
+    "index_sha256", "server_setup",
 }
 
 
@@ -189,7 +189,6 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self.ledger.entries("q-1"), before)
         self.ledger.admit("other", "get_facts", {}, closed_at)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_entries_have_exact_keys_values_and_arrival_sequence_per_question(self):
         self.open_question(max_calls=2)
         self.open_question(question_id="q-2", key="key-2", max_calls=1)
@@ -236,6 +235,7 @@ class LedgerTests(unittest.TestCase):
             "admitted": entries[0]["admitted"],
             "recorded": entries[0]["recorded"],
             "index_sha256": None,
+            "server_setup": None,
         })
         self.assertEqual(datetime.fromisoformat(entries[0]["admitted"]), self.t0)
         self.assertEqual(
