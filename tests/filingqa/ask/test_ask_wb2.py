@@ -51,18 +51,20 @@ FACT_ARGUMENTS = {
 USAGE = {"input_tokens": 11, "output_tokens": 7}
 # The form of `created` in section 6: UTC, written with a Z.
 CREATED_FORM = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z\Z")
-# S8 C6 keeps this 24-key shape for the minimal final record.
+# The minimal final record keeps this 25-key shape (the 24 of S8 C6 plus `cost`).
 RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance",
+    "unavailable", "provenance", "cost",
 }
-FULL_RECORD_KEYS = RECORD_KEYS | {"resolution", "workflow", "cost"}
+FULL_RECORD_KEYS = RECORD_KEYS | {
+    "resolution", "workflow", "scope_requested", "scope_note", "key_figures",
+}
 # 10.5: what the minimal final record carries; the lists are empty and every other key is null.
 MINIMAL_CARRIED = {
     "record_version", "question_id", "submission_id", "question", "scope", "created", "status",
-    "failure", "provider_calls", "store_sha256",
+    "failure", "provider_calls", "store_sha256", "cost",
 }
 MINIMAL_LISTS = {"ledger", "sections", "rejected", "not_found", "unavailable"}
 MINIMAL_NULL = RECORD_KEYS - MINIMAL_CARRIED - MINIMAL_LISTS
@@ -428,7 +430,6 @@ class LoneSurrogateReplyThroughAskTests(WholeBuildCase):
         self.assert_key_closed(self.request_key(provider))
         self.assert_stored_and_repeatable(result, submission_id)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_b2_lone_surrogate_in_a_claim_that_cites_served_evidence(self):
         # Script n1 of review 09, first input: the evidence is really served, and the final
         # message is a valid reply that cites it, with one text part holding "\ud83d".
@@ -446,7 +447,6 @@ class LoneSurrogateReplyThroughAskTests(WholeBuildCase):
         self.assert_schema_mismatch(provider, result, "b2-claim")
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_every_reply_with_a_lone_surrogate_ends_schema_mismatch_and_final(self):
         # Script n1, second input ("reply not the schema"), and the other places a surrogate
         # can sit. One provider call each; nothing is left pending.
@@ -457,7 +457,6 @@ class LoneSurrogateReplyThroughAskTests(WholeBuildCase):
                 result = self.ask_to_a_final_state(provider, submission_id=submission_id)
                 self.assert_schema_mismatch(provider, result, submission_id)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_earlier_failure_still_stands_and_its_record_is_written_too(self):
         # 9.7's order: store_mismatch and budget_spent come before schema_mismatch. The reply
         # with the surrogate must not stop those records from being written and stored either.
@@ -524,7 +523,6 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
         self.assertEqual(result["store_sha256"], store_module.fingerprint(self.store_path))
         self.assert_key_closed(self.request_key(provider))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_rebuilt_after_write_record_raised(self):
         # The write never succeeds; the rebuilt record is what the ledger stores (9.7).
         write = self.recording_write(fails=True)
@@ -537,7 +535,6 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
         self.assertEqual(result["question_id"], write.records[0]["question_id"])
         self.assert_stored_and_repeatable(result, "rebuilt-write", on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_rebuilt_after_store_record_raised_once_for_an_answered_question(self):
         # Script n4 (d) of review 09, with an answer that has a section: the first record
         # given to the ledger is the answer; the one stored on the retry is the failed record,
@@ -558,7 +555,6 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
         # 10.5: after one failed store the file on disk is the rebuilt record.
         self.assert_stored_and_repeatable(result, "rebuilt-store")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_lone_surrogate_in_the_providers_usage_never_needs_the_minimal_record(self):
         # Nothing is patched to fail. If the record's `tokens` carries the provider's `usage`
         # (the design does not say it must), a lone surrogate there makes the answer
@@ -593,7 +589,6 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
             "store_mismatch": mismatch,
         }
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_record_already_failed_is_rebuilt_the_same_way_when_the_write_raises(self):
         for expected, respond in self.already_failed_cases().items():
             with self.subTest(first_failure=expected):
@@ -608,7 +603,6 @@ class RebuiltRecordHasNoReplyTests(WholeBuildCase):
                 self.assertEqual(result["question_id"], first["question_id"])
                 self.assert_stored_and_repeatable(result, submission_id, on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_record_already_failed_is_rebuilt_the_same_way_when_the_store_raises_once(self):
         for expected, respond in self.already_failed_cases().items():
             with self.subTest(first_failure=expected):
@@ -648,7 +642,7 @@ class MinimalFinalRecordTests(WholeBuildCase):
             self.assertEqual(minimal["question_id"], question_id)
         self.assertEqual(minimal["submission_id"], submission_id)
         self.assertEqual(minimal["question"], QUESTION)
-        self.assertEqual(minimal["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
+        self.assertEqual(minimal["scope"], {"tickers": ["NVDA"], "forms": ["10-K", "10-Q"]})
         # Which instant it names is not specified; that it is a time in the record's form is.
         self.assertIsInstance(minimal["created"], str)
         self.assertRegex(minimal["created"], CREATED_FORM)
@@ -661,11 +655,12 @@ class MinimalFinalRecordTests(WholeBuildCase):
                          else store_sha256)
         for key in sorted(MINIMAL_LISTS):
             self.assertEqual(minimal[key], [], key)
+        self.assertIsInstance(minimal["cost"], dict)
+        self.assertLessEqual({"answer", "helpers", "total_usd", "mismatch"}, set(minimal["cost"]))
         for key in sorted(MINIMAL_NULL):
             self.assertIsNone(minimal[key], key)
         self.assertEqual(json.loads(canonical(minimal)), minimal)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_record_failing_twice_stores_a_minimal_record_that_a_repeat_returns(self):
         fingerprint = store_module.fingerprint(self.store_path)
 
@@ -715,7 +710,6 @@ class MinimalFinalRecordTests(WholeBuildCase):
                 self.assert_key_closed(self.request_key(provider))
                 self.assert_stored_and_repeatable(result, submission_id, on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_earliest_failure_stands_in_the_minimal_record(self):
         # 10.5 with 9.11: the question had already failed; the ledger then refuses twice.
         fingerprint = store_module.fingerprint(self.store_path)
@@ -747,7 +741,6 @@ class MinimalFinalRecordTests(WholeBuildCase):
                 self.assert_stored_and_repeatable(result, submission_id, on_disk=False)
         self.assertEqual(spent, ["budget_spent"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_minimal_record_carries_the_count_and_the_fingerprint_ask_already_holds(self):
         # 10.2: built from values ask already holds. Not a count assumed to be 1, and not a
         # fingerprint taken again from a file that is gone or has changed since.
@@ -814,7 +807,6 @@ class MinimalFinalRecordTests(WholeBuildCase):
         build.calls = 0
         return build
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_build_record_raising_in_the_rebuild_goes_straight_to_the_minimal_record(self):
         for name in ("after the write raised", "after the store raised"):
             with self.subTest(rebuild=name):
@@ -849,7 +841,6 @@ class MinimalFinalRecordTests(WholeBuildCase):
                 self.assert_key_closed(self.request_key(provider))
                 self.assert_stored_and_repeatable(result, submission_id, on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_build_record_that_never_builds_still_ends_in_a_stored_minimal_record(self):
         # 10.5 (further): build_record raises on every call, so there is no first record and
         # no rebuilt one. The minimal record is stored at once and no file appears.
@@ -898,7 +889,6 @@ class MinimalFinalRecordTests(WholeBuildCase):
                     self.assert_key_closed(self.request_key(provider))
                 self.assert_stored_and_repeatable(result, submission_id, on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a4_ask_raises_the_last_exception_when_the_minimal_record_cannot_be_stored_either(self):
         # Script n4 (e) of review 09: the ledger never stores. ask raises, but only after it
         # tried the record, the retry and the minimal record; what it raises is the exception
@@ -1098,14 +1088,12 @@ class StoreSwappedBetweenFingerprintAndOpenTests(WholeBuildCase):
         self.assert_key_closed(self.request_key(provider))
         self.assert_stored_and_repeatable(result, submission_id)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_file_swapped_just_before_ask_opens_the_store_ends_store_mismatch(self):
         # The file ask opens is B, whatever it fingerprinted before; the fingerprint taken
         # after the open is B's. It differs from the one taken before: store_mismatch, and
         # nothing is resolved.
         self.assert_mismatch_with_served_text("before the open", "swap-before-open")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_file_swapped_just_after_ask_fingerprinted_it_ends_store_mismatch(self):
         # Script r1c of review 09: the swap falls right after the fingerprint ask takes once
         # the provider has returned, so the open that follows opens B. 10.5 names the one right
@@ -1124,11 +1112,9 @@ class StoreSwappedBetweenFingerprintAndOpenTests(WholeBuildCase):
         self.assert_key_closed(self.request_key(provider))
         self.assert_stored_and_repeatable(result, submission_id)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_swap_before_the_open_with_no_served_entry_is_still_a_mismatch(self):
         self.assert_mismatch_without_an_entry("before the open", "no-entry-swap-before-open")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_swap_after_the_fingerprint_with_no_served_entry_is_still_a_mismatch(self):
         self.assert_mismatch_without_an_entry("after fingerprint 1", "no-entry-swap-after-fingerprint")
 
