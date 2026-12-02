@@ -276,6 +276,7 @@ def ask(
                 settings.get("key_ttl_seconds", 300),
                 now(),
                 per_call=settings.get("per_call", 6000),
+                **({"quota": settings["quota"]} if "quota" in settings else {}),
             )
             provider_input = question
             if settings.get("scope_in_input") is True:
