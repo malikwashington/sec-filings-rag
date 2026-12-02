@@ -101,3 +101,21 @@ Failing test names at afb8dda:
 - viewing covered companies leaves the next Ask unscoped until the reader narrows it
 - with no theme, or a theme that is not an object, the values of theme.json are used
 - workflow tickers take precedence and chip labels and buttons use literal text
+
+## Update: replacement tests for the new ask and report pages
+
+New files, each passing against dev: `tests/web/ask_page.test.mjs` (form-only markup, no picker or report actions, ask body
+`tickers: []` / `forms: options.forms` / `period: ""`, example fills only the question, done poll with `question_id`
+navigates to `report.html?id=...`, without it shows status words), `tests/web/report_page_flow.test.mjs` (full document
+written, download link not in the saved blob, "Ask a new question" links, "No such report."),
+`tests/web/report/render_bar.test.mjs` (`sectionLinkLabel` table, bar links and `#top`, Metrics tiles, six-column lineage
+with Filing as a link only, nowrap rules).
+
+Deleted as covered by those files (obsolete pins of the old one-page ask page and the old bar):
+- `page_s3.test.mjs`: the five ask-page markup tests (unique ids, controls, 10-K ticked, labels, layout)
+- `page_s8.test.mjs`: the two PG10 markup pins and all eight PG11 company-chip tests (the chips are gone from the ask page)
+- `render_nav.test.mjs`: "section links match every body heading in order", "the report starts at #top and only document headings gain section IDs"
+
+Still skipped (17 tests, no replacement yet): the three `page_s3` app.js script pins; the `render_s3`, `render_s4`,
+`render_s7` renderDocument tests; and the ampersand test in `render_nav`. Not covered by any test yet: the Cost table, Key
+figures, the logo guard and the new-tab flow.
