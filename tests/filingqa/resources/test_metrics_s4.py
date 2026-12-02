@@ -25,7 +25,9 @@ SHIPPED = ROOT / "filingqa" / "resources" / "metrics.json"
 GAAP = "us-gaap:"
 BASE_KEYS = ("kind", "unit", "rule", "candidates", "positive", "annual_only")
 MEANING_KEYS = ("label", "statements", "statement_required", "label_strict")
-DEFINITION_KEYS = set(BASE_KEYS) | set(MEANING_KEYS)
+# `parts` (2026-12-02): the separately tagged lines a total may be summed from; see
+# tests/filingqa/calc/test_calc_da_parts.py.
+DEFINITION_KEYS = set(BASE_KEYS) | set(MEANING_KEYS) | {"parts"}
 
 
 def tagged(kind, rule, tags, positive=False, annual_only=False):
