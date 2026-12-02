@@ -1261,7 +1261,8 @@ export function renderCost(record) {
     const tokens = Number.isFinite(embeddings.tokens) ? `${embeddings.tokens} tokens` : "";
     rows += row("Query embeddings", model, embeddings.calls, price, tokens);
   }
-  const calls = (answer?.calls ?? 0) + (helpers?.calls ?? 0) + (embeddings?.calls ?? 0);
+  const modelCalls = (answer?.calls ?? 0) + (helpers?.calls ?? 0);
+  const calls = embeddings ? `${modelCalls} model + ${embeddings.calls ?? 0} embedding` : modelCalls;
   const exclusion = cost.total_excludes?.includes("embeddings") ? "excludes query embeddings" : "";
   rows += row("Total", "", calls, money(total_usd), exclusion);
   const note = mismatch == null ? "" : `<p>The workflow reported ${money(mismatch.workflow_cost_usd)}. `

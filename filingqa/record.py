@@ -286,7 +286,36 @@ def _helper_steps(workflow: dict):
         yield "enough", round_.get("enough")
 
 
-def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
+def _embedding_cost(entries: Sequence[dict]) -> dict:
+    provider = "voyage"
+    model = "voyage-4-large"
+    calls = 0
+    tokens = 0
+    for entry in entries:
+        embedding = (entry.get("server_setup") or {}).get("embedding")
+        if not embedding or not embedding["calls"]:
+            continue
+        provider = embedding["provider"]
+        model = embedding["model"]
+        calls += embedding["calls"]
+        if tokens is not None:
+            reported = embedding["tokens"]
+            tokens = tokens + reported if reported is not None else None
+
+    cost = "0" if calls == 0 else None
+    if calls and tokens is not None:
+        price_path = Path(__file__).with_name("resources") / "prices.json"
+        prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
+        if model in prices:
+            rate = Decimal(prices[model]["input"])
+            with localcontext(rounding=ROUND_HALF_EVEN) as context:
+                context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
+                cost = format((Decimal(tokens) * rate).scaleb(-6), ".6f")
+
+    return {"provider": provider, "model": model, "calls": calls, "tokens": tokens, "cost_usd": cost}
+
+
+def _record_cost(model, usage: dict | None, workflow: dict, entries: Sequence[dict] = ()) -> dict:
     answer_cost = usage.get("cost_usd") if usage is not None else None
     answer_amount = _decimal_cost(answer_cost)
     if answer_amount is None:
@@ -314,9 +343,15 @@ def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
         }
     helpers_amount = _sum_costs(subtotals)
     helpers_cost = format(helpers_amount, "f") if helpers_amount is not None else None
+    embeddings = _embedding_cost(entries)
+    embedding_amount = _decimal_cost(embeddings["cost_usd"])
+    total_excludes = ["embeddings"] if embedding_amount is None else []
     total_cost = answer_cost
-    if by_step:
-        total = _sum_costs((answer_amount, helpers_amount))
+    if by_step or (embeddings["calls"] and embedding_amount is not None):
+        amounts = [answer_amount, helpers_amount]
+        if embedding_amount is not None:
+            amounts.append(embedding_amount)
+        total = _sum_costs(amounts)
         total_cost = format(total, "f") if total is not None else None
 
     workflow_cost = workflow.get("cost_usd")
@@ -332,7 +367,9 @@ def _record_cost(model, usage: dict | None, workflow: dict) -> dict:
             "calls": sum(len(costs) for costs in step_costs.values()),
             "cost_usd": helpers_cost, "by_step": by_step,
         },
+        "embeddings": embeddings,
         "total_usd": total_cost,
+        "total_excludes": total_excludes,
         "mismatch": mismatch,
     }
 
@@ -668,7 +705,10 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         ),
         "seconds": seconds,
         "tokens": tokens,
-        "cost": _record_cost(provider_request.get("model"), tokens, workflow if isinstance(workflow, dict) else {}),
+        "cost": _record_cost(
+            provider_request.get("model"), tokens, workflow if isinstance(workflow, dict) else {},
+            ordered_entries,
+        ),
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,

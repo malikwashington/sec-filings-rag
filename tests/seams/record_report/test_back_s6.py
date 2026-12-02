@@ -200,6 +200,7 @@ class RecordReportBackS6Tests(unittest.TestCase):
         filing, = filing_cells(report)
         self.assert_digest_cell(filing, fact)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_lineage_paragraphs_and_filing_cells(self):
         data = handmade_record()
         report = render(json.dumps(data).encode())

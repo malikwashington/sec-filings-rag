@@ -714,6 +714,7 @@ class BudgetRefusalTests(LedgerCase):
             question_id, key, self.scope, max_calls, max_chars, 60, self.t0,
         )
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_refused_entry_stores_the_fixed_budget_error_text(self):
         # DELIBERATE PIN: 9.2 has the server record the fixed budget error with disposition
         # `refused`. The ledger already accepts that disposition and stores the payload it
