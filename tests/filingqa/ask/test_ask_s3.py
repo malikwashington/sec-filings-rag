@@ -1047,10 +1047,31 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assert_written_and_stored(result, "swap-after-check")
         self.assertNotIn(B_WORD, (self.records / f"{result['question_id']}.json").read_text())
 
+    def build_store_c(self):
+        store_c = build_store(self.root / "c", values=("-777.5",))
+        self.assertEqual(store_c.stat().st_size, self.store_path.stat().st_size)
+        return store_c
+
+    def assert_saved_figures(self, result, expected_rendered):
+        saved = json.loads((self.records / f"{result['question_id']}.json").read_bytes())
+        rendered = [
+            part["rendered"]
+            for section in saved["sections"] for block in section["blocks"]
+            for part in block["parts"] if "rendered" in part
+        ]
+        self.assertEqual([(figure["value"], figure["display"]) for figure in rendered], expected_rendered)
+        served_values = [
+            item["value"]
+            for entry in self.ledger.entries(saved["question_id"]) if entry["disposition"] == "served"
+            for item in json.loads(entry["payload"])["items"]
+        ]
+        self.assertEqual(served_values, ["120"])
+
     def test_a_figure_is_printed_from_the_store_that_was_open_at_the_check(self):
+        """DELIBERATE PIN. A's served and rendered figure survives the rename."""
         # Store C reports another figure for the same period. It is renamed into place after
         # the last fingerprint; the figure printed is the one served from A.
-        store_c = build_store(self.root / "c", values=("999",))
+        store_c = self.build_store_c()
         url = self.serve(self.store_path)
         settings = self.counting({3: lambda: self.rename_into_place(store_c)})
         provider = ScriptedThen(fact_script())
@@ -1062,10 +1083,11 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assertEqual((served["value"], rendered["value"], rendered["display"]), ("120", "120", "120"))
         self.assertEqual(result["store_sha256"], self.fingerprint_a)
         self.assert_written_and_stored(result, "figure-after-check")
-        self.assertNotIn("999", (self.records / f"{result['question_id']}.json").read_text())
+        self.assert_saved_figures(result, [("120", "120")])
 
     def test_a_figure_from_a_store_renamed_into_place_before_the_check_is_not_printed(self):
-        store_c = build_store(self.root / "c", values=("999",))
+        """DELIBERATE PIN. Only A served a figure, and the failed record renders none."""
+        store_c = self.build_store_c()
         render_fact = mock.Mock(wraps=record_module.render_fact)
         self.patch(record_module, "render_fact", render_fact)
         provider = ScriptedThen(fact_script(), then=lambda: self.rename_into_place(store_c))
@@ -1074,7 +1096,7 @@ class CachedFingerprintRulesTests(AskS3Case):
         self.assert_failed(result, "store_mismatch")
         self.assertEqual(render_fact.call_count, 0)
         self.assertEqual(result["store_sha256"], self.fingerprint_a)
-        self.assertNotIn("999", (self.records / f"{result['question_id']}.json").read_text())
+        self.assert_saved_figures(result, [])
 
     # 9.1, 9.7 and 9.11: a store that cannot be read.
 
