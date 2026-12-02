@@ -46,7 +46,7 @@ class CitedModelItemTests(RecordCase):
     def assert_reworded(self, item, entry, ticker, kind, *, uncited=None, trace=None):
         reply = s4.reply_of(s4.claim({"text": "The filing reports "}, {"ref": item["handle"]}))
         expected = deepcopy(self.record_for(reply, entry, trace=trace))
-        self.assertEqual(set(expected), s4.ROOT_KEYS | {"scope_requested", "scope_note", "key_figures"})
+        self.assertEqual(set(expected), s4.ROOT_KEYS | {"scope_requested", "scope_note", "key_figures", "not_searched"})
         rendered = expected["sections"][0]["blocks"][0]["parts"][1]["rendered"]
         self.assertEqual((rendered["company"], rendered["kind"]), (ticker, kind))
 
