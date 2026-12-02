@@ -742,15 +742,30 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
   });
 
   test('DELIBERATE PIN once RN7 to RN12 are built: with no computed figure, the rows, sources and download are as today', () => {
-    // RN25 and RN26 add a `label` key and CSV column; everything else is pinned to the renderer as built.
+    // Check the RN28 suffix separately so the original row and download hashes still apply.
     const nulled = computedRecord(calc(), (record) => { record.sections[0].blocks[0].parts.splice(2, 3); });
-    const dropLabel = (csv) => { const rows = parseCsv(csv); const at = rows[0].indexOf('label');
-                                 return JSON.stringify(at < 0 ? rows : rows.map((row) => row.filter((_, i) => i !== at))); };
+    const columns = ['document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
+    const missing = columns.map(() => 'not recorded');
+    const beforeSuffix = (cells, suffix) => {
+      assert.deepEqual(cells.slice(-suffix.length), suffix);
+      return cells.slice(0, -suffix.length);
+    };
+    const historicalRow = (row) => {
+      const keys = beforeSuffix(Object.keys(row), columns);
+      assert.deepEqual(columns.map((key) => row[key]), missing);
+      return Object.fromEntries(keys.filter((key) => key !== 'label').map((key) => [key, row[key]]));
+    };
+    const historicalCsv = (csv) => {
+      const [header, ...rows] = parseCsv(csv);
+      const historical = [beforeSuffix(header, columns), ...rows.map((row) => beforeSuffix(row, missing))];
+      const label = header.indexOf('label');
+      return JSON.stringify(historical.map((row) => row.filter((_, i) => i !== label)));
+    };
     const seen = [fixture, nulled].map((record) => [
       JSON.stringify(render.citations(record)),
       JSON.stringify(render.figureRows(record).map((row) => withoutKey(row, 'label'))),
-      JSON.stringify(render.lineageRows(record).map((row) => withoutKey(row, 'label'))),
-      dropLabel(render.lineageCsv(record)),
+      JSON.stringify(render.lineageRows(record).map(historicalRow)),
+      historicalCsv(render.lineageCsv(record)),
       render.renderSources(record),
     ].map(digest));
     assert.deepEqual(seen, [
@@ -761,6 +776,9 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
        '2afa48b47fe3bf7b43fd48de6e38a88546e47840b919afecac829c98c540f810', '0e56228f1b927d31ebea191e81c8644dd4ebca5b73cf2e1c8ac40e96253d3954',
        '38348649ad396bccc05461661e4f31b5645519bd9fe50185466a8fc382abe326']]);
     for (const record of [fixture, nulled]) {
+      const beforeTable = words(render.renderLineage(record).split(/<table\b/i)[0]);
+      assert.ok(beforeTable.includes('filingqa verify-source --record FILE'));
+      assert.ok(beforeTable.includes('Setup fingerprint: not recorded'));
       for (const name of ['renderFigures', 'renderLineage', 'renderBody']) {
         assert.equal(render[name](record).includes('computed by us'), false, name);
         assert.equal(words(render[name](record)).includes('our arithmetic'), false, name);
