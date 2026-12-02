@@ -1,4 +1,4 @@
-"""RF21: partly and weakly met needs drive the bounded second workflow round."""
+"""RF27: partly and weakly met needs drive the bounded second workflow round."""
 import unittest
 
 from tests.filingqa.retrieve_first import test_workflow_s8 as s8
