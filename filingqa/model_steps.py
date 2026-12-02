@@ -3,7 +3,7 @@ from datetime import date
 
 from . import canonical, companies
 from .anthropic_client import _matches_shape
-from .search import read_period
+from .search import read_latest, read_period
 
 
 _JUDGE_GRADES = ("answers", "part", "related")
@@ -170,6 +170,10 @@ def code_needs(question, scope_tickers, metrics, resolution=None):
                 "id": f"n{len(items) + 1}", "kind": _metric_kind(metrics[metric]),
                 "company": ticker, "topic": None, "metric": metric, "period": period,
             })
+    restriction = read_latest(question)
+    if restriction is not None:
+        for item in items:
+            item["restriction"] = restriction.copy()
     return items
 
 
@@ -297,6 +301,10 @@ def needs(client_call, model, question, resolution, metrics, labels, forms, rubr
                 elif not period.removeprefix("FY").startswith(q.removeprefix("FY")):
                     dropped.append({"field": "needs.period", "value": period, "kept": q})
                     item["period"] = q
+        restriction = read_latest(question)
+        if restriction is not None:
+            for item in items:
+                item["restriction"] = restriction.copy()
     else:
         items = code_needs(question, scope, metrics)
 
