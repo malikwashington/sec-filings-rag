@@ -357,9 +357,10 @@ class TextRenderingTests(RecordTestCase):
             context = block_text[passage[0]:passage[1]]
             for rendered, start, end in zip(rendered_parts, (0, 0), (31, 6)):
                 self.assertEqual(set(rendered), {
-                    "kind", "quote", "context", "accession", "filed", "sec_url", "block", "start", "end", "link",
+                    "kind", "company", "quote", "context", "accession", "filed", "sec_url", "block", "start", "end", "link",
                 })
                 self.assertEqual(rendered["kind"], "text")
+                self.assertEqual(rendered["company"], "NVDA")
                 self.assertEqual(rendered["quote"], block_text[start:end])
                 self.assertEqual(rendered["context"], context)
                 self.assertEqual(rendered["accession"], ACC1)
