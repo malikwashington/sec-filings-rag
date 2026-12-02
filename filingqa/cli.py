@@ -7,6 +7,7 @@ import subprocess
 import sys
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -138,7 +139,44 @@ def _serve_mcp(args) -> int:
 _ASK_REQUIRED = ("question", "store", "ledger", "records", "mcp_url")
 
 
-def _live_ask_provider(args, api_key, tickers):
+def _workflow_options(args, helper_call):
+    resources = Path(__file__).with_name("resources")
+    config = json.loads((resources / "workflow.json").read_text(encoding="utf-8"))
+    defaults = config["defaults"]
+    steps = ("needs", "judge", "enough")
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
+
+    helpers = None
+    # Ruling 3 allows injected clients while live runs use the code fallbacks.
+    if key and helper_call is not None:
+        from filingqa import anthropic_client
+
+        use_module_client = helper_call is anthropic_client.call
+
+        def helpers(model, system, user, schema, **options):
+            client = anthropic_client.call if use_module_client else helper_call
+            return client(model, system, user, schema, api_key=key, effort="low", **options)
+
+    models = {}
+    for step in steps:
+        name = f"{step}_model"
+        override = getattr(args, name)
+        models[name] = (defaults[name] if override is None else override) if helpers else "none"
+    bounds = defaults["bounds"].copy()
+    if "per_company" not in bounds:
+        bounds["per_company"] = defaults["per_company"]
+    candidates = defaults["candidates"] if args.judge_candidates is None else args.judge_candidates
+    options = {**models, "candidates": candidates, "bounds": bounds}
+    digests = {
+        step: sha256(config["rubrics"][f"{step}-1"]["text"].encode("utf-8")).hexdigest()
+        for step in steps
+    }
+    return helpers, options, {"mode": "workflow", **options, "rubric_sha256": digests}
+
+
+def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
     from filingqa import openai_provider
 
     resources = Path(__file__).with_name("resources")
@@ -147,7 +185,9 @@ def _live_ask_provider(args, api_key, tickers):
     instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
     suffix = "1r" if args.mode == "retrieve" else "1"
     version = f"s4-{suffix}"
-    if version not in instructions:
+    if args.mode == "workflow":
+        version = "s8-1w"
+    elif version not in instructions:
         version = f"s3-{suffix}"
     prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
     prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
@@ -177,10 +217,16 @@ def _live_ask_provider(args, api_key, tickers):
         retrieve = {"max_calls": min(8, args.max_tool_calls), "all_words": args.all_words}
         settings["retrieve"] = retrieve
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
+    elif args.mode == "workflow":
+        from filingqa import retrieve_first
+
+        helpers, options, retrieve = workflow
+        settings.update(per_call=32000, retrieve=retrieve)
+        provider = retrieve_first.WorkflowProvider(adapter, table, helpers, options)
     return provider, settings, adapter
 
 
-def _ask(args) -> int:
+def _ask(args, *, helper_call=None) -> int:
     if (args.script is None) == (args.mode is None):
         print("give one of --script or --mode", file=sys.stderr)
         return 1
@@ -209,7 +255,14 @@ def _ask(args) -> int:
 
         tickers = tuple(args.tickers or (() if live else ("NVDA",)))
         forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
-        if live:
+        if args.mode == "workflow":
+            table = _load_company_table(args)
+            workflow = _workflow_options(args, helper_call)
+            provider, settings, adapter = _live_ask_provider(
+                args, api_key, tickers, table=table, workflow=workflow,
+            )
+            settings["companies"] = table
+        elif live:
             from filingqa import companies
 
             provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
@@ -272,7 +325,7 @@ def _ask(args) -> int:
     return 0
 
 
-def _serve_page(args) -> int:
+def _serve_page(args, *, helper_call=None) -> int:
     host = "127.0.0.1"
     app_options = {}
     if args.store is not None:
@@ -301,9 +354,12 @@ def _serve_page(args) -> int:
 
             page_ledger = ledger.Ledger(args.ledger)
             table = _load_company_table(args)
+            workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
 
             def run(question, scope, submission_id):
-                provider, settings, adapter = _live_ask_provider(args, api_key, scope.tickers)
+                provider, settings, adapter = _live_ask_provider(
+                    args, api_key, scope.tickers, table=table, workflow=workflow,
+                )
                 settings["companies"] = table
                 record = ask.ask(
                     question, scope, submission_id, provider, args.store, page_ledger,
@@ -549,7 +605,11 @@ def _verify_source(args) -> int:
 
 
 def _add_live_options(parser):
-    parser.add_argument("--mode", choices=("loop", "retrieve"))
+    parser.add_argument("--mode", choices=("loop", "retrieve", "workflow"))
+    parser.add_argument("--needs-model")
+    parser.add_argument("--judge-model")
+    parser.add_argument("--enough-model")
+    parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--max-tool-calls", type=int, default=12)
@@ -558,7 +618,7 @@ def _add_live_options(parser):
     parser.add_argument("--all-words", action="store_true")
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, helper_call=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("load")
@@ -666,9 +726,9 @@ def main(argv=None) -> int:
                 args = parser.parse_args(argv)
             except SystemExit as exc:
                 return exc.code
-        return _ask(args)
+        return _ask(args, helper_call=helper_call)
     if args.command == "serve-page":
-        return _serve_page(args)
+        return _serve_page(args, helper_call=helper_call)
     if args.command == "score":
         return _score(args)
     if args.command == "verify-source":
