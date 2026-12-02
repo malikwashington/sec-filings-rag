@@ -634,3 +634,52 @@ The emergency record now carries the `cost` block, so these fail on the old shap
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_09_regional_banks_judge_acceptance`
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_10_topic_cleanup_and_code_refetch`
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_11_not_found_beside_a_cited_claim`
+
+## Skipped tests (pin behaviour before 2026-12-02)
+
+Each carries `@unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")`. Revise the expected values and remove the skip.
+
+
+### Ledger entry and server setup shapes: `entries()` returns `server_setup` (LG20) and a call's entry carries `embedding` (MC23) (19)
+
+- `filingqa.ledger.test_ledger.LedgerTests.test_entries_have_exact_keys_values_and_arrival_sequence_per_question`
+- `filingqa.ledger.test_ledger_s2v.EarlierFileTests.test_it_opens_and_its_entries_read_null`
+- `filingqa.ledger.test_ledger_s2v.EntryShapeTests.test_a_call_admitted_and_not_yet_recorded_reads_null`
+- `filingqa.ledger.test_ledger_s2v.EntryShapeTests.test_a_recorded_entry_whole`
+- `filingqa.ledger.test_ledger_s2v.EntryShapeTests.test_an_entry_has_the_twelve_earlier_keys_and_index_sha256`
+- `filingqa.ledger.test_ledger_s6.LedgerCompatibilityTests.test_entry_keys`
+- `filingqa.ledger.test_ledger_s6.SetupReadTests.test_question_sequence`
+- `filingqa.ledger.test_ledger_s6.SetupStorageTests.test_canonical_text`
+- `filingqa.ledger.test_ledger_s8.PerCallTests.test_migrate_populated_file`
+- `filingqa.ledger.test_ledger_s8c.DefaultCompatibilityTests.test_budget_and_call_history`
+- `filingqa.ledger.test_ledger_wb.BudgetRefusalTests.test_refused_entry_stores_the_fixed_budget_error_text`
+- `filingqa.server_mcp.test_server_mcp_s6.AdmittedCallTests.test_index_path_search`
+- `filingqa.server_mcp.test_server_mcp_s6.AdmittedCallTests.test_indexed_search`
+- `filingqa.server_mcp.test_server_mcp_s6.AdmittedCallTests.test_note_exception_still_serves_and_records`
+- `filingqa.server_mcp.test_server_mcp_s6.CompatibilityTests.test_payloads`
+- `filingqa.server_mcp.test_server_mcp_s6.SetupLifetimeTests.test_computed_after_open_once_per_app`
+- `filingqa.server_mcp.test_server_mcp_s6.SetupLifetimeTests.test_once_per_app_without_index_path`
+- `seams.server_setup.test_front_s6.ServerWritesSetupTests.test_each_admitted_call_has_its_apps_canonical_note_before_service`
+- `seams.server_setup.test_seam_s6.ServerSetupRoundTripTests.test_indexed_setup_and_fingerprint`
+
+### SEC link text fragment (RD22) (4)
+
+- `filingqa.record.test_record.TextRenderingTests.test_quote_context_location_and_text_fragment_for_bare_and_narrowed_references`
+- `filingqa.record.test_record_s8.QuotationTests.test_filing_supplies_company_and_the_quote_keeps_all_other_fields`
+- `seams.record_report.test_back_s4b.RecordReportBackS4bTests.test_present_null_and_older_missing_labels_in_figures_and_lineage`
+- `seams.record_report.test_back_s6.RecordReportBackS6Tests.test_lineage_paragraphs_and_filing_cells`
+
+### Cost block shape: `cost.embeddings` and `cost.total_excludes` (RD23) (3)
+
+- `filingqa.record.test_record_qa_cost.RecordCostTests.test_failed_record_without_response`
+- `filingqa.record.test_record_qa_cost.RecordCostTests.test_no_workflow`
+- `filingqa.record.test_record_qa_cost.RecordCostTests.test_saved_two_round_cost_block`
+
+### prices.json: the `voyage-4-large` entry (PR2) (2)
+
+- `filingqa.resources.test_resources_s3.PricesFileTests.test_the_file_is_one_strict_json_object_keyed_by_exactly_the_four_models`
+- `filingqa.resources.test_resources_s3.PricesFileTests.test_the_whole_file_is_exactly_the_table_of_a11`
+
+### Not skipped but changed by the embedding-cost atoms
+
+- `tests.filingqa.ask.test_ask_s6.SetupTests.test_corrupt_stored_setup_still_answers` and `tests.seams.server_setup.test_back_s6.AskReadsSetupTests.test_corrupt_stored_json_has_the_ledger_read_reason` pass again after the LG20 repair (a corrupt stored server_setup reads as None).
