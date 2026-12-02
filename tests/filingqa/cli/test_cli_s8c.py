@@ -138,7 +138,8 @@ class CommandCase(unittest.TestCase):
                             *narrowing, *flags], status)
 
     def page_run(self, *flags, mode="workflow"):
-        self.invoke(["serve-page", *self.live, "--port", "8080", "--mode", mode, *flags])
+        with patch("filingqa.standin.run_calls", return_value=[]):
+            self.invoke(["serve-page", *self.live, "--port", "8080", "--mode", mode, *flags])
         return self.page.call_args.kwargs["asker"]
 
     def submit(self, run, question, tickers=()):
