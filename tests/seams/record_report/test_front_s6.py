@@ -111,7 +111,7 @@ def expected_without_provenance(args, filings):
     passage_url = filings[N_Q]["sec_url"]
     passage = {"kind": "text", "company": "NVDA", "quote": "delays eased somewhat", "context": "supply delays eased somewhat",
                "block": 0, "start": 7, "end": 28, "accession": N_Q, "filed": "2026-05-20",
-               "sec_url": passage_url, "link": passage_url + "#:~:text=delays%20eased%20somewhat"}
+               "sec_url": passage_url, "link": passage_url + "#:~:text=eased%20somewhat"}
     growth = {"kind": "calc", "metric": "revenue_growth", "company": "NVDA", "rule": "growth", "places": 4,
               "value": "0.2000", "display": "20.0%", "unit": "ratio", "period_start": "2025-01-27",
               "period_end": END, "accession": N_OLD, "filed": "2025-02-26", "sec_url": filings[N_OLD]["sec_url"],
@@ -128,12 +128,15 @@ def expected_without_provenance(args, filings):
     return deepcopy({
         "record_version": 1, "question_id": "q-s6", "submission_id": None, "question": args["question"],
         "created": "2026-12-01T00:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
-        "scope": {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]}, "resolution": None, "workflow": None, **args["provider_request"],
+        "scope": {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]}, "scope_requested": None,
+        "scope_note": None, "key_figures": None, "resolution": None, "workflow": None, **args["provider_request"],
         "key_sha256": None, "provider_calls": 1, "seconds": 0.4, "tokens": None,
         "cost": {
             "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
             "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
-            "total_usd": None, "mismatch": None,
+            "embeddings": {"provider": "voyage", "model": "voyage-4-large", "calls": 0, "tokens": 0,
+                           "cost_usd": "0"},
+            "total_usd": None, "total_excludes": [], "mismatch": None,
         },
         "ledger": ledger, "reply": reply, "sections": sections, "rejected": [], "not_found": [], "unavailable": [],
     })
@@ -163,7 +166,6 @@ class RecordReportFrontS6Tests(unittest.TestCase):
                 })
                 self.assertIs(type(built["provenance"]["v"]), int)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_provenance_changes(self):
         args = record_inputs(self.db, self.store_hash, cross_filing_input=True)
         expected = expected_without_provenance(args, store_sources(self.db))
