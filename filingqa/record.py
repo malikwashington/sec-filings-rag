@@ -176,10 +176,19 @@ def render_text(db, item, start=None, end=None) -> dict:
 
     sec_url = _sec_url(sec_url)
     quote = block_text[start:end]
-    words = quote.split()
-    parts = (quote,) if len(words) <= 8 else (" ".join(words[:4]), " ".join(words[-4:]))
-    # URL quoting leaves hyphens intact, but text fragments use them for prefix and suffix syntax.
-    fragment = ",".join(url_quote(part, safe="").replace("-", "%2D") for part in parts)
+    words = []
+    # The character window can begin mid-word.
+    for word in quote.split()[1:]:
+        if any(char.isdigit() for char in word):
+            continue
+        words.append(word)
+        if len(words) == 6:
+            break
+    link = sec_url
+    if sec_url is not None and words:
+        # URL quoting leaves hyphens intact, but text fragments use them for prefix and suffix syntax.
+        fragment = url_quote(" ".join(words), safe="").replace("-", "%2D")
+        link = sec_url + "#:~:text=" + fragment
     return {
         "kind": "text",
         "company": company,
@@ -191,7 +200,7 @@ def render_text(db, item, start=None, end=None) -> dict:
         "block": block,
         "start": start,
         "end": end,
-        "link": sec_url + "#:~:text=" + fragment if sec_url is not None else None,
+        "link": link,
     }
 
 
