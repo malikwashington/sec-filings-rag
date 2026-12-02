@@ -19,7 +19,7 @@ class FakeEmbedder:
         self.dims = dims
         self.max_tokens = max_tokens
 
-    def embed(self, texts, kind) -> np.ndarray:
+    def embed(self, texts, kind, usage=None) -> np.ndarray:
         if kind not in ("passage", "query"):
             raise ValueError(f"unknown kind: {kind}")
 
@@ -62,8 +62,10 @@ class _HTTPEmbedder:
         self._sleeper = sleeper
         self._key = None
 
-    def embed(self, texts, kind) -> np.ndarray:
+    def embed(self, texts, kind, usage=None) -> np.ndarray:
         deadline = time.monotonic() + 8 if kind == "query" else None
+        if usage is not None:
+            usage.update(calls=0, tokens=0)
         rows = np.empty((len(texts), self.dims), dtype=np.float32)
         if len(texts) == 0:
             return rows
@@ -82,13 +84,13 @@ class _HTTPEmbedder:
             text = text or " "
             if batch and (len(batch) == self._max_inputs
                           or characters + len(text) > self._max_characters):
-                self._embed_batch(batch, kind, headers, rows[start:index], deadline)
+                self._embed_batch(batch, kind, headers, rows[start:index], deadline, usage)
                 start = index
                 batch = []
                 characters = 0
             batch.append(text)
             characters += len(text)
-        self._embed_batch(batch, kind, headers, rows[start:], deadline)
+        self._embed_batch(batch, kind, headers, rows[start:], deadline, usage)
         return rows
 
     def _query_request(self, headers, body, deadline):
@@ -124,7 +126,7 @@ class _HTTPEmbedder:
             raise EmbedError("embedding network error")
         return response
 
-    def _embed_batch(self, batch, kind, headers, rows, deadline=None):
+    def _embed_batch(self, batch, kind, headers, rows, deadline=None, usage=None):
         if kind == "query" and deadline is None:
             deadline = time.monotonic() + 8
         body = canonical(self._payload(batch, kind))
@@ -139,7 +141,9 @@ class _HTTPEmbedder:
                 status = None
 
             if status == 200:
-                self._read_vectors(response, rows)
+                if usage is not None:
+                    usage["calls"] += 1
+                self._read_vectors(response, rows, usage)
                 return
             retryable = status is None or status == 429 or 500 <= status < 600
             delay = min(2 ** attempt, 30)
@@ -150,9 +154,14 @@ class _HTTPEmbedder:
                 raise EmbedError(f"embedding HTTP status {status}")
             self._sleeper(delay)
 
-    def _read_vectors(self, response, rows):
+    def _read_vectors(self, response, rows, usage=None):
         try:
-            data = json.loads(response)["data"]
+            result = json.loads(response)
+            if usage is not None and usage["tokens"] is not None:
+                reported = result.get("usage") if isinstance(result, dict) else None
+                tokens = reported.get("total_tokens") if isinstance(reported, dict) else None
+                usage["tokens"] = usage["tokens"] + tokens if type(tokens) is int else None
+            data = result["data"]
             if not isinstance(data, list) or len(data) != len(rows):
                 raise EmbedError("bad vectors")
             seen = set()
