@@ -157,3 +157,14 @@ These pin the old report body (before the report-body changes of PR 37). Each is
 - SavedMarketReportTests.test_only_selected_passages_reach_lineage
 - SavedMarketReportTests.test_saved_loop_answer_uses_cited_company_count
 - SavedMarketReportTests.test_saved_record_groups_each_claim_and_gap_once
+
+## Skipped for the second dev PR (2026-12-02): figures from value and unit, new bar, new links
+
+Same reason string, one commit per file: `old one-page layout pin; see tests/MISSING-TESTS.md`. 54 more tests, in
+`page_s3` (1), `render` (1), `render_bar` (1), `render_s3` (9), `render_s4` (19), `render_s4b` (15), `render_s8` (1),
+`render_s8c` (1), `report_page` (5, the live links are now "Download Report (HTML)" and "Ask a New Question"),
+`report_page_flow` (1). They pin the as-printed `display` strings in the report body, the printed-label column,
+byte-identical report output, and the old bar. To restore them, revise to the figures formatted from `value` and `unit`.
+
+Not written for this PR: tests for the lineage and graph pages, the rounds row and tile, the round-limit lines, the
+"not computable" Key figures footnote, the figures formatter, and the waiting-time estimate.
