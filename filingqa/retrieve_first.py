@@ -415,9 +415,7 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
-            if need.get("standard"):
-                allowed.append(ticker)
-            elif counts[ticker] >= bounds.needs_per_company:
+            if counts[ticker] >= bounds.needs_per_company:
                 needs.setdefault("dropped", []).append({
                     "need": need["id"],
                     "company": ticker,
@@ -440,10 +438,8 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
             parsed = read_period(period) or ""
             span = "quarter" if _QUARTER.search(f"{question} {period} {parsed}".lower()) else "year"
             restriction = need.get("restriction")
-            form = restriction["form"] if restriction else None
-            if need.get("standard"):
-                span = "year"
-            elif form:
+            if restriction:
+                form = restriction["form"]
                 span = {"10-K": "year", "10-Q": "quarter"}[form]
             tool = "get_facts"
             arguments = {"metric": need["metric"], "span": span}
