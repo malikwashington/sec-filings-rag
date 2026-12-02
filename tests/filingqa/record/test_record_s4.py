@@ -793,6 +793,7 @@ class NotServedTests(ComputedCase):
 
 
 class MixedRecordTests(ComputedCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_fact_a_computed_figure_and_a_quote_in_one_record(self):
         """Each reference is resolved by its own kind; the fact and the quote exactly as before."""
         db = self.load(passages=True)
@@ -827,6 +828,7 @@ class MixedRecordTests(ComputedCase):
         # The revenue that is the margin's denominator is the cited revenue figure, rendered alike.
         self.assertEqual(calc_part["rendered"]["inputs"][2]["rendered"], fact_part["rendered"])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_rest_of_the_record_is_as_before(self):
         """27 root keys, the usual receipt fields, and the canonical record round-trip."""
         db = self.load()

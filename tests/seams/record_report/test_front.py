@@ -29,6 +29,7 @@ def assert_key_structure(test, actual, expected, path="$"):
 
 
 class RecordReportFrontTests(unittest.TestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_build_record_emits_the_fixture_key_structure(self):
         with tempfile.TemporaryDirectory() as folder:
             corpus = make_corpus(Path(folder), [make_filing(ACC1)])

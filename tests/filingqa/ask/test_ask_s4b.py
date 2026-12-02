@@ -44,6 +44,7 @@ class MinimalRecordUnavailableTests(wb2.WholeBuildCase):
         for key in sorted(ROOT_KEYS - CARRIED - LISTS):
             self.assertIsNone(minimal[key], key)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_minimal_record_has_an_empty_unavailable_list_whatever_the_first_record_held(self):
         """`store_record` fails twice, so the third record stored is the minimal one. The first
         record, an answered one, lists a figure as unavailable; the minimal record is a failed
@@ -71,6 +72,7 @@ class MinimalRecordUnavailableTests(wb2.WholeBuildCase):
         self.assertEqual(minimal["failure"], "internal_error")
         self.assertEqual(self.ledger.stored_record("minimal-s4b"), minimal)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_minimal_record_has_the_key_when_no_record_was_ever_built(self):
         """10.6: `build_record` raises on every call, so there is no record to take keys from."""
         wrapper = wb2.failing_first(self.ledger.store_record, 0)

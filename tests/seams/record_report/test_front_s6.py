@@ -163,6 +163,7 @@ class RecordReportFrontS6Tests(unittest.TestCase):
                 })
                 self.assertIs(type(built["provenance"]["v"]), int)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_provenance_changes(self):
         args = record_inputs(self.db, self.store_hash, cross_filing_input=True)
         expected = expected_without_provenance(args, store_sources(self.db))

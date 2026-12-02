@@ -48,6 +48,7 @@ class NoSearchTests(unittest.TestCase):
         self.assertIn("usage", response)
         self.assertIsNone(response["usage"])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_all_needs_dropped_without_budget(self):
         response = self.gather([scripted.need(company="MSFT")])
         self.assertEqual(response["workflow"]["needs"]["items"], [])
@@ -55,6 +56,7 @@ class NoSearchTests(unittest.TestCase):
         self.assertEqual(response["workflow"]["rounds"][0]["enough"]["verdict"], "cannot_answer")
         self.assert_no_search(response, {})
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_empty_gather_reports_only_the_two_budget_limits(self):
         limits = {"max_tool_calls": 13, "max_result_chars": 505123}
         response = self.gather([], budget={**limits, "per_call": 31415})

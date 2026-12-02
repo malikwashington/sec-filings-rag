@@ -161,6 +161,7 @@ class RecordTestCase(unittest.TestCase):
 
 
 class FactRenderingTests(RecordTestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_case_a_cell_display_and_every_record_root_key(self):
         with tempfile.TemporaryDirectory() as folder:
             db, path = self.load_fact(

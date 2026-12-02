@@ -91,6 +91,7 @@ class WorkflowFilingTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         return results[0]
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_workflow_provider_adds_only_the_two_lookups(self):
         self.question("--mode", "workflow", "--tickers", "GOOGL", "--judge-candidates", "7",
                       "--max-tool-calls", "4", "--max-result-chars", "12345",

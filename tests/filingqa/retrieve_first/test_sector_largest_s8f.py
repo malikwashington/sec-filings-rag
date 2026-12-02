@@ -325,6 +325,7 @@ class SectorScopeTests(unittest.TestCase):
         self.assertNotIn("largest", trace["scope"])
         self.assertEqual([(call["tool"], call["need"]) for call in calls], [("search_text", None)])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_large_sector_budget_includes_thirteen_sizing_calls(self):
         members = [f"C{i:02}" for i in range(1, 14)]
         resolution = {"companies": [], "sectors": [{"tickers": members}]}

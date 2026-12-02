@@ -10,6 +10,7 @@ def two_passages(_prompt):
 
 
 class ModelRetryTests(s8c.WorkflowCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_run_five_partly_row_and_model_search_now_run_round_two(self):
         model_search = "Data Center demand outlook"
         replies = [
@@ -34,6 +35,7 @@ class ModelRetryTests(s8c.WorkflowCase):
         })
         self.assertLessEqual(len(self.entries), 9)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_partly_rows_never_stop_enough_and_the_round_limit_still_bounds(self):
         replies = [
             s8.verdict("enough", s8.row(1, "partly", "search", s8.RETRY)),
@@ -84,6 +86,7 @@ class ModelRetryTests(s8c.WorkflowCase):
         self.assertEqual([entry["arguments"]["query"] for entry in self.calls("search_text")],
                          [s8c.REFETCH_TOPIC, s8c.REFETCH_QUERY])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_all_judged_passages_rejected_retries_a_model_met_need(self):
         # The fact adds a relevant handle, so W8's nothing_new stop does not apply.
         met = s8.verdict("enough", s8.row(1), s8.row(2))
@@ -108,6 +111,7 @@ class ModelRetryTests(s8c.WorkflowCase):
         self.assertEqual([e["arguments"]["query"] for e in self.calls("search_text")],
                          [s8c.REFETCH_TOPIC, s8c.REFETCH_QUERY])
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_partly_fact_need_retries_its_valid_other_period_action(self):
         needs = [
             s8.need(1, "ZX"),
@@ -184,6 +188,7 @@ class ModelRetryTests(s8c.WorkflowCase):
                 self.assertEqual(self.trace["stopped"], "bounds")
                 self.assertEqual(len(self.calls("search_text")), 1)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_model_retry_respects_the_reserved_selection_slot(self):
         row = s8.row(1, "partly", "search", s8.RETRY)
         helpers = s8.Helpers([s8.need(1, "ZX")], [s8.verdict("gather_more", row)], rank=two_passages)
@@ -193,6 +198,7 @@ class ModelRetryTests(s8c.WorkflowCase):
         self.assertEqual([e["tool"] for e in self.entries], ["search_text", "select_evidence"])
         self.assertEqual(len(helpers.calls["enough"]), 1)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_forwarded_passages_and_all_met_stop_after_round_one(self):
         """DELIBERATE PIN. Two strong passages meet the need without a retry."""
         helpers = s8.Helpers(

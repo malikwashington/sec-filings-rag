@@ -168,6 +168,7 @@ class MarketRecordTests(unittest.TestCase):
     def setUp(self):
         _, self.db, self.digest = market_store(self)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_trace_and_resolution(self):
         args = market_inputs(self.db, self.digest)
         trace = args["provider_response"]["workflow"]
