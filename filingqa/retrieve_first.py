@@ -1258,10 +1258,14 @@ class WorkflowProvider:
             tickers, how = _gather_scope(scope, needs, resolution, self.table)
             tickers = list(dict.fromkeys(tickers))
             oversized_sector = how == "sector" and len(tickers) > bounds.companies
-            if not tickers or oversized_sector:
+            # "largest"/"top N" is ranked by revenue in code on either path, even within the bound.
+            wanted = resolution.get("largest")
+            ranked = bool(tickers) and bool(wanted) and how in ("sector", "proposed")
+            if not tickers or oversized_sector or ranked:
                 step = "candidates"
-                if oversized_sector:
-                    largest = largest_by_revenue(state, tool, tickers, bounds.companies)
+                if oversized_sector or ranked:
+                    limit = bounds.companies if wanted is True or not wanted else min(wanted, bounds.companies)
+                    largest = largest_by_revenue(state, tool, tickers, limit)
                     tickers = [row["ticker"] for row in largest["kept"]]
                     scope.update(tickers=tickers, how="sector_largest", largest=largest, candidates=[])
                 else:
