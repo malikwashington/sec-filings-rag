@@ -1,4 +1,5 @@
 import json
+import weakref
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -294,13 +295,15 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                         options["max_items"] = 20
                 if quota and tool in ("search_text", "get_facts"):
                     options["quota"] = ledger.quota_of(key)
+                stage_timings = {}
                 try:
                     if tool == "select_evidence" and companies is not None:
                         result = _select_evidence(ledger, key, arguments, call_id, allowance)
                     else:
-                        result = tools.call(
-                            db, scope, tool, arguments, call_id, max_chars=allowance, **options,
-                        )
+                        with tools.stage_timings() as stage_timings:
+                            result = tools.call(
+                                db, scope, tool, arguments, call_id, max_chars=allowance, **options,
+                            )
                 except tools.ToolError as error:
                     disposition = "refused"
                     payload = _BUDGET_SPENT
@@ -329,6 +332,11 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     if isinstance(embedding, dict):
                         try:
                             ledger.note_server_setup(call_id, {**setup, "embedding": embedding})
+                        except Exception:
+                            pass
+                    if stage_timings:
+                        try:
+                            ledger.note_timings(call_id, stage_timings)
                         except Exception:
                             pass
         if disposition == "served":
@@ -367,6 +375,8 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             async with manager.run():
                 await send({"type": "lifespan.startup.complete"})
                 await receive()
+            if index_path is not None:
+                search_index.close()
             await send({"type": "lifespan.shutdown.complete"})
             return
 
@@ -422,4 +432,7 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         await send({"type": "http.response.body", "body": b""})
 
     app.state = SimpleNamespace(search_index=search_index if index_path is not None else None)
+    if index_path is not None:
+        # An app that is built but never served gets no lifespan shutdown.
+        weakref.finalize(app, search_index.close)
     return app

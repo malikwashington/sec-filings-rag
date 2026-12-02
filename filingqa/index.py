@@ -1,7 +1,8 @@
 import hashlib
 import json
 import os
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 from struct import Struct
@@ -15,6 +16,7 @@ from filingqa import canonical, store
 
 _BATCH_COUNT = Struct("<I")
 _PASSAGE_COUNT = Struct("<Q")
+_scan_seconds = ContextVar("_scan_seconds", default=None)
 
 
 def _checkpoint(index_file, header, dims):
@@ -201,7 +203,28 @@ def open_index(path: Path, store_sha256: str | None = None,
         raise
 
 
+@contextmanager
+def scan_timer():
+    """Yield a one-item list that sums the seconds ``nearest`` spends inside the block."""
+    spent = [0.0]
+    token = _scan_seconds.set(spent)
+    try:
+        yield spent
+    finally:
+        _scan_seconds.reset(token)
+
+
 def nearest(index, vector, accessions=None, n=100) -> list[tuple[str, float]]:
+    start = perf_counter()
+    try:
+        return _nearest(index, vector, accessions, n)
+    finally:
+        spent = _scan_seconds.get()
+        if spent is not None:
+            spent[0] += perf_counter() - start
+
+
+def _nearest(index, vector, accessions, n):
     vector = np.asarray(vector)
     if vector.shape != (index.dims,):
         raise ValueError("bad vector")

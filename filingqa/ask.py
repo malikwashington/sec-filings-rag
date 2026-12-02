@@ -216,6 +216,9 @@ def ask(
         return build_final(None, {}, None, None)
 
     def store_minimal():
+        unknown_embeddings = {
+            "provider": None, "model": None, "calls": None, "tokens": None, "cost_usd": None,
+        }
         try:
             observed = response if isinstance(response, dict) else {}
             model = observed.get("model")
@@ -224,10 +227,21 @@ def ask(
             usage = observed.get("usage")
             usage = usage if isinstance(usage, dict) else None
             workflow = observed.get("workflow")
-            cost = record._record_cost(model, usage, {} if workflow is None else workflow)
+            try:
+                known_entries = ledger.entries(question_id)
+            except Exception:
+                known_entries = None
+            cost = record._record_cost(
+                model, usage, {} if workflow is None else workflow, known_entries or (),
+            )
             cost["answer"]["calls"] = provider_calls
+            if known_entries is None:
+                cost["embeddings"] = unknown_embeddings
+                cost["total_excludes"] = ["embeddings"]
             if provider_calls > 0 and workflow is None and settings.get("ask_mode") == "workflow":
                 cost["helpers"].update(models=None, calls=None, cost_usd=None, by_step=None)
+            # Unlike a full record, a part that is lost makes the whole total unknown.
+            if any(cost[part]["cost_usd"] is None for part in ("answer", "helpers", "embeddings")):
                 cost["total_usd"] = None
         except Exception:
             cost = {
@@ -236,7 +250,9 @@ def ask(
                     "provider": "anthropic", "models": None, "calls": None,
                     "cost_usd": None, "by_step": None,
                 },
+                "embeddings": unknown_embeddings,
                 "total_usd": None,
+                "total_excludes": ["embeddings"],
                 "mismatch": None,
             }
 
