@@ -277,6 +277,8 @@ function download(content, type, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+class LineageGraphServerError extends Error {}
+
 async function fetchLineageGraph(record) {
   const response = await fetch('/api/lineage-graph', {
     method: 'POST',
@@ -284,8 +286,8 @@ async function fetchLineageGraph(record) {
     body: lineageCsv(record),
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => undefined);
-    throw new Error(typeof body?.message === 'string' ? body.message : '');
+    const body = await response.json();
+    throw new LineageGraphServerError(typeof body?.message === 'string' ? body.message : '');
   }
   return response.text();
 }
@@ -304,7 +306,8 @@ downloadGraph.addEventListener('click', async () => {
   try {
     graph = await fetchLineageGraph(record);
   } catch (error) {
-    status.textContent = error?.message || 'The lineage graph could not be made.';
+    const message = error instanceof LineageGraphServerError ? error.message : '';
+    status.textContent = message || 'The lineage graph could not be made.';
     return;
   }
   download(graph, 'text/html;charset=utf-8', `lineage-graph-${record.question_id}.html`);
