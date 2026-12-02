@@ -3,7 +3,7 @@ from datetime import date
 
 from . import canonical, companies
 from .anthropic_client import _matches_shape
-from .search import query_words, read_period
+from .search import read_period
 
 
 _JUDGE_GRADES = ("answers", "part", "related")
@@ -137,7 +137,7 @@ def topic_text(question, phrases) -> str:
     return topic if any(len(word) >= 3 and word.isalpha() for word in re.findall(r"\w+", topic)) else question
 
 
-def code_needs(question, scope_tickers, metrics):
+def code_needs(question, scope_tickers, metrics, resolution=None):
     # The workflow imports this module and owns the shared metric matcher.
     from .retrieve_first import _mentioned_metrics
 
@@ -146,13 +146,16 @@ def code_needs(question, scope_tickers, metrics):
     table = companies.load()
     mentioned = _mentioned_metrics(question.replace("_", " "), metrics)
     period = read_period(question)
-    words = query_words(question)
+    tickers = dict.fromkeys(scope_tickers)
+    phrases = list(tickers)
+    for company in table.companies:
+        if any(ticker in tickers for ticker in company["tickers"]):
+            phrases.extend(company["names"])
+    if resolution is not None:
+        phrases.extend(match["text"] for match in resolution["companies"] if match["ticker"] in tickers)
+    topic = topic_text(question, phrases)
     items = []
-    for ticker in dict.fromkeys(scope_tickers):
-        name = companies.lookup(table, ticker).get("name", "")
-        excluded = set(query_words(name)) | set(query_words(ticker))
-        remaining = [word for word in words if word not in excluded]
-        topic = " ".join(remaining) if remaining != words else question
+    for ticker in tickers:
         items.append({
             "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
             "topic": topic, "metric": None, "period": period,
