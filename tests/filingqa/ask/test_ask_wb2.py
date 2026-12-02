@@ -59,7 +59,7 @@ RECORD_KEYS = {
     "unavailable", "provenance", "cost",
 }
 FULL_RECORD_KEYS = RECORD_KEYS | {
-    "resolution", "workflow", "scope_requested", "scope_note", "key_figures",
+    "resolution", "workflow", "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 # 10.5: what the minimal final record carries; the lists are empty and every other key is null.
 MINIMAL_CARRIED = {
