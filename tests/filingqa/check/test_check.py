@@ -154,12 +154,12 @@ class ReplySchemaTests(unittest.TestCase):
 
 
 class ReferenceRejectionTests(unittest.TestCase):
-    def assert_rejected(self, block, reason):
+    def assert_rejected(self, block, reason, **details):
         result = check(reply_with(block), EVIDENCE)
         self.assertEqual(result, {
             "schema_ok": True,
             "sections": [],
-            "rejected": [{"section": 0, "block": 0, "reason": reason, "parts": block["parts"]}],
+            "rejected": [{"section": 0, "block": 0, "reason": reason, "parts": block["parts"], **details}],
             "not_found": [],
             "outcome": "not_found",
         })
@@ -198,7 +198,8 @@ class ReferenceRejectionTests(unittest.TestCase):
         ]
         for name, block, reason in cases:
             with self.subTest(case=name):
-                self.assert_rejected(block, reason)
+                details = {"matched": ["2026"]} if reason == "literal_number" else {}
+                self.assert_rejected(block, reason, **details)
 
     def test_rejected_entries_use_zero_based_indexes_and_input_order(self):
         kept = claim({"text": "Kept "}, {"ref": FACT})
@@ -215,7 +216,7 @@ class ReferenceRejectionTests(unittest.TestCase):
         result = check(reply, EVIDENCE)
         self.assertEqual(result["rejected"], [
             {"section": 0, "block": 0, "reason": "no_reference", "parts": first["parts"]},
-            {"section": 1, "block": 1, "reason": "literal_number", "parts": second["parts"]},
+            {"section": 1, "block": 1, "reason": "literal_number", "parts": second["parts"], "matched": ["two"]},
         ])
         self.assertEqual([entry["section"] for entry in result["rejected"]], [0, 1])
         self.assertEqual([section["kind"] for section in result["sections"]], ["figures", "discussion"])
@@ -223,18 +224,18 @@ class ReferenceRejectionTests(unittest.TestCase):
 
 
 class LiteralTextTests(unittest.TestCase):
-    def assert_literal_rejected(self, text, reason):
+    def assert_literal_rejected(self, text, reason, **details):
         block = claim({"ref": FACT}, {"text": text})
         result = check(reply_with(block), EVIDENCE)
         self.assertEqual(result["rejected"], [
-            {"section": 0, "block": 0, "reason": reason, "parts": block["parts"]},
+            {"section": 0, "block": 0, "reason": reason, "parts": block["parts"], **details},
         ])
         self.assertEqual(result["sections"], [])
 
     def test_every_ascii_digit_rejects_and_non_ascii_digits_do_not(self):
         for digit in "0123456789":
             with self.subTest(digit=digit):
-                self.assert_literal_rejected(f"Revenue {digit} changed", "literal_number")
+                self.assert_literal_rejected(f"Revenue {digit} changed", "literal_number", matched=[digit])
         for text in ("Arabic digit ١", "full-width digit １", "superscript ²"):
             with self.subTest(text=text):
                 result = check(reply_with(claim({"ref": FACT}, {"text": text})), EVIDENCE)
@@ -247,7 +248,7 @@ class LiteralTextTests(unittest.TestCase):
                             for index, character in enumerate(word))
             for variant in (word, mixed, word.upper()):
                 with self.subTest(word=word, variant=variant):
-                    self.assert_literal_rejected(f"The {variant} value changed", "literal_number")
+                    self.assert_literal_rejected(f"The {variant} value changed", "literal_number", matched=[word])
             for longer in (f"x{word}y", f"{word}ish", f"pre{word}"):
                 with self.subTest(word=word, longer=longer):
                     result = check(reply_with(claim({"ref": FACT}, {"text": longer})), EVIDENCE)
@@ -257,7 +258,7 @@ class LiteralTextTests(unittest.TestCase):
     def test_always_rejected_quote_marks(self):
         for mark in ('"', "“", "”", "‘"):
             with self.subTest(mark=mark):
-                self.assert_literal_rejected(f"Revenue {mark}changed", "literal_quote")
+                self.assert_literal_rejected(f"Revenue {mark}changed", "literal_quote", quote=mark)
 
     def test_apostrophes_between_letters_are_allowed(self):
         for text in ("company's exposure", "company’s exposure", "l’entreprise", "rock'n'roll"):
@@ -272,7 +273,7 @@ class LiteralTextTests(unittest.TestCase):
         for text in ("'revenue", "revenue'", "’revenue", "revenue’", "a 'word' here",
                      "a ’word’ here", "rock''n'roll", "a١'s", "a’١"):
             with self.subTest(text=text):
-                self.assert_literal_rejected(text, "literal_quote")
+                self.assert_literal_rejected(text, "literal_quote", quote="’" if "’" in text else "'")
 
 
 class OutcomeTests(unittest.TestCase):
