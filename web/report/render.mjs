@@ -737,6 +737,14 @@ function reportCompanyScope(record) {
         : "",
     };
   }
+  if (how === "sector_largest") {
+    const { kept, dropped, of } = scope.largest;
+    const largest = kept.map(({ ticker }) => ticker).join(", ");
+    return {
+      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${labels} by latest annual revenue)`,
+      notice: dropped.length ? `Not included: ${dropped.map(({ ticker }) => ticker).join(", ")}.` : "",
+    };
+  }
   return { companies: chosen };
 }
 
