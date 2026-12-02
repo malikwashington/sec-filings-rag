@@ -17,7 +17,7 @@ from filingqa.check import check  # noqa: E402
 
 ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status",
-    "failure", "outcome", "scope", "instructions_version", "model", "settings", "key_sha256",
+    "failure", "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256",
     "store_sha256", "provider_calls", "seconds", "tokens", "ledger", "reply", "sections",
     "rejected", "not_found", "unavailable", "provenance",
 }
@@ -218,11 +218,11 @@ class CitedSourceTests(s4.ComputedCase):
                 self.assertEqual(source, expected)
                 self.assertEqual(other, self.expected_source(s4.ACC2))
 
-    def expected_s4b_record(self):
+    def expected_without_provenance(self):
         def printed(metric, tag):
             return {**self.fact_rendered(metric, tag), "label": s4.PRINTED[tag, s4.CURRENT][2]}
 
-        text = {"kind": "text", "quote": "turbine exhibit.", "context": PASSAGE, "accession": s4.ACC2,
+        text = {"kind": "text", "company": "NVDA", "quote": "turbine exhibit.", "context": PASSAGE, "accession": s4.ACC2,
                 "filed": s4.FILED, "sec_url": PASSAGE_URL, "block": 2, "start": PASSAGE.index("turbine"),
                 "end": len(PASSAGE), "link": PASSAGE_URL + "#:~:text=turbine%20exhibit."}
         calc = {"kind": "calc", "value": "132586000000", "unit": "USD", "display": "132,586,000,000",
@@ -244,7 +244,7 @@ class CitedSourceTests(s4.ComputedCase):
         return {
             "record_version": 1, "question_id": s4.QUESTION_ID, "question": "What do the filings show?",
             "created": "2026-11-30T19:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
-            "scope": {"tickers": ["NVDA"], "forms": ["10-K"]}, **s4.provider_request(),
+            "scope": {"tickers": ["NVDA"], "forms": ["10-K"]}, "resolution": None, "workflow": None, **s4.provider_request(),
             "store_sha256": "store-fingerprint", "provider_calls": 1, "seconds": 0.4, "tokens": None,
             "ledger": ledger, "reply": {"sections": reply_sections, "not_found": []}, "sections": sections,
             "rejected": [], "not_found": [], "unavailable": [],
@@ -257,7 +257,7 @@ class CitedSourceTests(s4.ComputedCase):
         times = {"times": {acc: {"document_sha256": self.filings[s4.ACC2]["document_sha256"],
                                  "fetched_at": "2026-11-22T12:30:58Z"} for acc in (s4.ACC1, s4.ACC2)},
                  "error": None}
-        legacy = copy.deepcopy(self.expected_s4b_record())
+        legacy = copy.deepcopy(self.expected_without_provenance())
         ordinary = self.cited_record(*groups)
         self.assertEqual(set(ordinary), ROOT_KEYS)
         self.assertEqual(ordinary["provenance"]["setup"], DEFAULT_SETUP)
