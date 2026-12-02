@@ -20,6 +20,7 @@ ROOT_KEYS = {
     "failure", "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256",
     "store_sha256", "provider_calls", "seconds", "tokens", "ledger", "reply", "sections",
     "rejected", "not_found", "unavailable", "provenance", "cost",
+    "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 STORE_FIELDS = ("sec_url", "document_sha256", "extraction_sha256")
 LEDGER_FIELDS = ("call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256",
@@ -62,7 +63,6 @@ class RecordContractTests(unittest.TestCase):
                 self.assertEqual(parameters[name].kind, inspect.Parameter.KEYWORD_ONLY)
                 self.assertIsNone(parameters[name].default)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_failed_record_and_default_setup(self):
         for keywords in ({}, {"setup": None, "fetch_times": None}):
             with self.subTest(keywords=keywords):
@@ -225,7 +225,7 @@ class CitedSourceTests(s4.ComputedCase):
 
         text = {"kind": "text", "company": "NVDA", "quote": "turbine exhibit.", "context": PASSAGE, "accession": s4.ACC2,
                 "filed": s4.FILED, "sec_url": PASSAGE_URL, "block": 2, "start": PASSAGE.index("turbine"),
-                "end": len(PASSAGE), "link": PASSAGE_URL + "#:~:text=turbine%20exhibit."}
+                "end": len(PASSAGE), "link": PASSAGE_URL + "#:~:text=exhibit."}  # RD22: the first word is not quoted in the fragment
         calc = {"kind": "calc", "value": "132586000000", "unit": "USD", "display": "132,586,000,000",
                 "company": "NVDA", "metric": "ebitda", "rule": "sum", "places": None,
                 "period_start": s4.CURRENT[0], "period_end": s4.CURRENT[1], "accession": s4.ACC1,
@@ -245,18 +245,22 @@ class CitedSourceTests(s4.ComputedCase):
         return {
             "record_version": 1, "question_id": s4.QUESTION_ID, "question": "What do the filings show?",
             "created": "2026-11-30T19:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
-            "scope": {"tickers": ["NVDA"], "forms": ["10-K"]}, "resolution": None, "workflow": None, **s4.provider_request(),
+            "scope": {"tickers": ["NVDA"], "forms": ["10-K"]}, "scope_requested": None, "scope_note": None,
+            "resolution": None, "workflow": None, **s4.provider_request(),
             "store_sha256": "store-fingerprint", "provider_calls": 1, "seconds": 0.4, "tokens": None,
             "cost": {
                 "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
                 "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
+                "embeddings": {"provider": "voyage", "model": "voyage-4-large", "calls": 0, "tokens": 0, "cost_usd": "0"},
                 "total_usd": None, "mismatch": None,
+                "total_excludes": [],
             },
             "ledger": ledger, "reply": {"sections": reply_sections, "not_found": []}, "sections": sections,
             "rejected": [], "not_found": [], "unavailable": [],
+            "key_figures": None,
+            "not_searched": [],
         }
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_provenance_changes(self):
         groups = ([self.passage], [self.fact, self.calc])
         # One supplied digest disagrees with the store, the other agrees. Neither

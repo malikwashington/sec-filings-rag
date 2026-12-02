@@ -99,6 +99,19 @@ class AppCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
+    def setups_without_embedding(self, setups, expected):
+        """A served search that embedded its query also stores the embedding usage (MC23); the rest is the setup."""
+        rest = []
+        for setup in setups:
+            setup = dict(setup)
+            embedding = setup.pop("embedding", None)
+            if expected["embedder"]:
+                self.assertEqual(set(embedding), {"calls", "model", "provider", "tokens"})
+            else:
+                self.assertIsNone(embedding)
+            rest.append(setup)
+        return rest
+
     def assert_payload(self, result, text, *, error):
         self.assertIs(result["isError"], error)
         self.assertEqual(result["content"], [{"type": "text", "text": text}])
@@ -110,6 +123,8 @@ class AppCase(unittest.TestCase):
             "payload_sha256": hashlib.sha256(text.encode()).hexdigest(), "handles": handles,
             "store_sha256": sha(self.store), "index_sha256": None,
             "admitted": NOW.isoformat(), "recorded": NOW.isoformat(),
+            # The setup noted for the call is pinned by the setup tests; here only the key must be there.
+            "server_setup": entry["server_setup"],
         })
 
     def assert_served(self, result, key, entry, sequence=1):
@@ -173,6 +188,10 @@ class AdmittedCallTests(AppCase):
             if entry["tool"] == "search_text":
                 dispatch += (canonical(expected["search"]), expected["embedder"], expected["index_sha256"])
             expected_events.append(dispatch)
+            if entry["tool"] == "search_text" and entry["disposition"] == "served" and expected["embedder"]:
+                # MC23: a served search that embedded its query notes the embedding usage once more.
+                embedding = {"calls": 1, "model": expected["embedder"], "provider": "openai", "tokens": None}
+                expected_events.append(("note", entry["call_id"], canonical({**expected, "embedding": embedding})))
         self.assertEqual(events, expected_events)
 
     def test_default_search(self):
@@ -184,13 +203,11 @@ class AdmittedCallTests(AppCase):
             depth=17, period_window=9, near_share=0.4, rrf_k=21,
         ))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_indexed_search(self):
         settings, path = self.indexed_settings()
         with closing(index.open_index(path, sha(self.store), settings.embedder.name)) as opened:
             self.check_setup(replace(settings, index=opened), path)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_index_path_search(self):
         settings, path = self.indexed_settings()
         real_open = index.open_index
@@ -273,7 +290,6 @@ class AdmittedCallTests(AppCase):
         for key in ("live", "unknown", "expired", "closed", "closing"):
             self.assertEqual(self.ledger.entries(key), [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_note_exception_still_serves_and_records(self):
         self.question("write-failed")
         self.question("bad")
@@ -310,7 +326,6 @@ class AdmittedCallTests(AppCase):
 
 
 class SetupLifetimeTests(AppCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_computed_after_open_once_per_app(self):
         pv = import_module("filingqa.provenance")
         real_setup = pv.server_setup
@@ -347,10 +362,9 @@ class SetupLifetimeTests(AppCase):
                 with TestClient(app) as client:
                     for k in (1, 2):
                         self.assertFalse(self.call(client, "q", arguments=dict(SEARCH, k=k))["isError"])
-                self.assertEqual(ledger.server_setups("q"), [expected, expected])
+                self.assertEqual(self.setups_without_embedding(ledger.server_setups("q"), expected), [expected, expected])
             self.assertEqual(events, ["opened", "computed"] * 2)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_once_per_app_without_index_path(self):
         pv = import_module("filingqa.provenance")
         real_setup = pv.server_setup
@@ -375,7 +389,8 @@ class SetupLifetimeTests(AppCase):
                             for k in (1, 2):
                                 self.assertFalse(self.call(client, key, arguments=dict(SEARCH, k=k))["isError"])
                         self.assertEqual(computations, [expected])
-                    self.assertEqual(self.ledger.server_setups(key), [expected, expected])
+                    self.assertEqual(self.setups_without_embedding(self.ledger.server_setups(key), expected),
+                                     [expected, expected])
 
 
 class CompatibilityTests(AppCase):
@@ -395,7 +410,6 @@ class CompatibilityTests(AppCase):
         self.assertIs(params["soft_stop"].default, False)
         self.assertIs(params["quota"].default, False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_payloads(self):
         """DELIBERATE PIN. Compare the exact served, tool-error and budget-refusal texts."""
         self.question("ok", max_calls=1)

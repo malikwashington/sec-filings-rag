@@ -56,23 +56,24 @@ def table_with_filings(tickers):
 
 
 class WorkflowResourceTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_new_bounds_and_every_other_value(self):
         workflow = load(self, "workflow.json")
         bounds = workflow["defaults"]["bounds"]
         self.assertEqual(bounds, {
             "companies": 8,
             "candidate_searches": 3,
-            "cost_usd": "0.75",
+            "cost_usd": "5.00",
             "needs_per_company": 4,
-            "rounds": 2,
-            "seconds": 60,
+            "rounds": 3,
+            "seconds": 90,
         })
         for key in ("needs_per_company", "candidate_searches"):
             self.assertIs(type(bounds[key]), int, key)
         legacy = deepcopy(workflow)
         del legacy["defaults"]["bounds"]["needs_per_company"]
         del legacy["defaults"]["bounds"]["candidate_searches"]
+        # WJ4/WJ5 raised these three; everything else must still hash as it did.
+        legacy["defaults"]["bounds"].update(rounds=2, cost_usd="0.75", seconds=60)
         self.assertEqual(hashlib.sha256(canonical(legacy)).hexdigest(), LEGACY_WORKFLOW_SHA256)
 
     def test_canonical_bytes(self):

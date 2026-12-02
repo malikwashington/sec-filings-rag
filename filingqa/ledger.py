@@ -80,6 +80,7 @@ class Ledger:
                     recorded TEXT,
                     index_sha256 TEXT,
                     server_setup TEXT,
+                    timings TEXT,
                     UNIQUE (question_id, sequence)
                 );
                 CREATE TABLE IF NOT EXISTS payloads (
@@ -111,6 +112,8 @@ class Ledger:
                 db.execute("ALTER TABLE questions ADD COLUMN quota INTEGER NOT NULL DEFAULT 1")
             if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
+            if not any(row[1] == "timings" for row in db.execute("PRAGMA table_info(calls)")):
+                db.execute("ALTER TABLE calls ADD COLUMN timings TEXT")
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
@@ -318,6 +321,29 @@ class Ledger:
             )
             if cursor.rowcount == 0:
                 raise ValueError("Unknown call id")
+
+    def note_timings(self, call_id: str, timings: dict) -> None:
+        """Store a served search's stage seconds (``embed``, ``index``, ``store``).
+
+        They live in their own column, beside the server setup rather than in it,
+        so the setup stays the server's startup snapshot.
+        """
+        with closing(sqlite3.connect(self.path)) as db, db:
+            cursor = db.execute(
+                "UPDATE calls SET timings = ? WHERE call_id = ?",
+                (canonical(timings).decode("utf-8"), call_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Unknown call id")
+
+    def timings(self, question_id: str) -> list:
+        """Each call's stage timings in sequence order; None for a call with none."""
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT timings FROM calls WHERE question_id = ? ORDER BY sequence",
+                (question_id,),
+            ).fetchall()
+        return [None if note is None else json.loads(note) for (note,) in rows]
 
     def server_setups(self, question_id: str) -> list:
         with closing(sqlite3.connect(self.path)) as db:

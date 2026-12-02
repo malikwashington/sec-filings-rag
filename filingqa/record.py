@@ -556,6 +556,71 @@ def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
     return rows
 
 
+def _need_company(row) -> tuple[str | None, str | None]:
+    # needs.items holds need dicts; needs.dropped wraps each one as {"field", "value"}.
+    need = row.get("value", row) if isinstance(row, dict) else None
+    if not isinstance(need, dict):
+        return None, None
+    label = need.get("topic") or need.get("metric")
+    return need.get("company"), label if isinstance(label, str) else None
+
+
+def _not_searched(workflow, resolution, ledger: Sequence[dict]) -> dict[str, dict]:
+    """Companies in a workflow's scope that no search_text or get_facts call reached.
+
+    Only a workflow with a non-empty scope is judged; script mode and direct
+    callers get nothing. A search_text call without tickers is not limited to
+    any company, so it counts as reaching all of them.
+    """
+    if not isinstance(workflow, dict):
+        return {}
+    workflow_scope = workflow.get("scope")
+    if not isinstance(workflow_scope, dict) or not workflow_scope.get("tickers"):
+        return {}
+    set_aside = list(workflow_scope.get("set_aside") or [])
+    named = []
+    if isinstance(resolution, dict) and "error" not in resolution:
+        named = [company["ticker"] for company in resolution.get("companies", [])
+                 if isinstance(company, dict) and company.get("ticker")]
+    tickers = dict.fromkeys([*workflow_scope["tickers"], *named, *set_aside])
+
+    searched = set()
+    for entry in ledger:
+        arguments = entry["arguments"]
+        if entry["tool"] not in ("search_text", "get_facts") or not isinstance(arguments, dict):
+            continue
+        given = arguments.get("tickers")
+        if entry["tool"] == "search_text" and not given:
+            return {}
+        if isinstance(given, (list, tuple)):
+            searched.update(ticker for ticker in given if isinstance(ticker, str))
+
+    needs = workflow.get("needs") if isinstance(workflow.get("needs"), dict) else {}
+    labels: dict[str, list[str]] = {}
+    for row in [*needs.get("items", []), *needs.get("dropped", [])]:
+        company, label = _need_company(row)
+        if company is not None and label is not None and label not in labels.setdefault(company, []):
+            labels[company].append(label)
+    dropped = {_need_company(row)[0] for row in needs.get("dropped", [])}
+    stopped = workflow.get("stopped")
+
+    rows = {}
+    for ticker in tickers:
+        if ticker in searched:
+            continue
+        if ticker in set_aside:
+            why = "set aside: the question names other companies"
+        elif ticker in dropped:
+            why = "its evidence needs were dropped (outside the companies chosen)"
+        elif stopped:
+            why = f"the workflow stopped before searching ({stopped})"
+        else:
+            why = "no search was planned for it"
+        rows[ticker] = {"subject": ticker, "why": why, "wording": f"Not searched: {why}.",
+                        "needs": labels.get(ticker, [])}
+    return rows
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -667,6 +732,10 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             if outcome == "answered" and not_found:
                 outcome = "partial"
 
+    # Kept apart from not_found on purpose: outcome turns partial whenever
+    # not_found is non-empty, and an unsearched company must not change it.
+    not_searched = [] if status == "failed" else list(_not_searched(workflow, resolution, ledger).values())
+
     key_sha256 = provider_request.get("key_sha256")
     if "key_sha256" not in provider_request:
         for tool in provider_request.get("tools", []):
@@ -721,6 +790,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "key_figures": _key_figures(db, workflow, ordered_entries, ledger),
         "rejected": rejected,
         "not_found": not_found,
+        "not_searched": not_searched,
         "unavailable": unavailable,
         "provenance": {
             "v": 1,
