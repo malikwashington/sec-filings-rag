@@ -91,7 +91,7 @@ In workflow mode the helper steps (needs, relevance, sufficiency) run on the hel
 
 - `--no-helpers` is given;
 - `ANTHROPIC_API_KEY` is missing or empty (the command also prints a warning);
-- the helper spend already recorded today in the `--records` folder has reached `--helper-daily-limit`, which defaults to $20. Today is the machine's local date. The limit is checked before each question, so the question that crosses it still runs with the helpers.
+- `--helper-daily-limit DOLLARS` is given and the helper spend already recorded today in the `--records` folder has reached it. Without the option there is no daily limit. Today is the machine's local date; the limit is checked before each question, so the question that crosses it still runs with the helpers.
 
 With the fallbacks, each round shows as "not judged". `serve-page` takes the same two options.
 
@@ -102,13 +102,13 @@ To ask from a browser, start the page:
   --store STORE.sqlite --ledger run/ledger.sqlite --mcp-url http://127.0.0.1:8765/mcp
 ```
 
-Give the page the same ledger file as the tool server. If they use different ledgers, the tool server refuses the page's key. The page then fails with `workflow gather: ExceptionGroup...`, which does not say why.
+Give the page the same ledger file as the tool server. When it starts, the page opens a probe key in its ledger and calls the tool server with it; if the tool server does not hold that key, the page stops with a message saying to start both with the same `--ledger`. A question that meets a refused key fails as `ledger_mismatch`, and the report says the page and the tool server are using different ledger files.
 
 There are two other modes. `--mode retrieve` runs a fixed plan of searches in code, then one answering request. `--mode loop` lets the provider call the tool server itself, so the tool server must be reachable from the internet.
 
 ### What a run looked like
 
-These six questions ran on 2026-12-02 against `main` at `d2a1ab5`, in workflow mode with the helper model on. That was before the revenue ranking fix under Known limits, so the two sector rows used the old ranking. Each cost is the OpenAI answer plus the helper calls, estimated from logged tokens.
+These six questions ran on 2026-12-02 against `main` at `d2a1ab5`, in workflow mode with the helper model on. That was before the revenue ranking fix under Known limits, so the two sector rows used the old ranking. Each cost is the OpenAI answer plus the helper calls, estimated from logged tokens. Records written now carry a `cost` block (the answer, the helper calls by step, the total), and the report shows it as a Cost table.
 
 | Question | Outcome | Companies | Rounds | Seconds (answer / whole) | Cost |
 |---|---|---|---|---|---|
@@ -138,7 +138,7 @@ Changes reach `main` only by pull request, and the first four checks must pass. 
 The architecture document covers each of these with its alternative. In short:
 
 - The answer is one model request. Before that request, code-run steps may call a model for three jobs: say what the question needs, grade passages for relevance, and judge whether enough was found. Their output steers code only and is never shown or cited. Each call is recorded with its rubric hash, its grades and its cost.
-- The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 2 rounds, 8 companies, $0.75 of helper spend and 60 seconds a question.
+- The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 2 rounds (`workflow.json` sets 3, but `_run_workflow_rounds` caps the loop at 2), 8 companies, $1.10 of helper spend and 90 seconds a question.
 - Citations are checked against the ledger of what the tool server served for this question, not against what exists in the store.
 - Computed figures (EBITDA, margins, growth, free cash flow) are defined in `filingqa/resources/metrics.json` and calculated by code. The model has no calculator tool.
 - If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". An audit of every annual report in the store found 301 of 12,080 annual figures withheld this way. A sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone. The audit ran before the two label fixes under Known limits and has not been run again.
