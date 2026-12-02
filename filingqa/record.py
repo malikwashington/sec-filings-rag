@@ -448,6 +448,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
     not_found = []
     outcome = None
     if status != "failed" and checked is not None:
+        cited_companies = set()
         for section in checked["sections"]:
             blocks = []
             for block in section["blocks"]:
@@ -465,20 +466,24 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
                             rendered_part["rendered"] = render_text(
                                 db, item, part.get("start"), part.get("end"),
                             )
+                        cited_companies.add(rendered_part["rendered"]["company"])
                     parts.append(rendered_part)
                 blocks.append({**block, "parts": parts})
             sections.append({**section, "blocks": blocks})
         rejected = checked["rejected"]
-        not_found = [
-            {**item, "wording": wording[item["reason"]]} for item in checked["not_found"]
-        ]
+        reason = "no evidence served"
+        for item in checked["not_found"]:
+            row = {**item, "wording": wording[item["reason"]]}
+            if item["reason"] == reason and item["subject"] in cited_companies:
+                row["wording"] = "Part of the question was not answered for this company from the filings searched."
+                row["cited"] = True
+            not_found.append(row)
         outcome = checked["outcome"]
         if isinstance(workflow, dict) and workflow.get("unmet"):
             passage_needs = {
                 need["id"] for need in workflow.get("needs", {}).get("items", [])
                 if need["kind"] == "passage"
             }
-            reason = "no evidence served"
             model_subjects = {item["subject"] for item in not_found if item["reason"] == reason}
             not_found.extend(
                 {"reason": reason, "subject": gap["ticker"], "wording": wording[reason], "need": gap["topic"]}
