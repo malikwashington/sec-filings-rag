@@ -274,3 +274,58 @@ def resolve(table, question) -> dict:
         "not_in_corpus": not_in_corpus,
         "table_sha256": table.sha256,
     }
+
+
+def _company_item(table, company, ticker, how):
+    return {
+        "kind": "company",
+        "ticker": ticker,
+        "name": company["name"],
+        "how": how,
+        "sector": company["sector"],
+        "sub_industry": company["sub_industry"],
+        "in_corpus": ticker in table.stored,
+    }
+
+
+def find(table, text, limit=8) -> list:
+    if limit <= 0:
+        return []
+
+    result = lookup(table, text)
+    companies = {
+        (ticker, company["name"]): company
+        for company in reversed(table.companies)
+        for ticker in company["tickers"]
+    }
+    if result["status"] in ("found", "not_in_corpus"):
+        ticker = result["ticker"]
+        return [_company_item(table, companies[ticker, result["name"]], ticker, result["how"])]
+
+    phrase = normalise(text)
+    labels = {
+        label
+        for alias, targets in table.aliases["sectors"].items()
+        if normalise(alias) == phrase
+        for label in targets
+    }
+    matches = {}
+    for company in table.companies:
+        sector = company["sector"]
+        sub_industry = company["sub_industry"]
+        if (
+            (sector and normalise(sector) == phrase)
+            or (sub_industry and normalise(sub_industry) == phrase)
+            or sub_industry in labels
+        ):
+            ticker = _stored_ticker(company, table.stored) or company["tickers"][0]
+            matches.setdefault(ticker, company)
+
+    if matches:
+        ranked = sorted(matches, key=lambda ticker: (ticker not in table.stored, ticker))
+        return [_company_item(table, matches[ticker], ticker, "sector") for ticker in ranked[:limit]]
+
+    return [
+        _company_item(table, companies[hit["ticker"], hit["name"]], hit["ticker"], "nearest")
+        for hit in result["nearest"][:limit]
+    ]
