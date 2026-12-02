@@ -733,6 +733,14 @@ function reportCompanyScope(record) {
   return { companies: chosen };
 }
 
+function renderWorkflowStop(stop) {
+  if (stop === null || typeof stop !== "object" || Array.isArray(stop)) return "";
+  const ending = stop.answer_sent === false
+    ? "No answering request was made."
+    : "The answer uses what was gathered before the stop.";
+  return `<p class="workflow-stop">The workflow stopped early, at ${escape(stop.step)}: ${escape(stop.detail)} ${ending}</p>`;
+}
+
 export function renderBody(record) {
   const legacy = renderReport(record);
   if (legacy.startsWith('<p class="error">')) return legacy;
@@ -748,9 +756,10 @@ export function renderBody(record) {
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
       + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
+    const workflowStop = renderWorkflowStop(record.workflow?.stop);
     const lookup = renderLookup(record);
     if (failed) {
-      return `<article class="report">${header}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      return `<article class="report">${header}${workflowStop}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
     }
 
     const count = record.rejected.length;
@@ -758,7 +767,7 @@ export function renderBody(record) {
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
-    return `<article class="report">${header}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+    return `<article class="report">${header}${workflowStop}${answer}${renderFigures(record)}${renderUnavailable(record)}`
       + `${renderNotFound(record)}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;
