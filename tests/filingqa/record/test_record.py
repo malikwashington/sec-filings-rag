@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -161,7 +162,6 @@ class RecordTestCase(unittest.TestCase):
 
 
 class FactRenderingTests(RecordTestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_case_a_cell_display_and_every_record_root_key(self):
         with tempfile.TemporaryDirectory() as folder:
             db, path = self.load_fact(
@@ -186,7 +186,7 @@ class FactRenderingTests(RecordTestCase):
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
                 "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
                 "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-                "unavailable", "provenance", "cost",
+                "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures", "not_searched",
             })
             self.assertEqual(built["record_version"], 1)
             self.assertEqual(built["question_id"], QUESTION_ID)
@@ -317,7 +317,6 @@ class FactRenderingTests(RecordTestCase):
 
 
 class TextRenderingTests(RecordTestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_quote_context_location_and_text_fragment_for_bare_and_narrowed_references(self):
         prose = "Export controls affect revenue. Additional context follows."
         with tempfile.TemporaryDirectory() as folder:
@@ -372,19 +371,21 @@ class TextRenderingTests(RecordTestCase):
                 self.assertEqual(rendered["end"], end)
                 self.assertTrue(rendered["sec_url"].startswith("https://www.sec.gov/"))
                 self.assertTrue(rendered["link"].startswith("https://www.sec.gov/"))
-                self.assertTrue(rendered["link"].startswith(rendered["sec_url"] + "#:~:text="))
-                # The address is the cited filing's own, and the fragment selects from the
-                # quote's first word to its last, in that order.
+                # The address is the cited filing's own. The fragment leaves out the quote's
+                # first word (the window can begin mid-word) and any word with a digit, and
+                # a quote with no word left links to the filing without a fragment.
                 self.assertEqual(
                     rendered["sec_url"],
                     f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm",
                 )
-                fragment = unquote(rendered["link"].split("#:~:text=", 1)[1])
-                words = rendered["quote"].split()
-                self.assertIn(words[0], fragment)
-                self.assertIn(words[-1], fragment)
-                self.assertTrue(fragment.startswith(words[0]), fragment)
-                self.assertTrue(fragment.endswith(words[-1]), fragment)
+                words = [word for word in rendered["quote"].split()[1:]
+                         if not any(char.isdigit() for char in word)][:6]
+                if words:
+                    self.assertTrue(rendered["link"].startswith(rendered["sec_url"] + "#:~:text="))
+                    fragment = unquote(rendered["link"].split("#:~:text=", 1)[1])
+                    self.assertEqual(fragment, " ".join(words))
+                else:
+                    self.assertEqual(rendered["link"], rendered["sec_url"])
             self.assertEqual(rendered_parts[0]["quote"], "Export controls affect revenue.")
             self.assertEqual(rendered_parts[1]["quote"], "Export")
 
@@ -541,7 +542,7 @@ class SecLinkTests(RecordTestCase):
         path = Path(folder) / "store.sqlite"
         with corpus.patched():
             store.load(corpus.extractions, path, [ACC1])
-        with sqlite3.connect(path) as writable:
+        with closing(sqlite3.connect(path)) as writable, writable:
             search.build_passages(writable)
         db = store.open_store(path)
         self.addCleanup(db.close)

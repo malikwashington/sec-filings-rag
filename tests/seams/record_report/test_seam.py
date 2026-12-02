@@ -7,7 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -76,7 +76,7 @@ class RecordReportCrossingTests(unittest.TestCase):
             store_path = Path(folder) / "store.sqlite"
             with corpus.patched():
                 store.load(corpus.extractions, store_path, [ACC1, ACC2])
-            with sqlite3.connect(store_path) as db:
+            with closing(sqlite3.connect(store_path)) as db, db:
                 search.build_passages(db)
             question_ledger = ledger.Ledger(Path(folder) / "ledger.sqlite")
             records = Path(folder) / "records"

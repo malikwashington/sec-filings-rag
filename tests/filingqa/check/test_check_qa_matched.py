@@ -60,7 +60,7 @@ class RejectionDetailTests(unittest.TestCase):
         self.assertEqual(entry["matched"], ["twenty", "one"])
 
     def test_one_time_and_one_off_claims_are_kept(self):
-        for adjective in ("one-time", "one-off"):
+        for adjective in ("one-time", "one-off", "One-time", "ONE-OFF", "One-Time", "one-offs", "ONE-OFFS"):
             with self.subTest(adjective=adjective):
                 parts = [{"text": f"A {adjective} charge."}, {"ref": TEXT}]
                 reply = reply_with(claim(*parts))
@@ -69,12 +69,19 @@ class RejectionDetailTests(unittest.TestCase):
                 self.assertEqual(result["rejected"], [])
                 self.assertEqual(result["sections"], reply["sections"])
 
+    def test_two_year_and_three_month_are_quantities_and_stay_rejected(self):
+        for text, expected in (("A two-year program.", "two"), ("A three-month period.", "three"),
+                               ("A Two-Year program.", "two"), ("A THREE-MONTH period.", "three")):
+            with self.subTest(text=text):
+                entry = self.rejected("literal_number", {"text": text}, {"ref": TEXT})
+                self.assertEqual(entry["matched"], [expected])
+
     def test_one_alone_is_a_literal_number(self):
         entry = self.rejected("literal_number", {"text": "one"}, {"ref": TEXT})
         self.assertEqual(entry["matched"], ["one"])
 
     def test_only_the_amount_matches_in_a_one_time_or_one_off_charge(self):
-        for adjective in ("one-time", "one-off"):
+        for adjective in ("one-time", "one-off", "One-time", "ONE-OFF"):
             with self.subTest(adjective=adjective):
                 entry = self.rejected("literal_number",
                                       {"text": f"A {adjective} charge of $21.5 billion."},

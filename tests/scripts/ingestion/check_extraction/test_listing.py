@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -57,7 +58,7 @@ class ExpectedAccessionsTests(unittest.TestCase):
             log = [json.loads(line) for line in corpus.pin_log.read_text().splitlines()]
             log[-1].update(filings=len(rows), table_sha256=hashlib.sha256(corpus.pins.read_bytes()).hexdigest())
             corpus.pin_log.write_text("".join(json.dumps(row) + "\n" for row in log))
-            with sqlite3.connect(corpus.catalog) as db:
+            with closing(sqlite3.connect(corpus.catalog)) as db, db:
                 ignored = [
                     ("0000000000-26-000003", "8-K", "ignored-8k.htm", 1, "fetched", "ignored-8k.htm.gz"),
                     ("0000000000-26-000004", "10-K", "ignored.xml", 1, "fetched", "ignored-xml.htm.gz"),

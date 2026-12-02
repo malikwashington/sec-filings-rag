@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -121,7 +121,7 @@ class HandCheckedCaseTests(unittest.TestCase):
             AUDIT=FIXTURES / "check_extraction",
         ):
             store.load(FIXTURES / "extractions", self.store_path, [ACC1, ACC2])
-        with sqlite3.connect(self.store_path) as db:
+        with closing(sqlite3.connect(self.store_path)) as db, db:
             search.build_passages(db)
         self.ledger = ledger.Ledger(self.root / "ledger.sqlite")
         self.records = self.root / "records"

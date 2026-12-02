@@ -1,6 +1,7 @@
 import copy
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -231,7 +232,6 @@ class RequestKeyTests(AskTestCase):
         for first, second in zip(keys, keys[1:]):
             self.assertLess(sum(a == b for a, b in zip(first, second)), 32)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_key_is_bound_to_the_scope_of_its_own_question(self):
         seen = {}
 
@@ -246,7 +246,8 @@ class RequestKeyTests(AskTestCase):
                      question="narrow", scope=narrow)
         self.run_ask(CountingProvider(response=look), submission_id="scope-wide",
                      question="wide", scope=wide)
-        self.assertEqual(seen, {"narrow": narrow, "wide": wide})
+        # Every question's scope covers both forms, whatever the caller passed.
+        self.assertEqual(seen, {"narrow": Scope(("NVDA",), ("10-K", "10-Q")), "wide": wide})
 
     def test_key_expires_after_its_time_to_live(self):
         observed = {}
@@ -399,7 +400,7 @@ class SpentBudgetThroughTheServerTests(AskTestCase):
     and ask reports failed: budget_spent whatever the provider then replied."""
 
     def test_a_scripted_second_call_over_a_budget_of_one_ends_failed_budget_spent(self):
-        with sqlite3.connect(self.store_path) as db:
+        with closing(sqlite3.connect(self.store_path)) as db, db:
             search.build_passages(db)
         arguments = {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"}
         script = {
@@ -422,7 +423,7 @@ class SpentBudgetThroughTheServerTests(AskTestCase):
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
 
     def test_the_same_script_within_budget_is_ok(self):
-        with sqlite3.connect(self.store_path) as db:
+        with closing(sqlite3.connect(self.store_path)) as db, db:
             search.build_passages(db)
         arguments = {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"}
         script = {
