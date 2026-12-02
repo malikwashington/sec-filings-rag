@@ -589,6 +589,32 @@ function renderUsage(tokens) {
   return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost ? ` · Cost: $${cost}` : ""}</p>`;
 }
 
+function passageHeadingSuffix(workflow, ledger, ticker) {
+  if (workflow === null) return "";
+
+  let gathered = 0;
+  let relevant = 0;
+  const batches = [];
+  for (const { actions, judged } of workflow.rounds ?? []) {
+    for (const { need, tool, arguments: args, sequence } of actions) {
+      if (need === null || tool !== "search_text" || args.tickers.length !== 1
+        || args.tickers[0] !== ticker || sequence === null) continue;
+      const call = ledger.find((entry) => entry.sequence === sequence);
+      gathered += call?.handles.length ?? 0;
+    }
+    for (const batch of judged) {
+      if (batch.ticker !== ticker) continue;
+      batches.push(batch);
+      relevant += batch.grades.filter(({ grade }) => ["answers", "part", "related"].includes(grade)).length;
+    }
+  }
+
+  if (batches.length && batches.every(({ status }) => status === "unscored")) {
+    return " · judged: no (the judge's reply could not be read)";
+  }
+  return ` · ${gathered} passages gathered, ${relevant} judged relevant`;
+}
+
 function renderAnswer(record, cited) {
   const workflow = record.workflow !== null && typeof record.workflow === "object" && !Array.isArray(record.workflow)
     ? record.workflow : null;
@@ -660,7 +686,7 @@ function renderAnswer(record, cited) {
       }
       if (rows.length) content += unavailableTable(rows);
     }
-    return `<section><h2>${escape(title)}</h2>${content}</section>`;
+    return `<section><h2>${escape(title)}${passageHeadingSuffix(workflow, record.ledger, ticker)}</h2>${content}</section>`;
   });
   if (across.length) companySections.push(`<section><h2>Across companies</h2>${across.join("")}</section>`);
   return sections + companySections.join("");
