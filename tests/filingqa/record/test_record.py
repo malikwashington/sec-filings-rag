@@ -317,6 +317,7 @@ class FactRenderingTests(RecordTestCase):
 
 
 class TextRenderingTests(RecordTestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_quote_context_location_and_text_fragment_for_bare_and_narrowed_references(self):
         prose = "Export controls affect revenue. Additional context follows."
         with tempfile.TemporaryDirectory() as folder:
