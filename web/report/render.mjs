@@ -752,11 +752,14 @@ function reportCompanyScope(record) {
     };
   }
   if (how === "sector_largest") {
-    const { kept, dropped, of } = scope.largest;
+    const { kept, dropped, of, missing } = scope.largest;
     const largest = kept.map(({ ticker }) => ticker).join(", ");
     const sector = sectors.length ? labels : (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
+    const ranking = Array.isArray(missing) && missing.length
+      ? `, ranked by latest annual revenue; no revenue found for: ${missing.map(({ ticker }) => ticker).join(", ")}`
+      : " by latest annual revenue";
     return {
-      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${sector} by latest annual revenue)`,
+      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${sector}${ranking})`,
       notice: dropped.length ? `Not included: ${dropped.map(({ ticker }) => ticker).join(", ")}.` : "",
     };
   }
