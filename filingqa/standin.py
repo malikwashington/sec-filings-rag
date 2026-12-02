@@ -56,7 +56,7 @@ def run_calls(tool: dict, calls: list[dict]) -> list[dict]:
         first = group.exceptions[0]
         while isinstance(first, BaseExceptionGroup):
             first = first.exceptions[0]
-        raise first from None
+    raise first from None
 
 
 async def _run_calls(tool: dict, calls: list[dict]) -> list[dict]:
