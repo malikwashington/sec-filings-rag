@@ -226,9 +226,24 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
     scope.update(tickers=tickers, how=how)
     default_period = resolution.get("period") or read_period(question) or proposal.get("period")
     actions = []
+    counts = Counter()
+    retained = []
     for need in needs["items"]:
-        company = need["company"]
-        targets = tickers if company == "each" else [company] if company in tickers else []
+        targets = _need_targets(state, need, needs)
+        allowed = []
+        for ticker in targets:
+            if counts[ticker] >= bounds.needs_per_company:
+                needs.setdefault("dropped", []).append({
+                    "need": need["id"],
+                    "company": ticker,
+                    "reason": f"bound: {bounds.needs_per_company} needs per company",
+                })
+            else:
+                counts[ticker] += 1
+                allowed.append(ticker)
+        if targets and not allowed:
+            continue
+        retained.append(need)
         if need["kind"] == "passage":
             topic = need["topic"] or query
             if not topic:
@@ -248,8 +263,9 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
                     pass
         actions.extend(
             {"need": need["id"], "tool": tool, "arguments": {**arguments, "tickers": [ticker]}}
-            for ticker in targets
+            for ticker in allowed
         )
+    needs["items"] = retained
     return actions
 
 
@@ -528,11 +544,12 @@ def _enough_estimate(model, question, needs, evidence, round_no, rounds_left, ru
     return chars * Decimal(price) / 3_500_000
 
 
-def _need_targets(state, need):
+def _need_targets(state, need, needs=None):
     tickers = state["scope"]["tickers"]
-    if need["company"] == "each":
-        return tickers
-    return [need["company"]] if need["company"] in tickers else []
+    needs = state["needs"] if needs is None else needs
+    dropped = {row["company"] for row in needs.get("dropped", ()) if row.get("need") == need["id"]}
+    return [ticker for ticker in tickers
+            if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
 def _code_enough(state, evidence):
