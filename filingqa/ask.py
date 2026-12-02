@@ -382,7 +382,8 @@ def ask(
                 if reply is None:
                     failure = "schema_mismatch"
                 else:
-                    checked = check.check(reply, evidence)
+                    spelling = companies.spelling_names(table, resolution) if table is not None else None
+                    checked = check.check(reply, evidence, spelling)
                     if not checked["schema_ok"]:
                         failure = "schema_mismatch"
 
