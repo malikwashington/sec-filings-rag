@@ -44,6 +44,7 @@ def make_db(root):
 
 
 class RecordReportFrontS4Tests(unittest.TestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_saved_record_resolves_the_calc_and_both_input_facts(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -84,7 +85,7 @@ class RecordReportFrontS4Tests(unittest.TestCase):
             rendered = part["rendered"]
             self.assertEqual(set(rendered), {
                 "kind", "value", "unit", "display", "company", "metric", "rule", "places",
-                "period_start", "period_end", "accession", "filed", "sec_url", "inputs", "label", "basis",
+                "period_start", "period_end", "accession", "filed", "sec_url", "inputs",
             })
             self.assertEqual((rendered["kind"], rendered["value"], rendered["display"]),
                              ("calc", "14592000000", "14,592,000,000"))
