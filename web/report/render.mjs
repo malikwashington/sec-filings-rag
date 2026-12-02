@@ -999,9 +999,10 @@ blockquote { border-left: .25rem solid var(--color-accent); margin-left: 0; padd
 details { background: var(--color-neutralTint); }
 code { font-family: var(--font-mono); background: var(--color-inlineCodeBg); }
 footer, .lineage-legend { color: var(--color-detail); }
-#lineage, .sources { overflow-wrap: anywhere; }
-#lineage { overflow-x: auto; }
-#lineage th { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; }
+.sources { overflow-wrap: anywhere; }
+#lineage { overflow-x: auto; overflow-wrap: normal; word-break: normal; hyphens: none; }
+#lineage th, #lineage td:first-child, #lineage td:nth-child(3),
+#lineage td:nth-child(4), #lineage td:nth-child(5) { white-space: nowrap; }
 tr:target { background: var(--color-highlight); }
 .badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
 .badge.green { color: var(--green-fg); background: var(--green-bg); }
@@ -1106,6 +1107,17 @@ function renderMetrics(record) {
 }
 
 export function renderDocument(record, theme, graph) {
+  function shortenLineageRow(row, openingTag, content) {
+    // Split between adjacent cells so nested markup and cell attributes survive intact.
+    const cells = content.split(/(?<=<\/t[dh]>)(?=<t[dh]\b)/);
+    if (cells.length !== lineageHeadings.length) return row;
+    if (cells[4].startsWith("<td>")) {
+      const links = cells[4].match(/<a href="https:\/\/www\.sec\.gov\/[^"<>]*">[^<]*<\/a>/g) ?? [];
+      cells[4] = `<td>${links.join(" ")}</td>`;
+    }
+    return openingTag + [0, 1, 3, 4, 5, 6].map(index => cells[index]).join("") + "</tr>";
+  }
+
   const body = renderBody(record).replace("</header>", header => header + renderMetrics(record)) + renderCost(record);
   let title = "";
   let footer = "";
@@ -1138,6 +1150,8 @@ export function renderDocument(record, theme, graph) {
   }
   const links = [];
   const linkedBody = body.replace(/^<([\w-]+)/, '<$1 id="top"')
+    .replace(/<section id="lineage">[\s\S]*?<\/section>/, section =>
+      section.replace(/(<tr\b[^<>]*>)([\s\S]*?)<\/tr>/g, shortenLineageRow))
     .replace(/<h2>([\s\S]*?)<\/h2>/g, (_, heading) => {
       const id = `s-${links.length + 1}`;
       links.push(`<a href="#${id}">${escape(sectionLinkLabel(heading))}</a>`);
