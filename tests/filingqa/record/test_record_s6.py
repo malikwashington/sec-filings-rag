@@ -119,8 +119,11 @@ class CitedSourceTests(s4.ComputedCase):
         return built
 
     def expected_source(self, accession):
-        return {"accession": accession, **self.filings[accession],
-                "fetched_at": None, "fetched_at_basis": None, "errors": {"fetched_at": FETCH_REASON}}
+        row = self.filings[accession]
+        return {"accession": accession, "sec_url": row["sec_url"], "document_sha256": row["document_sha256"],
+                "document_canonical_sha256": None, "extraction_sha256": row["extraction_sha256"],
+                "fetched_at": None, "fetched_at_basis": None,
+                "errors": {"fetched_at": FETCH_REASON, "document_canonical_sha256": "no source digests given"}}
 
     def assert_sources(self, built, accessions):
         self.assertEqual(built["provenance"]["sources"], [self.expected_source(acc) for acc in accessions])
@@ -182,8 +185,10 @@ class CitedSourceTests(s4.ComputedCase):
             built = self.cited_record([self.calc])
         self.assertEqual(built["provenance"]["sources"], [
             self.expected_source(s4.ACC1),
-            {"accession": missing, **dict.fromkeys(STORE_FIELDS), "fetched_at": None, "fetched_at_basis": None,
-             "errors": {"fetched_at": FETCH_REASON, **dict.fromkeys(STORE_FIELDS, "not in the store")}},
+            {"accession": missing, "sec_url": None, "document_sha256": None, "document_canonical_sha256": None,
+             "extraction_sha256": None, "fetched_at": None, "fetched_at_basis": None,
+             "errors": {"fetched_at": FETCH_REASON, "document_canonical_sha256": "no source digests given",
+                        **dict.fromkeys(STORE_FIELDS, "not in the store")}},
         ])
 
     def test_one_unavailable_source_field_keeps_the_others(self):
