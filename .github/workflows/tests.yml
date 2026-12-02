@@ -47,7 +47,14 @@ jobs:
           node-version: 26
 
       - name: Python tests
-        run: python -m unittest discover -s tests -t .
+        # The leak warnings are raised while an object is collected, so the run still exits 0
+        # ("Exception ignored ..."); the step fails when the output contains one.
+        run: |
+          python -m unittest discover -s tests -t . 2>&1 | tee "$RUNNER_TEMP/python-tests.log"
+          if grep -q "ResourceWarning: unclosed" "$RUNNER_TEMP/python-tests.log"; then
+            echo "The tests left a resource open (ResourceWarning above)."
+            exit 1
+          fi
 
       - name: Node tests
         if: ${{ !cancelled() && hashFiles('tests/web/report/**') != '' }}
