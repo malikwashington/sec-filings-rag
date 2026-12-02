@@ -7,6 +7,11 @@ from .search import read_period
 
 
 _JUDGE_GRADES = ("answers", "part", "related")
+REFETCH_BELOW = 2
+_REFETCH_EXCLUDED = frozenset(
+    "they them these those say says said describe describes describing "
+    "face faces facing latest annual report".split()
+)
 
 
 def _judge_grades(value, count):
@@ -387,15 +392,32 @@ def enough(client_call, model, question, needs, evidence_by_need, round_no, roun
     }
 
 
-def code_enough(needs, evidence_by_need):
+def refetch_query(topic) -> str:
+    from .retrieve_first import _STOP_WORDS
+
+    excluded = _STOP_WORDS | _REFETCH_EXCLUDED
+    words = []
+    for word in re.findall(r"\w+", topic):
+        if len(word) >= 3 and word.isalpha() and word.lower() not in excluded:
+            words.append(word.lower())
+            if len(words) == 6:
+                break
+    return " ".join(words) if len(words) >= 2 else topic
+
+
+def code_enough(needs, evidence_by_need, rounds_left=0):
     rows = []
     for need in needs:
         need_id = need["id"]
         items = evidence_by_need.get(need_id, ())
         state = "not_met"
+        next_action = None
         if need["kind"] == "passage":
-            grades = {item.get("grade") for item in items}
-            if grades.intersection(("answers", "part")):
+            grades = [item.get("grade") for item in items]
+            strong = sum(grade in ("answers", "part") for grade in grades)
+            if rounds_left >= 1 and grades and "unscored" not in grades and strong < REFETCH_BELOW:
+                next_action = {"action": "search", "value": refetch_query(need["topic"])}
+            elif strong:
                 state = "met"
             elif "related" in grades:
                 state = "partly"
@@ -403,7 +425,7 @@ def code_enough(needs, evidence_by_need):
                 state = "not_judged"
         elif any(item.get("value") is not None for item in items):
             state = "met"
-        rows.append({"id": need_id, "state": state, "next": None})
+        rows.append({"id": need_id, "state": state, "next": next_action})
 
     verdict = "enough" if all(row["state"] != "not_met" for row in rows) else "gather_more"
     return {
