@@ -1,7 +1,6 @@
 """S4 record_report crossing: the saved build_record JSON drives the real report."""
 import hashlib
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -49,7 +48,6 @@ def make_db(root):
 
 
 class RecordReportCrossingS4Tests(unittest.TestCase):
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_saved_record_crosses_into_report_body_and_lineage(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -90,8 +88,9 @@ class RecordReportCrossingS4Tests(unittest.TestCase):
             rendered = part["rendered"]
             self.assertEqual(set(rendered), {
                 "kind", "value", "unit", "display", "company", "metric", "rule", "places",
-                "period_start", "period_end", "accession", "filed", "sec_url", "inputs",
+                "period_start", "period_end", "accession", "filed", "sec_url", "inputs", "basis", "label",
             })
+            self.assertEqual((rendered["basis"], rendered["label"]), ("operating", "EBITDA"))
             self.assertEqual((rendered["kind"], rendered["value"], rendered["display"]),
                              ("calc", "14592000000", "14,592,000,000"))
             self.assertEqual(restored["unavailable"], [])
@@ -116,10 +115,12 @@ process.stdout.write(JSON.stringify({{plain: renderReport(record), body: renderB
             self.assertEqual(completed.returncode, 0, completed.stderr)
             report = json.loads(completed.stdout)
             self.assertIn("computed by us", report["plain"])
-            self.assertIn("USD (computed by us", report["plain"])
-            visible_body = unescape(re.sub(r"<[^>]+>", "", report["body"]))
-            self.assertIn('printed as "Operating income"', visible_body)
-            self.assertIn("14,592,000,000", report["body"])
+            # Figures print with units ($14.6B); the whole amount and the inputs' printed
+            # labels stay in the hover title.
+            self.assertIn("$14.6B (computed by us", report["plain"])
+            self.assertIn("computed by us: 14,592,000,000 USD", report["plain"])
+            self.assertIn('printed as "Operating income"', unescape(report["body"]))
+            self.assertIn("$14.6B", report["body"])
             self.assertEqual(report["figures"][0]["as_printed"], "computed by us")
             self.assertEqual(report["figures"][0]["label"], "computed by us")
             self.assertEqual(report["lineage"][0]["kind"], "computed figure")
