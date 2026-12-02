@@ -203,14 +203,14 @@ _TRAILING_PERIOD = re.compile(
 
 
 def _caption_title(caption, *, prose=False):
-    if _CAPTION_QUALIFIER.search(caption):
-        return ""
     without_note = _TRAILING_UNIT_NOTE.sub("", caption.rstrip())
     title = " ".join(without_note.split())
     period = _TRAILING_PERIOD.search(title)
     if period:
         prefix = title[:period.start()]
-        return "" if _PERIOD_CAPTION_SUBJECT.search(prefix) else prefix
+        if _CAPTION_QUALIFIER.search(caption) or _PERIOD_CAPTION_SUBJECT.search(prefix):
+            return ""
+        return prefix
     return title if prose else " ".join(caption.split())
 
 
