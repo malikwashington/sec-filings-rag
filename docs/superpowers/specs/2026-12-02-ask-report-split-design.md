@@ -136,3 +136,26 @@ Fix, in `reportStyles` only (the table markup comes from `renderLineage`, which 
   table; cells keep `overflow-wrap: anywhere` for long digests.
 - Print keeps today's small print rules, with headers allowed to wrap between words
   (`white-space: normal; overflow-wrap: normal`) — never inside a word.
+
+### Revision 2026-12-02 12:12 (back-end session, on Malik's instruction): Cost section
+
+Every report gets a "Cost" section (`<h2>Cost</h2>`, so it gets a bar link):
+
+| Calls | Provider and model | Number of calls | Cost |
+|---|---|---|---|
+| The answer | OpenAI gpt-6.2-sol | 1 | $0.042 |
+| Helper calls before it | Anthropic claude-opus-5-5 | 7 | $0.381 |
+| Total | | 8 | $0.423 |
+
+- Data: `record.cost` = `{answer: {provider, model, calls, cost_usd}, helpers: {provider,
+  models[], calls, cost_usd, by_step: {needs, judge, enough: {calls, cost_usd}}},
+  total_usd, mismatch: null | {workflow_cost_usd, steps_sum_usd}}`. Costs are decimal
+  strings, `null` when unknown. Shape not final; the back end will confirm when merged.
+- A null cost prints `unknown`. Never compute a total the record does not give: the Total
+  row's cost is `total_usd` or `unknown`.
+- `mismatch` not null: a note under the table giving both figures.
+- No helpers (`helpers` null or `calls` 0): only the answer and Total rows.
+- No `record.cost` at all (older records): no Cost section.
+- Built as `renderCost(record)` in `web/report/render.mjs`, inserted by `renderDocument`
+  after the body, so `renderBody` stays untouched. All values escaped.
+- Order: after the report page (R5) is live; demo path first.
