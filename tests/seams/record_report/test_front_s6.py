@@ -138,7 +138,7 @@ def expected_without_provenance(args, filings):
                            "cost_usd": "0"},
             "total_usd": None, "total_excludes": [], "mismatch": None,
         },
-        "ledger": ledger, "reply": reply, "sections": sections, "rejected": [], "not_found": [], "unavailable": [],
+        "ledger": ledger, "reply": reply, "sections": sections, "rejected": [], "not_found": [], "unavailable": [], "not_searched": [],
     })
 
 
