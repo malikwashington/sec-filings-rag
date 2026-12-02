@@ -17,7 +17,7 @@ class FallbackLoaderTests(unittest.TestCase):
     def load(self, metric="ebitda", change=None):
         document = json.loads(SHIPPED.read_text(encoding="utf-8"))
         if change is not None:
-            change(document["ebitda"]["fallback"], document[metric])
+            change(document[metric].get("fallback") or document["ebitda"]["fallback"], document[metric])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "metrics.json"
             path.write_text(json.dumps(document), encoding="utf-8")
