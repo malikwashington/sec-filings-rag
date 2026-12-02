@@ -46,7 +46,7 @@ class CitedModelItemTests(RecordCase):
     def assert_reworded(self, item, entry, ticker, kind, *, uncited=None, trace=None):
         reply = s4.reply_of(s4.claim({"text": "The filing reports "}, {"ref": item["handle"]}))
         expected = deepcopy(self.record_for(reply, entry, trace=trace))
-        self.assertEqual(set(expected), s4.ROOT_KEYS)
+        self.assertEqual(set(expected), s4.ROOT_KEYS | {"scope_requested", "scope_note", "key_figures"})
         rendered = expected["sections"][0]["blocks"][0]["parts"][1]["rendered"]
         self.assertEqual((rendered["company"], rendered["kind"]), (ticker, kind))
 
@@ -62,19 +62,16 @@ class CitedModelItemTests(RecordCase):
         self.assertEqual(actual, expected)
         self.assertIs(actual["not_found"][0]["cited"], True)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_quotation(self):
         # RD16 takes the quotation's company from its filing, even with a stale served ticker.
         item = {**self.quote(), "ticker": "NVDA"}
         self.assert_reworded(item, selection(item), "AMD", "text", uncited="NVDA",
                              trace=s8.workflow(unmet=[]))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_fact(self):
         item = self.fact()
         self.assert_reworded(item, s4.ledger_entry([item], tool="get_facts"), "NVDA", "fact")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_computed_figure(self):
         item = self.ebitda(self.db)
         self.assert_reworded(item, s4.ledger_entry([item], tool="get_facts"), "NVDA", "calc")
