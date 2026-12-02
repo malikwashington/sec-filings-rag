@@ -169,7 +169,7 @@ class AskSettingsTests(CommandCase):
         resources = Path(cli.__file__).with_name("resources")
         versions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
         metrics = json.loads((resources / "metrics.json").read_text(encoding="utf-8"))
-        version = ("s3-1" if fallback else "s4-1") + ("r" if mode == "retrieve" else "")
+        version = ("s3-1" if fallback else "s8-1") + ("r" if mode == "retrieve" else "")
         self.assertEqual(settings["instructions_version"], version)
         entry = versions[version]
         prompt = entry["text"].replace("{metrics}", ", ".join(metrics)).replace("{max_tool_calls}", str(budget))
