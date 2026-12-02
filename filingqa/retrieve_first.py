@@ -1157,14 +1157,13 @@ class WorkflowProvider:
             given_input = request["input"]
             suffix = _SCOPE_SUFFIX.search(given_input)
             question = given_input[:suffix.start()] if suffix else given_input
-            given, forms = [], []
+            given, forms = [], list(companies.ALL_FORMS)
             if suffix:
-                scope_line, forms_line = suffix.groups()
+                scope_line = suffix.group(1)
                 if not scope_line.startswith("every company in the corpus") and not scope_line.endswith(
                     "(chosen by the workflow from the question)"
                 ):
                     given = scope_line.split(", ") if scope_line else []
-                forms = forms_line.split(", ") if forms_line else []
 
             state = new_state(question, given, forms)
             settings = state["settings"]
@@ -1188,15 +1187,20 @@ class WorkflowProvider:
             resolution.update(question=question, period=period)
             needs = state["needs"]
             scope = state["scope"]
+            effective = companies.effective_scope(resolution, given)
+            scope.update(
+                tickers=effective["tickers"],
+                how={"given": "given", "named_and_given": "given", "named": "resolved"}.get(effective["how"]),
+                set_aside=effective["set_aside"],
+            )
             step = "needs"
             needs_model = settings["needs_model"]
             metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
             if needs_model and needs_model != "none":
-                model_resolution = resolution
-                if given:
-                    model_resolution = {
-                        **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
-                    }
+                model_resolution = {
+                    **resolution,
+                    "companies": [companies.lookup(self.table, ticker) for ticker in scope["tickers"]],
+                }
                 labels = sorted({company["sub_industry"] for company in self.table.companies
                                  if company["sub_industry"]})
                 rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
