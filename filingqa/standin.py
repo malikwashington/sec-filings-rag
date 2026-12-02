@@ -10,6 +10,26 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from filingqa import canonical
 
 
+class ToolServerRefused(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def _raise_on_refusal(response):
+    if response.status_code not in (401, 403):
+        return
+    await response.aread()
+    reason = f"http_{response.status_code}"
+    try:
+        body = response.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        body = None
+    if isinstance(body, dict):
+        reason = body.get("error", reason)
+    raise ToolServerRefused(reason)
+
+
 def _substitute_handles(value, calls: list[dict]):
     if isinstance(value, dict):
         return {key: _substitute_handles(item, calls) for key, item in value.items()}
@@ -30,13 +50,21 @@ def _substitute_handles(value, calls: list[dict]):
 
 
 def run_calls(tool: dict, calls: list[dict]) -> list[dict]:
-    return asyncio.run(_run_calls(tool, calls))
+    try:
+        return asyncio.run(_run_calls(tool, calls))
+    except* ToolServerRefused as group:
+        first = group.exceptions[0]
+        while isinstance(first, BaseExceptionGroup):
+            first = first.exceptions[0]
+        raise first from None
 
 
 async def _run_calls(tool: dict, calls: list[dict]) -> list[dict]:
     server_label = tool["server_label"]
+    http_client = create_mcp_http_client(headers=tool["headers"])
+    http_client.event_hooks["response"].append(_raise_on_refusal)
     async with (
-        create_mcp_http_client(headers=tool["headers"]) as http_client,
+        http_client,
         streamable_http_client(tool["server_url"], http_client=http_client) as streams,
         ClientSession(*streams[:2]) as session,
     ):
