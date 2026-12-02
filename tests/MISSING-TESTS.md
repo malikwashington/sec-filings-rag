@@ -49,3 +49,55 @@ Each pins the old one-page layout or the old report bar (`<header class="report-
 
 Suites that report failed only because they contain the failures above: renderBody (RN12), renderDocument (RN12),
 every function: escaping, purity and the bare realm (C3).
+
+## Update at afb8dda (after D1 to D6, R6, R7)
+
+More changes since the list above: the ask page lost the company picker, filings and period (D1/D2), opens the report in a
+new tab (D5); the report bar gained short section labels, a Metrics row, a Cost table and a six-column lineage table
+(R6/R7). `node --test tests/web/`: 458 tests, 420 pass, 38 fail (35 distinct test names, plus enclosing suites). Each pins
+the older page or bar. Still to do per file: revise the assertion to the new design, or delete where obsolete.
+
+Not written, called for by the later spec revisions (13:00, 12:55, 12:12): tests for `sectionLinkLabel` (the fixed label
+table and the 24-character fallback), the Metrics tiles (missing value omits a tile, `unknown` cost, 4-decimal costs), the
+Cost table, the six-column lineage rewrite (cells 0, 1, 3, 4, 5, 6 kept; Filing cell is only the link), the logo guard
+(logos with href, src, url(), @import, script or on-handlers are omitted), the new-tab flow in `app.js` (window.open
+before any await, blank-tab address resolved absolutely, tab closed on failure), and the ask body (`tickers: []`,
+`forms: options.forms`, `period: ""`).
+
+Failing test names at afb8dda:
+
+- 10-K is ticked at the start and 10-Q is not
+- a complete page: doctype, charset, title, one style, the top bar, the body and the footer
+- a failed done poll shows the failure words without a question_id and navigates with one
+- a failed record and a malformed record still give a complete page
+- a record renderReport answers with its error block gets that block here too
+- a single self-contained file: no script, link, image or frame, and no address but sec.gov
+- a successful done poll assigns the report URL for its question_id
+- DELIBERATE PIN — the existing ids occur once, with one question box and the local app module
+- DELIBERATE PIN: an error paragraph preserves the pre-S7 document even with a graph
+- DELIBERATE PIN: markup sinks throughout the module accept only the existing rendered page or a clear
+- DELIBERATE PIN: no other host is named and no code is made from text (passes today)
+- DELIBERATE PIN: the renderer needs no import and runs in the bare realm
+- empty workflow scope, null resolution, and older records hide previously visible chips
+- every string from the record is escaped in the report, the tables and the whole page
+- every string of a computed figure is escaped in the page and written as it is in the CSV
+- hidden closed picker has its summary and encloses the existing company controls
+- it drives the form through page.mjs: all five functions are called
+- it requests companies, options and ask state without loading records or a report theme
+- no theme value can name another host
+- print styling is under @media print, as C7 lists it
+- Remove narrows only the next explicit Ask and hides resolved companies while asking
+- removing a named resolution chip sends the remaining scope on the next Ask
+- removing a sector resolution chip sends the remaining scope on the next Ask
+- resolution supplies named companies and sector members on successive saved records
+- saved workflow companies are visible with asking switched off
+- the ask form keeps its controls and omits print and download controls
+- the ask page has unique ids and omits the resolved companies section
+- the ask page shows the form labels and omits report actions
+- the ask script names local API paths or the relative report address
+- the layout runs from heading to form to status line without an earlier reports section
+- the new functions run with no global but String, Array, Object and JSON
+- the theme's brand, fonts, colours and tones are used
+- viewing covered companies leaves the next Ask unscoped until the reader narrows it
+- with no theme, or a theme that is not an object, the values of theme.json are used
+- workflow tickers take precedence and chip labels and buttons use literal text
