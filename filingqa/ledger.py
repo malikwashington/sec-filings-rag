@@ -453,7 +453,8 @@ class Ledger:
                     """
                     SELECT c.question_id, c.call_id, c.sequence, c.tool, c.arguments,
                            c.disposition, c.payload_sha256, p.payload, c.handles,
-                           c.store_sha256, c.admitted, c.recorded, c.index_sha256, c.server_setup
+                           c.store_sha256, c.admitted, c.recorded, c.index_sha256,
+                           CAST(c.server_setup AS BLOB) AS server_setup
                     FROM calls AS c
                     LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
                     WHERE c.question_id = ?
@@ -468,8 +469,8 @@ class Ledger:
                 entry["handles"] = json.loads(entry["handles"])
             if entry["server_setup"] is not None:
                 try:
-                    entry["server_setup"] = json.loads(entry["server_setup"])
-                except (ValueError, TypeError, RecursionError):
+                    entry["server_setup"] = json.loads(entry["server_setup"].decode("utf-8"))
+                except (ValueError, RecursionError):
                     entry["server_setup"] = None
         return entries
 
