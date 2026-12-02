@@ -36,7 +36,8 @@ const DEERE = 'not in statement: "Total operating profit*"';
 const CSV_NAMES = ['n', 'section', 'claim', 'handle', 'kind', 'company', 'form', 'filed', 'accession', 'sec_url', 'link',
                    'metric', 'tag', 'label', 'period_start', 'period_end', 'unit', 'value', 'display', 'scale',
                    'display_source', 'block', 'row', 'position', 'start', 'end', 'quote', 'call_sequence', 'call_tool',
-                   'call_arguments', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id'];
+                   'call_arguments', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id',
+                   'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
 const LINEAGE_HEADS = ['#', 'Claim', 'Evidence', 'Company', 'Filing', 'Position', 'Value or quotation', 'Tool call',
                        'Payload digest', 'Store', 'Inputs'];
 const FIGURE_HEADS = ['Company', 'Measure', 'Period', 'Value', 'As printed', 'Printed label', 'Filed', 'Source', 'Lineage'];
@@ -263,11 +264,11 @@ describe('RN25: the figures table shows the printed label', () => {
 });
 
 describe('RN26: the lineage rows, download and page carry the label', () => {
-  test('the CSV names are those of D2 with `label` after `tag`: thirty-six, in this order', () => {
+  test('the CSV names are those of D2 with `label` after `tag`: forty, in this order', () => {
     const csv = render.lineageCsv(labelled('Operating income'));
     assert.equal(csv.split('\r\n')[0], CSV_NAMES.map((name) => `"${name}"`).join(','));
     assert.equal(CSV_NAMES.indexOf('label'), CSV_NAMES.indexOf('tag') + 1);
-    assert.equal(CSV_NAMES.length, 36);
+    assert.equal(CSV_NAMES.length, 40);
     for (const row of render.lineageRows(labelled('Operating income'))) {
       assert.deepEqual(Object.keys(row).sort(), [...CSV_NAMES].sort());
     }
