@@ -967,7 +967,7 @@ class AskRefusedTests(AppTestCase):
                 self.assert_refused(submission_id=submission_id, code="bad_submission_id")
 
     def test_the_fields_are_checked_in_the_order_of_the_table(self):
-        wrong = {"question": "", "tickers": [], "forms": [], "period": "!", "submission_id": "x"}
+        wrong = {"question": "", "tickers": ["AAA", "AAA"], "forms": [], "period": "!", "submission_id": "x"}
         steps = [
             ("bad_question", {"question": QUESTION}),
             ("bad_tickers", {"tickers": ["NOPE"]}),
@@ -990,11 +990,14 @@ class AskRefusedTests(AppTestCase):
         raw = json.dumps({"question": "", "tickers": [], "forms": [], "extra": 1}).encode()
         self.assert_refused(raw=raw, code="bad_json")
 
-    def test_a_missing_question_tickers_or_forms_is_that_fields_code(self):
-        for key, code in (("question", "bad_question"), ("tickers", "bad_tickers"), ("forms", "bad_forms")):
+    def test_missing_question_or_forms_is_refused_and_missing_tickers_is_unscoped(self):
+        for key, code in (("question", "bad_question"), ("forms", "bad_forms")):
             with self.subTest(key=key):
                 self.assert_refused(code=code, **{key: ...})
         self.assert_refused(raw=b"{}", code="bad_question")
+        answer = self.json_of(post(self.app(), "/api/ask", self.body(tickers=...)), 202)
+        self.assertEqual(answer, {"submission_id": ID_1, "status": "pending"})
+        self.assertEqual(self.asker.started, [(QUESTION, Scope((), ("10-K",)), ID_1)])
 
     def test_a_period_over_forty_code_points_after_trimming_is_bad_period(self):
         self.assert_refused(period=" " + "a" * 41 + " ", code="bad_period")
