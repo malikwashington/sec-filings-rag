@@ -703,7 +703,7 @@ function claimEvidence(rendered, forms) {
 }
 
 function passageHeadingSuffix(workflow, ledger, ticker) {
-  if (workflow === null) return "";
+  if (workflow == null || (workflow.rounds != null && !Array.isArray(workflow.rounds))) return "";
 
   let gathered = 0;
   let relevant = 0;
@@ -952,7 +952,7 @@ function renderWorkflowStopped(workflow) {
 }
 
 function renderWorkflow(workflow) {
-  const rounds = (workflow?.rounds ?? []).filter(({ enough }) => enough != null);
+  const rounds = Array.isArray(workflow?.rounds) ? workflow.rounds.filter(({ enough }) => enough != null) : [];
   const note = workflow?.settings?.helpers?.note;
   const helpers = typeof note === "string" && note.length
     ? `<p class="workflow-helpers">${escape(note)}</p>`
@@ -967,6 +967,18 @@ function renderWorkflow(workflow) {
     + afterRounds + renderWorkflowStopped(workflow);
 }
 
+function searchRounds(workflow) {
+  const rounds = workflow?.rounds;
+  const used = Array.isArray(rounds) ? rounds.length : rounds;
+  if (!Number.isSafeInteger(used) || used < 0) return null;
+  const limit = workflow.settings?.bounds?.rounds;
+  const count = used.toLocaleString("en-US");
+  const total = Number.isSafeInteger(limit) && limit >= 0 ? `${count} of ${limit.toLocaleString("en-US")}` : count;
+  // The workflow records round exhaustion as "bounds" without a separate stop cause.
+  const reached = workflow.stop?.cause === "rounds" || (workflow.stop == null && workflow.stopped === "bounds");
+  return reached ? total + " (limit reached)" : total;
+}
+
 export function renderBody(record) {
   const legacy = renderReport(record);
   if (legacy.startsWith('<p class="error">')) return legacy;
@@ -978,7 +990,8 @@ export function renderBody(record) {
     const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
     const { companies, notice } = reportCompanyScope(record);
     const rows = [["Companies", companies], ["Filings", scope.forms.join(", ")], ["Asked", askedAt(created)],
-      ["Model", model], ["Instructions", instructions_version]].filter(([, value]) => value != null && value !== "");
+      ["Model", model], ["Instructions", instructions_version], ["Search rounds", searchRounds(record.workflow)]]
+      .filter(([, value]) => value != null && value !== "");
     const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
       + (rows.length ? `<table class="details"><tbody>${rows.map(([key, value]) =>
         `<tr><th scope="row">${key}</th><td>${escape(value)}</td></tr>`).join("")}</tbody></table>` : "")
@@ -1240,6 +1253,7 @@ function renderMetrics(record) {
     ["Time taken", duration == null ? undefined : `${Math.round(duration)} s`],
     ...costs.map(([label, value]) => [label, metricCost(value)]),
     ["Model calls", Array.isArray(provider_calls) ? provider_calls.length : provider_calls],
+    ["Search rounds", searchRounds(workflow)],
     ["Tokens in", tokens?.input_tokens],
     ["Tokens out", tokens?.output_tokens],
   ];
@@ -1275,8 +1289,7 @@ function keyFigureYear(value) {
   return year ? "FY" + year : "";
 }
 
-function keyFigureCell(value, missing, showYear) {
-  if (value?.value == null || value.value === "") return `<td class="missing">${escape(missing ?? "—")}</td>`;
+function keyFigureCell(value, showYear) {
   const display = escape(keyFigureAmount(value));
   const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
     ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
@@ -1306,17 +1319,29 @@ function renderKeyFigures(figures) {
   const sharedYears = years.every(column => column.size === 1 && !column.has(""));
   const headers = sharedYears ? years.map(column => [...column][0]) : ["Latest", "Prior"];
   let body = "";
+  let needsFootnote = false;
   for (const [ticker, entries] of groups) {
     const rows = entries.map(({ metric, values, missing }, index) => {
       const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
       const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
-      const cells = headers.map((_, i) => keyFigureCell(values?.[i], missing, !sharedYears)).join("");
+      const cells = headers.map((_, i) => {
+        const value = values?.[i];
+        if (value?.value != null && value.value !== "") return keyFigureCell(value, !sharedYears);
+        if (["ebitda", "ebitda_margin", "operating_margin"].includes(metric)) {
+          needsFootnote = true;
+          return '<td class="missing">not computable<sup>*</sup></td>';
+        }
+        return `<td class="missing">${escape(missing ?? "—")}</td>`;
+      }).join("");
       return `<tr>${company}<td>${escape(label)}</td>${cells}</tr>`;
     });
     body += `<tbody>${rows.join("")}</tbody>`;
   }
+  const footnote = needsFootnote
+    ? "<p><small><sup>*</sup> EBITDA is computed as operating income plus depreciation and amortisation from the filing's tagged data. Some companies do not tag consolidated operating income (or D&amp;A), so EBITDA and margins cannot be computed for them.</small></p>"
+    : "";
   return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
-    + `<th>Metric</th>${headers.map(label => `<th>${escape(label)}</th>`).join("")}</tr></thead>${body}</table></section>`;
+    + `<th>Metric</th>${headers.map(label => `<th>${escape(label)}</th>`).join("")}</tr></thead>${body}</table>${footnote}</section>`;
 }
 
 export function renderDocument(record, theme, graph) {
