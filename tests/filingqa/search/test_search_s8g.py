@@ -72,6 +72,12 @@ class ReadLatestTests(unittest.TestCase):
             with self.subTest(text=text, period=period):
                 self.assertIsNone(read_latest(text))
 
+    def test_non_year_number_does_not_suppress_latest(self):
+        """DELIBERATE PIN. A product number does not identify a filing period."""
+        text = "What does the latest annual report say about product 1234?"
+        self.assertIsNone(search.read_period(text))
+        self.assertEqual(search.read_latest(text), {"form": "10-K", "which": "latest"})
+
     def test_first_matching_phrase_wins_in_either_order(self):
         read_latest = search.read_latest
         for text, form in (("its newest quarter compared with its latest annual report", "10-Q"),
@@ -101,6 +107,7 @@ class LatestFilingTests(unittest.TestCase):
             filing("0000000001-25-000012", "AAA", "10-K", "2025-02-10", []),
             filing("0000000001-25-000025", "AAA", "10-Q", "2025-05-10", []),
             filing("0000000001-25-000031", "AAA", "10-K/A", "2025-06-02", [], is_amendment=1),
+            filing("0000000001-25-000032", "AAA", "10-Q/A", "2025-06-03", [], is_amendment=1),
             filing("0000000002-25-000001", "BBB", "10-K", "2025-01-15", []),
             filing("0000000002-25-000010", "BBB", "10-Q", "2025-05-08", []),
             filing("0000000002-25-000008", "BBB", "10-Q", "2025-05-08", []),
@@ -129,6 +136,7 @@ class LatestFilingTests(unittest.TestCase):
         })
 
     def test_quarterly_winners_exclude_unrequested_tickers(self):
+        """DELIBERATE PIN. The latest exact quarterly form excludes later amendments."""
         self.assertEqual(search.latest_filing(self.db, ["AAA", "BBB"], "10-Q"), {
             "AAA": {"accession": "0000000001-25-000025", "filed": "2025-05-10",
                     "period_end": "2025-03-31"},
