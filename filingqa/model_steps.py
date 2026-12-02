@@ -288,6 +288,15 @@ def needs(client_call, model, question, resolution, metrics, labels, forms, rubr
             else:
                 unknown.append(metric)
         items = _needs_items(value["needs"], scope, metrics, table, dropped, unknown)
+        q = read_period(question)
+        if q is not None:
+            for item in items:
+                period = item["period"]
+                if period is None:
+                    item["period"] = q
+                elif not period.removeprefix("FY").startswith(q.removeprefix("FY")):
+                    dropped.append({"field": "needs.period", "value": period, "kept": q})
+                    item["period"] = q
     else:
         items = code_needs(question, scope, metrics)
 
