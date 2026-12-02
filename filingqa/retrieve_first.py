@@ -165,7 +165,8 @@ def candidate_scope(payload_items, limit=8) -> list:
 
 
 def candidate_search(state, tool, members, phrases, query, bounds) -> list:
-    remaining = sorted(set(members))
+    sector_members = set(members)
+    remaining = sorted(sector_members)
     sector = bool(remaining)
     queries = phrases or [query]
     if sector:
@@ -227,9 +228,10 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
         row["pass"] if sector else 0, -row["hits"], row["best_rank"], row["ticker"],
     ))
     chosen = ranked[:bounds.companies]
+    chosen_tickers = [row["ticker"] for row in chosen]
     state["scope"]["candidates"] = chosen + [
         {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
-        for ticker in remaining
+        for ticker in sorted(sector_members.difference(chosen_tickers))
     ]
     if "_tool_usage" in state:
         state["_tool_usage"].update(calls=calls, chars=chars)
@@ -245,7 +247,7 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
             "detail": detail,
             "answer_sent": False,
         }
-    return [row["ticker"] for row in chosen]
+    return chosen_tickers
 
 
 def _gather_scope(scope, needs, resolution, table):
