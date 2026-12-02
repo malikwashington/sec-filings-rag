@@ -11,9 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa.ledger import Ledger
-from filingqa.tools import Scope
-from tests.support.s1b import canonical_text
+from filingqa.ledger import Ledger  # noqa: E402
+from filingqa.tools import Scope  # noqa: E402
+from tests.support.s1b import canonical_text  # noqa: E402
 
 
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
