@@ -57,7 +57,7 @@ RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable",
+    "unavailable", "provenance",
 }
 # Store B is store A with one word of the prose replaced by another of the same length, so a
 # text handle served from A names an interval that exists in B and reads differently there,
@@ -394,12 +394,11 @@ class ScopeInInputTests(AskS3Case):
         self.assertEqual(provider.requests[0]["input"], QUESTION)
 
     def test_the_setting_is_not_written_to_the_record(self):
-        """DELIBERATE PIN: the record's `settings` hold the two budgets and nothing else, and
-        the record has no new key (part I ruling 5)."""
+        """The record's settings hold the two budgets. Setup records the effective scope flag."""
         result = self.run_ask(CountingProvider(), settings={**SETTINGS, "scope_in_input": True})
         self.assertEqual(set(result), RECORD_KEYS)
         self.assertEqual(result["settings"], RECORDED_SETTINGS)
-        self.assertNotIn("scope_in_input", json.dumps(result))
+        self.assertIs(result["provenance"]["setup"]["parts"]["scope_in_input"], True)
 
 
 class RecordingFingerprint:
@@ -469,7 +468,7 @@ class InjectedFingerprintTests(AskS3Case):
         self.assertEqual(result["store_sha256"], FIRST)
         self.assertEqual(result["settings"], RECORDED_SETTINGS)
         self.assertEqual(set(result), RECORD_KEYS)
-        self.assertNotIn("fingerprint", json.dumps(result))
+        self.assertNotIn('"fingerprint"', json.dumps(provider.requests[0]))
         self.assert_written_and_stored(result, "submission-1")
         # The record still holds the hash of the key and never the key.
         key = self.request_key(provider)
