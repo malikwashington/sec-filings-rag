@@ -631,7 +631,7 @@ function renderAnswer(record, cited) {
       if (paragraph) content += `<p>${paragraph}</p>`;
       const claim = `<div class="claim">${content}</div>`;
       if (grouped && kind !== "summary") {
-        const group = claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
+        const group = kind !== "comparison" && claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
         group.push(claim);
         return "";
       }
