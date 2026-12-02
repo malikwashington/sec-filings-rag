@@ -690,30 +690,39 @@ def _sufficiency_by_company(state, evidence, rounds_left=0):
         need_id = need["id"]
         for ticker in _need_targets(state, need):
             items = [item for item in evidence[need_id] if item["ticker"] == ticker]
-            row, = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)["needs"]
-            rows.append((ticker, row))
+            enough = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)
+            rows.extend((ticker, row) for row in enough["needs"])
     return rows
 
 
-def _retry_actions(state, enough, evidence, bounds, retry_targets=None):
+def _retry_actions(state, enough, evidence, bounds, company_rows=None):
     needs = {need["id"]: need for need in state["needs"]["items"]}
     retries = {}
-    for row in enough["needs"]:
+    rows = ((None, row) for row in enough["needs"]) if company_rows is None else company_rows
+    for ticker, row in rows:
         suggestion = row["next"]
         need_id = row["id"]
         if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
-        tickers = (_need_targets(state, need) if retry_targets is None else retry_targets[need_id])
+        tickers = _need_targets(state, need) if ticker is None else [ticker]
+        key = (need_id, ticker)
+        if key in retries:
+            row["next"] = None
+            enough["dropped"].append(row.copy())
+            continue
         action, value = suggestion["action"], suggestion["value"]
-        previous = [entry for entry in evidence["actions"] if entry["need"] == need_id]
         retry = None
         if action == "search" and tickers:
             retry = {"need": need_id, "tool": "search_text",
                      "arguments": {"query": value, "tickers": tickers,
                                    "k": min(bounds.candidates, 20), "chars": 1200}}
         elif action == "other_period" and tickers and need["kind"] in {"fact", "calculated"}:
-            prior = next((entry["arguments"] for entry in previous if entry["tool"] == "get_facts"), None)
+            prior = next((
+                entry["arguments"] for entry in evidence["actions"]
+                if entry["need"] == need_id and entry["tool"] == "get_facts"
+                and (ticker is None or ticker in entry["arguments"]["tickers"])
+            ), None)
             try:
                 period_end = date.fromisoformat(value).isoformat()
             except ValueError:
@@ -721,11 +730,11 @@ def _retry_actions(state, enough, evidence, bounds, retry_targets=None):
             if prior and period_end == value and value != prior.get("period_end"):
                 retry = {"need": need_id, "tool": "get_facts",
                          "arguments": {**prior, "tickers": tickers, "period_end": value}}
-        if retry is None or need_id in retries:
+        if retry is None:
             enough["dropped"].append(row.copy())
             row["next"] = None
         else:
-            retries[need_id] = retry
+            retries[key] = retry
     return list(retries.values())
 
 
@@ -766,7 +775,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         expired = clock() - started >= bounds.seconds
         if expired or cost + estimate > ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
-        retry_targets = None
+        company_rows = None
         if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
@@ -777,10 +786,6 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         else:
             company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no)
             rows = [row for _, row in company_rows]
-            retry_targets = {}
-            for ticker, row in company_rows:
-                if row["state"] == "not_met" and row["next"] is not None:
-                    retry_targets.setdefault(row["id"], []).append(ticker)
             verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
@@ -808,14 +813,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if not rounds_left:
             state["stopped"] = "bounds"
             break
-        if retry_targets is not None:
-            # An "each" need has one retry covering every company that still needs it.
-            retry_enough = {**enough, "needs": list({
-                row["id"]: row for row in enough["needs"] if row["next"] is not None
-            }.values())}
-        else:
-            retry_enough = enough
-        actions = _retry_actions(state, retry_enough, evidence, bounds, retry_targets)
+        actions = _retry_actions(state, enough, evidence, bounds, company_rows)
         if not actions:
             state["stopped"] = "nothing_new"
             break
