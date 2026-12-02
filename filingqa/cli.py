@@ -190,17 +190,20 @@ def _workflow_options(args, helper_call):
     defaults = config["defaults"]
     steps = ("needs", "judge", "enough")
     key = os.environ.get("ANTHROPIC_API_KEY")
-    limit = Decimal(args.helper_daily_limit)
-    limit_usd = format(limit, "f") if limit else "0"
-    if "." in limit_usd:
-        limit_usd = limit_usd.rstrip("0").rstrip(".")
+    limit = None
+    limit_usd = None
+    if args.helper_daily_limit is not None:
+        limit = Decimal(args.helper_daily_limit)
+        limit_usd = format(limit, "f") if limit else "0"
+        if "." in limit_usd:
+            limit_usd = limit_usd.rstrip("0").rstrip(".")
     if args.no_helpers:
         reason = "disabled"
         note = "--no-helpers was given"
     elif not key:
         reason = "no_key"
         note = "no ANTHROPIC_API_KEY was set"
-    elif _helper_spend_today(args.records, _local_now()) >= limit:
+    elif limit is not None and _helper_spend_today(args.records, _local_now()) >= limit:
         reason = "daily_limit"
         note = f"the daily limit of ${limit_usd} was reached"
     else:
@@ -794,7 +797,7 @@ def _add_live_options(parser):
     parser.add_argument("--enough-model")
     parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--no-helpers", action="store_true")
-    parser.add_argument("--helper-daily-limit", type=_helper_daily_limit, default="20")
+    parser.add_argument("--helper-daily-limit", type=_helper_daily_limit)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--max-tool-calls", type=int)
