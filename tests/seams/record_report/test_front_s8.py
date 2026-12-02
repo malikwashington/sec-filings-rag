@@ -178,7 +178,7 @@ class MarketRecordTests(unittest.TestCase):
         expected = deepcopy((args["resolution"], args["provider_response"]["workflow"]))
         built = record.build_record(**args)
         keys = list(built)
-        self.assertEqual(len(keys), 30)
+        self.assertEqual(len(keys), 31)  # includes not_searched
         self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 5],
                          ["scope_requested", "scope_note", "resolution", "workflow"])
         self.assertEqual((built["resolution"], built["workflow"]), expected)
