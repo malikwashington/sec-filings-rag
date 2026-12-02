@@ -51,8 +51,10 @@ def trace_row(need_id, ticker, accessions, kept, left_out, refetched, form=None,
                 kept=kept, left_out=left_out, refetched=refetched)
 
 
-def mcp_result(action, items):
+def mcp_result(action, items, server_stop=False):
     payload = dict(v=1, call_id="fixture", tool=action["tool"], items=items, left_out=None)
+    if server_stop:
+        payload["note"] = ["No more searches: answer now from what you have."]
     return {"type": "mcp_call", "status": "completed", "name": action["tool"],
             "arguments": canonical(action["arguments"]).decode(), "output": json.dumps(payload),
             "error": None}
@@ -69,6 +71,8 @@ class Tools:
         self.calls.append(copy.deepcopy(action))
         if action["tool"] == "search_text":
             items = self.search(action)
+            if items is None:  # A completed server stop on this search.
+                return [{"type": "mcp_list_tools"}, mcp_result(action, [], server_stop=True)]
             self.returned.update((item["handle"], item) for item in items)
         elif action["tool"] == "select_evidence":
             items = [self.returned[h] for h in action["arguments"]["handles"]]
@@ -182,15 +186,16 @@ class FactActionTests(WorkflowCase):
                 self.assertNotIn("period_end", action["arguments"])
 
     def test_calculated_uses_quarterly_filing_and_explicit_date_wins(self):
+        """DELIBERATE PIN. Each need makes one fact call with its own period."""
         latest = {("GOOGL", "10-Q"): dict(accession="A3", filed=DATES["A3"], period_end="2026-03-31")}
         self.workflow(needs=[need("n1", "calculated", restriction=QUARTERLY),
                              need("n2", "fact", restriction=QUARTERLY, period="2024-09-30")],
                       lookup=filings(latest))
-        actual = {a["need"]: a["arguments"] for a in self.actions("get_facts")}
-        self.assertEqual(actual, {
-            "n1": dict(tickers=["GOOGL"], metric="free_cash_flow", span="quarter", period_end="2026-03-31"),
-            "n2": dict(tickers=["GOOGL"], metric="revenue", span="quarter", period_end="2024-09-30"),
-        })
+        actual = [(a["need"], a["arguments"]) for a in self.actions("get_facts")]
+        self.assertCountEqual(actual, [
+            ("n1", dict(tickers=["GOOGL"], metric="free_cash_flow", span="quarter", period_end="2026-03-31")),
+            ("n2", dict(tickers=["GOOGL"], metric="revenue", span="quarter", period_end="2024-09-30")),
+        ])
 
     def test_store_lookups_do_not_change_an_unrestricted_fact(self):
         """DELIBERATE PIN. Merely installing store lookups leaves the ordinary fact undated."""
@@ -240,23 +245,28 @@ class QueryTests(unittest.TestCase):
 
 class RoundTests(WorkflowCase):
     def test_period_allowlists_are_ticker_specific_and_keep_the_canonical_period(self):
+        """DELIBERATE PIN. An empty period lookup admits no hits for its ticker."""
         # read_period("FY2025-Q2") can lose Q2. The lookup accepts this whole string.
         period = "FY2025-Q2"
-        allowed = {"GOOGL": ["A1", "A2"], "MSFT": ["M1"]}
-        sources = {"GOOGL": ["A2", "A3", "A1"], "MSFT": ["M2", "M1"]}
+        allowed = {"GOOGL": ["A1", "A2"], "MSFT": ["M1"], "IBM": []}
+        sources = {"GOOGL": ["A2", "A3", "A1"], "MSFT": ["M2", "M1"], "IBM": ["I1"]}
         def search(action):
             args = action["arguments"]
             ticker, = args["tickers"]
             if args["query"] == TOPIC:
                 return [hit(acc, ticker=ticker) for acc in sources[ticker]]
-            self.assertEqual((ticker, args["query"]), ("MSFT", TOPIC + " " + period))
+            self.assertIn(ticker, ("MSFT", "IBM"))
+            self.assertEqual(args["query"], TOPIC + " " + period)
+            if ticker == "IBM":
+                return [hit("I2", ticker=ticker)]
             return [hit("M1", 2, ticker)]
 
-        self.workflow(tickers=("GOOGL", "MSFT"), needs=[need(period=period)], per_company=2,
+        self.workflow(tickers=("GOOGL", "MSFT", "IBM"), needs=[need(period=period)], per_company=2,
                       lookup=filings(periods={(t, period): a for t, a in allowed.items()}), search=search)
         self.assertCountEqual(self.round["restricted"], [
             trace_row("n1", "GOOGL", allowed["GOOGL"], 2, 1, False, period=period),
             trace_row("n1", "MSFT", allowed["MSFT"], 2, 1, True, period=period),
+            trace_row("n1", "IBM", [], 0, 2, True, period=period),
         ])
         self.assertCountEqual(self.judged_handles(), [hit("A2")["handle"], hit("A1")["handle"],
                               hit("M1", ticker="MSFT")["handle"], hit("M1", 2, "MSFT")["handle"]])
@@ -323,6 +333,16 @@ class RoundTests(WorkflowCase):
         self.assertIs(row["refetched"], True)
         self.assertEqual(row["left_out"], 3)
 
+    def test_duplicate_initial_handle_does_not_fill_the_quota(self):
+        """DELIBERATE PIN. The initial quota counts distinct allowed handles."""
+        def search(action):
+            return [hit("A1"), hit("A1")] if action["arguments"]["query"] == TOPIC else [hit("A1", 2)]
+
+        self.workflow(needs=[need(restriction=ANNUAL)], lookup=filings(), search=search, per_company=2)
+        self.assertEqual([a["arguments"]["query"] for a in self.actions("search_text")],
+                         [TOPIC, TOPIC + " annual report 10-K"])
+        self.assertEqual(self.judged_handles(), [hit("A1")["handle"], hit("A1", 2)["handle"]])
+
     def test_refetch_is_independent_for_each_need_and_ticker(self):
         items = [need("n1", restriction=ANNUAL), need("n2", topic="patents", restriction=ANNUAL)]
         latest = {(t, "10-K"): dict(accession=a, filed=DATES["A1"], period_end=None)
@@ -388,6 +408,7 @@ class RoundTests(WorkflowCase):
         self.assertEqual((extra["need"], extra["arguments"]["tickers"]), ("n1", ["GOOGL"]))
 
     def test_refetch_obeys_call_and_character_reservations(self):
+        """DELIBERATE PIN. The trace counts only a retry that reached the tool."""
         for slots, chars, cause in [(2, 100_000, "max_tool_calls"), (8, 42_000, "max_result_chars")]:
             with self.subTest(cause=cause):
                 self.workflow(needs=[need(restriction=ANNUAL)], lookup=filings(),
@@ -399,6 +420,25 @@ class RoundTests(WorkflowCase):
                 self.assertEqual((stop["step"], stop["cause"], stop["sequence"], stop["calls"]),
                                  ("gather", cause, 2, 1))
                 self.assertEqual([p["accession"] for p in self.selected_payload], ["A1"])
+                row, = self.round["restricted"]
+                self.assertIs(row["refetched"], False)
+
+    def test_admitted_refetch_server_stop_preserves_first_search_evidence(self):
+        """DELIBERATE PIN. A server stop ends gathering before the next need."""
+        def search(action):
+            return [hit("A2"), hit("A1")] if action["arguments"]["query"] == TOPIC else None
+
+        self.workflow(needs=[need(restriction=ANNUAL), need("n2", topic="patents")],
+                      lookup=filings(), search=search)
+        self.assertEqual([a["arguments"]["query"] for a in self.actions("search_text")],
+                         [TOPIC, TOPIC + " annual report 10-K"])
+        stop = self.state["stop"]
+        self.assertIsNotNone(stop)
+        self.assertEqual((stop["step"], stop["cause"], stop["tool"], stop["sequence"]),
+                         ("gather", "server_stop", "search_text", 2))
+        row, = self.round["restricted"]
+        self.assertIs(row["refetched"], True)
+        self.assertEqual(self.selected_payload, [hit("A1")])
 
     def test_no_filter_or_trace_without_applicable_lookup(self):
         """DELIBERATE PIN. Both a filing constraint and the store hooks are required."""
