@@ -405,19 +405,20 @@ def enough(client_call, model, question, needs, evidence_by_need, round_no, roun
             status, model_verdict = "scored", value["verdict"]
             remaining_needs = {need["id"]: need for need in needs}
             for row in value["needs"]:
-                need_id, state, suggestion = row["id"], row["state"], row["next"]
+                need_id, model_state, suggestion = row["id"], row["state"], row["next"]
                 need = remaining_needs.pop(need_id, None)
                 if need is None:
                     dropped.append(row)
                     continue
-                can_refetch = rounds_left >= 1 and need["kind"] == "passage"
-                if can_refetch and _has_weak_company(need, evidence_by_need):
-                    state = "not_met"
                 if suggestion is not None and (
-                    state == "met" or not _valid_enough_action(suggestion, need_id, evidence_by_need)
+                    model_state == "met" or not _valid_enough_action(suggestion, need_id, evidence_by_need)
                 ):
                     dropped.append(row)
                     suggestion = None
+                state = model_state
+                can_refetch = rounds_left >= 1 and need["kind"] == "passage"
+                if can_refetch and _has_weak_company(need, evidence_by_need):
+                    state = "not_met"
                 if can_refetch and state != "met" and suggestion is None and need["topic"] is not None:
                     query = refetch_query(need["topic"])
                     if not _already_searched(query, need_id, evidence_by_need):
