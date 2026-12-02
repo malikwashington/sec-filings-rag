@@ -408,7 +408,8 @@ class RenderedLabelTests(RecordCase):
                                   rendered["location"]), expected)
 
     def test_the_rest_of_the_record_is_as_before(self):
-        """The root keys are the 22 of section 6 plus `unavailable`, `provenance`, `resolution`, `workflow` and `cost`; the ledger entry keeps its
+        """The root keys are the 22 of section 6 plus `unavailable`, `provenance`, `resolution`, `workflow`, `cost`, `scope_requested`,
+        `scope_note`, `key_figures` and `not_searched`; the ledger entry keeps its
         eleven keys; the part keeps `ref` and `rendered`."""
         db = self.plain()
         built, _ = self.cited(db)
