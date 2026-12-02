@@ -61,7 +61,8 @@ class Ledger:
                     max_calls INTEGER NOT NULL,
                     max_chars INTEGER NOT NULL,
                     expires_at TEXT NOT NULL,
-                    closed_at TEXT
+                    closed_at TEXT,
+                    per_call INTEGER NOT NULL DEFAULT 6000
                 );
                 CREATE TABLE IF NOT EXISTS calls (
                     call_id TEXT PRIMARY KEY NOT NULL,
@@ -103,6 +104,8 @@ class Ledger:
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
             if not any(row[1] == "index_sha256" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
+            if not any(row[1] == "per_call" for row in db.execute("PRAGMA table_info(questions)")):
+                db.execute("ALTER TABLE questions ADD COLUMN per_call INTEGER NOT NULL DEFAULT 6000")
             if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
             db.commit()
@@ -125,7 +128,7 @@ class Ledger:
             ]
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
-                      max_chars: int, ttl_seconds: int, now: datetime) -> None:
+                      max_chars: int, ttl_seconds: int, now: datetime, per_call: int = 6000) -> None:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         scope_json = json.dumps(
             {"tickers": scope.tickers, "forms": scope.forms},
@@ -137,11 +140,11 @@ class Ledger:
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 """
-                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at, per_call)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at),
+                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at, per_call),
             )
             if cursor.rowcount == 0:
                 raise ValueError("Question id or key already exists")
@@ -193,7 +196,7 @@ class Ledger:
             db.execute("BEGIN IMMEDIATE")
             question = db.execute(
                 """
-                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at,
+                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at, q.per_call,
                        EXISTS (SELECT 1 FROM spent_questions WHERE question_id = q.question_id)
                 FROM questions AS q WHERE q.key_hash = ?
                 """,
@@ -201,7 +204,7 @@ class Ledger:
             ).fetchone()
             if question is None:
                 raise Refused("unknown_key")
-            question_id, max_calls, max_chars, expires_at, closed_at, spent = question
+            question_id, max_calls, max_chars, expires_at, closed_at, per_call, spent = question
             if closed_at is not None:
                 raise Refused("closed")
             if now >= datetime.fromisoformat(expires_at):
@@ -224,7 +227,7 @@ class Ledger:
                 """,
                 (question_id,),
             ).fetchone()
-            allowance = min(6000, max_chars - chars_used)
+            allowance = min(per_call, max_chars - chars_used)
             if slots_used >= max_calls or allowance <= 0:
                 self._mark_spent(db, question_id)
                 db.commit()
