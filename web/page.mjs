@@ -26,9 +26,7 @@ export function validateForm(form, limits) {
   const question = form.question.trim();
   const period = form.period.trim();
 
-  if (form.tickers.length === 0) {
-    errors.tickers = 'Choose at least one company.';
-  } else if (form.tickers.length > limits.max_tickers) {
+  if (form.tickers.length > limits.max_tickers) {
     errors.tickers = `Choose at most ${limits.max_tickers} companies.`;
   }
   if (form.forms.length === 0) {
