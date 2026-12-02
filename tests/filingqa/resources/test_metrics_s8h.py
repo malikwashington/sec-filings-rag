@@ -73,13 +73,14 @@ class LabelRuleTests(unittest.TestCase):
         self.assert_labels("capex", True, ["Capital spending", "Payments to acquire property and equipment"])
         self.assert_labels("stock_compensation", True, ["Share-based compensation", "Noncash compensation"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_other_metric_definitions(self):
         """DELIBERATE PIN. Canonical JSON of all other definitions at d937987, including candidates."""
-        other = {k: v for k, v in self.metrics.items() if k not in ("capex", "stock_compensation")}
+        # EBITDA and its margin gained a pre-tax fallback and pretax_income was added (D119); the rest is as at d937987.
+        changed = ("capex", "stock_compensation", "ebitda", "ebitda_margin", "pretax_income")
+        other = {k: v for k, v in self.metrics.items() if k not in changed}
         canonical = json.dumps(other, sort_keys=True, separators=(",", ":")).encode()
         self.assertEqual(hashlib.sha256(canonical).hexdigest(),
-                         "9301f4710888b5bcda91ee35b91942576d830d45deed12fdb707a4893941168e")
+                         "44c2c28a8bbde42b72ceef7a35a54415511cb1b29a54c629aadbfd2e5140ffea")
 
 
 class CashFlowFigureTests(unittest.TestCase):

@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
@@ -72,6 +72,7 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
         company_count = len(companies.effective_scope(companies.resolve(table, question), scope_tickers)['tickers'])
     else:
         resolution = companies.resolve(table, question)
+        largest = bool(resolution.get("largest"))
         if resolution["companies"]:
             company_count = len(resolution["companies"])
         elif resolution["sectors"]:
@@ -81,9 +82,16 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             if company_count > bounds.companies:
                 candidate_searches = bounds.candidate_searches
                 sizing_calls = company_count
+            if largest:
+                # A "largest" question ranks every member, even in a small sector, plus any company
+                # the model proposes outside it: one revenue lookup each.
+                sizing_calls = company_count + model_steps.PROPOSED_COMPANIES
         else:
             company_count = bounds.companies
             candidate_searches = bounds.candidate_searches
+            if largest:
+                # The model may propose up to 8 companies, each looked up for its revenue.
+                sizing_calls = model_steps.PROPOSED_COMPANIES
 
     company_count = min(company_count, bounds.companies)
     max_tool_calls = sizing_calls + candidate_searches + company_count * (
@@ -336,28 +344,9 @@ def largest_by_revenue(state, tool, members, limit) -> dict:
     }
 
 
-def _gather_scope(scope, needs, resolution, table):
-    if scope["tickers"]:
-        return scope["tickers"], scope["how"] or "given"
-    hint = needs.get("scope_hint")
-    if hint is not None:
-        proposal = needs.get("proposed") or {}
-        if resolution["companies"]:
-            return hint, "resolved"
-        if proposal.get("companies"):
-            return hint, "proposed"
-        return hint, "sector" if hint else None
-    if resolution["companies"]:
-        return [company["ticker"] for company in resolution["companies"]], "resolved"
-
-    proposal = needs.get("proposed") or {}
-    proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
-    tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
-    if tickers:
-        return tickers, "proposed"
+def _sector_members(resolution, proposal, table):
     if resolution["sectors"]:
-        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]], "sector"
-
+        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
     labels = set(proposal.get("sectors", ()))
     tickers = []
     for company in table.companies:
@@ -365,7 +354,34 @@ def _gather_scope(scope, needs, resolution, table):
             ticker = next((ticker for ticker in company["tickers"] if ticker in table.stored), None)
             if ticker:
                 tickers.append(ticker)
-    return sorted(tickers), "sector" if tickers else None
+    return sorted(tickers)
+
+
+def _gather_scope(scope, needs, resolution, table):
+    if scope["tickers"]:
+        return scope["tickers"], scope["how"] or "given"
+    proposal = needs.get("proposed") or {}
+    # A "largest" question keeps the sector even when the model also proposes companies
+    # (model_steps._needs_scope), so the sector's members can be ranked by revenue.
+    sector_first = bool(resolution.get("largest"))
+    hint = needs.get("scope_hint")
+    if hint is not None:
+        if resolution["companies"]:
+            return hint, "resolved"
+        if proposal.get("companies") and not (sector_first and _sector_members(resolution, proposal, table)):
+            return hint, "proposed"
+        return hint, "sector" if hint else None
+    if resolution["companies"]:
+        return [company["ticker"] for company in resolution["companies"]], "resolved"
+
+    proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
+    tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
+    members = _sector_members(resolution, proposal, table)
+    if members and (sector_first or not tickers):
+        return members + [ticker for ticker in tickers if ticker not in members], "sector"
+    if tickers:
+        return tickers, "proposed"
+    return [], None
 
 
 def _passage_fallback(question, needs):
@@ -519,6 +535,10 @@ def _judge_stop(state, bounds, sequence, expired):
     state["stopped"] = "bounds"
 
 
+_SPLIT_RETRY_CODES = frozenset({"timeout", "embedding_unavailable"})
+_SPLIT = object()
+
+
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
@@ -573,6 +593,10 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if restriction_row is not None:
             restriction_row["refetched"] = True
         payload = json.loads(result["output"]) if result["status"] == "completed" else None
+        if (name == "search_text" and payload is None and len(action["arguments"].get("tickers") or ()) > 1
+                and result["error"]["code"] in _SPLIT_RETRY_CODES):
+            # Retried once as single-company calls before any stop; each of those records its own.
+            return _SPLIT, None
         stop = _result_stop(name, result, payload)
         if stop is not None:
             _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
@@ -584,11 +608,19 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         return result, payload
 
     batches = []
-    for action in actions:
+    pending = deque(actions)
+    while pending:
+        action = pending.popleft()
         name = action["tool"]
         result, payload = gather(action)
         if halted:
             break
+        if result is _SPLIT:
+            pending.extendleft(reversed([
+                {**action, "arguments": {**action["arguments"], "tickers": [ticker]}}
+                for ticker in action["arguments"]["tickers"]
+            ]))
+            continue
         if result is None:
             continue
         first_sequence = sequence
@@ -1250,10 +1282,14 @@ class WorkflowProvider:
             tickers, how = _gather_scope(scope, needs, resolution, self.table)
             tickers = list(dict.fromkeys(tickers))
             oversized_sector = how == "sector" and len(tickers) > bounds.companies
-            if not tickers or oversized_sector:
+            # "largest"/"top N" is ranked by revenue in code on either path, even within the bound.
+            wanted = resolution.get("largest")
+            ranked = bool(tickers) and bool(wanted) and how in ("sector", "proposed")
+            if not tickers or oversized_sector or ranked:
                 step = "candidates"
-                if oversized_sector:
-                    largest = largest_by_revenue(state, tool, tickers, bounds.companies)
+                if oversized_sector or ranked:
+                    limit = bounds.companies if wanted is True or not wanted else min(wanted, bounds.companies)
+                    largest = largest_by_revenue(state, tool, tickers, limit)
                     tickers = [row["ticker"] for row in largest["kept"]]
                     scope.update(tickers=tickers, how="sector_largest", largest=largest, candidates=[])
                 else:

@@ -210,6 +210,9 @@ def _needs_period(value, dropped, field):
     return period
 
 
+PROPOSED_COMPANIES = 8
+
+
 def _needs_proposal(value, labels, table, dropped):
     proposed = {"companies": [], "sectors": [], "phrases": [], "period": None, "not_in_corpus": []}
     for name in value["companies"]:
@@ -221,7 +224,7 @@ def _needs_proposal(value, labels, table, dropped):
         elif hit["status"] != "found":
             dropped.append({"field": "companies", "value": name})
         elif hit["ticker"] not in proposed["companies"]:
-            if len(proposed["companies"]) < 8:
+            if len(proposed["companies"]) < PROPOSED_COMPANIES:
                 proposed["companies"].append(hit["ticker"])
             else:
                 dropped.append({"field": "companies", "value": name})
