@@ -289,6 +289,18 @@ def _passage_fallback(question, needs):
     return (phrases[0] if phrases else fallback_query or question)[:200]
 
 
+def restriction_query(query, restriction, period) -> str:
+    if restriction:
+        suffix = {
+            "10-K": " annual report 10-K",
+            "10-Q": " quarterly report 10-Q",
+        }[restriction["form"]]
+    else:
+        suffix = f" {period}" if period else ""
+    suffix = suffix[:200].rstrip()
+    return (query[:200 - len(suffix)] + suffix).rstrip()
+
+
 def gather_actions(state, needs, resolution, table, bounds) -> list:
     scope = state["scope"]
     tickers, how = _gather_scope(scope, needs, resolution, table)
