@@ -60,7 +60,7 @@ ROOT_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance", "cost",
-    "scope_requested", "scope_note", "key_figures",
+    "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 UNAVAILABLE_KEYS = {"ticker", "metric", "span", "period_end", "status", "sequence"}
 NOTE = "Notes to consolidated financial statements, continued. The table below gives further detail."
