@@ -1512,7 +1512,8 @@ describe('renderDocument (RN12)', () => {
     const body = html.indexOf(render.renderBody(rich()));
     const top = words(html.slice(html.indexOf('</style>'), body));
     assert.ok(html.indexOf('</title>') < body && html.indexOf('</style>') < body);
-    inOrder(top, ['Eliza', 'Filing Brief']);
+    // Revised 2026-12-02: bar title is the label alone (docs/superpowers/specs/2026-12-02-ask-report-split-design.md, 11:49)
+    assert.match(top, /^Internal Filing Brief \(DEMO\)(?:\s|$)/);
     assert.ok(html.indexOf('Generated from record') > body + render.renderBody(rich()).length);
     assert.ok(words(html).includes(`Generated from record q-rich. Store ${fixture.store_sha256.slice(0, 12)}. `
       + 'Every figure and quotation on this page is printed by code from the filing data.'));
