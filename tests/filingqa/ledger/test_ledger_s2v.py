@@ -206,7 +206,8 @@ class StoredFingerprintTests(LedgerCase):
 class EntryShapeTests(LedgerCase):
     def test_an_entry_has_the_twelve_earlier_keys_and_index_sha256(self):
         self.open_question()
-        recorded, with_none, admitted_only = self.admit(), self.admit(), self.admit()
+        recorded, with_none = self.admit(), self.admit()
+        self.admit()
         self.ledger.record(recorded, "served", b'{"v":1}', ["S-one"], STORE, self.later(),
                            index_sha256=INDEX_A)
         self.ledger.record(with_none, "error", b'{"v":2}', [], STORE, self.later())
