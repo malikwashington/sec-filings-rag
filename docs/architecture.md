@@ -1,6 +1,6 @@
 # Architecture
 
-This describes `main` as of commit `c156ca5`. The same picture as a slide-sized graphic is [`architecture.svg`](architecture.svg). Every SQLite table with its columns is drawn in [`data-schemas.svg`](data-schemas.svg), and every JSON shape that crosses a boundary in [`json-schemas.svg`](json-schemas.svg); the sections [Tables](#tables) and [JSON schemas](#json-schemas) below hold the same lists as text.
+This describes the `dev` branch as of commit `d30de9b`. The same picture as a slide-sized graphic is [`architecture.svg`](architecture.svg). Every SQLite table with its columns is drawn in [`data-schemas.svg`](data-schemas.svg), and every JSON shape that crosses a boundary in [`json-schemas.svg`](json-schemas.svg); the sections [Tables](#tables) and [JSON schemas](#json-schemas) below hold the same lists as text.
 
 One rule decides most of the layout: the model never types a figure, a quotation or a label that reaches the reader. Code fetches every piece of evidence, keeps a ledger of what it served, and checks the model's reply against that ledger before anything is shown. The model chooses what to look at and writes the connecting prose. Code does everything else.
 
@@ -23,7 +23,7 @@ One rule decides most of the layout: the model never types a figure, a quotation
 | Workflow | `filingqa/retrieve_first.py`, `model_steps.py` | The answering loop, run by code as eight named steps (`retrieve_first.STEPS`) |
 | Answer checks | `filingqa/receipt.py`, `check.py` | Match what the provider reports it was given against the ledger, then check every reference and every word of the reply |
 | Record | `filingqa/record.py`, `provenance.py` | One JSON file per question holding everything needed to render the report with no store and no network |
-| Page and report | `web/`, `filingqa serve-page` (`server_http.py`) | A local page with a question box. The report is rendered in the browser by `web/report/render.mjs` from the record alone |
+| Ask page and report page | `web/index.html` and `app.js`, `web/report.html` and `report-page.js`, `filingqa serve-page` (`server_http.py`) | The ask page holds only the question box: it posts to `/api/ask`, polls `/api/ask/<id>`, then opens `report.html?id=<question_id>` in the same tab. The report page loads the record from `/api/record/<id>` and renders it in the browser with `web/report/render.mjs`, from the record alone; it posts the lineage rows to `/api/lineage-graph` for the graph |
 
 ## Data flow
 
@@ -49,13 +49,13 @@ flowchart TB
   index -->|nearest passages| tools
 
   subgraph answer["3. Answer one question"]
-    q[question] --> wf[workflow, run by code<br/>resolve, needs, gather, judge,<br/>enough, loop, select]
+    q[question<br/>ask page, index.html] --> wf[workflow, run by code<br/>resolve, needs, gather, judge,<br/>enough, loop, select]
     companies[company table] -->|tickers| wf
     wf <-->|candidates / grades, verdicts| helper{{helper model<br/>Anthropic Claude Opus 5.5}}
     wf -->|question + selected evidence| model{{answering model<br/>OpenAI gpt-6.2-sol, one request}}
     model -->|reply: prose + handles| checks[answer checks]
     checks -->|claims kept and rejected| record[(record JSON)]
-    record --> page[report page<br/>citations, sec.gov links, lineage]
+    record --> page[report page, report.html<br/>citations, sec.gov links, lineage]
   end
 
   wf <-->|calls with the question key / payloads with handles| tools
@@ -96,6 +96,16 @@ The workflow is the main answering path (`--mode workflow`). Its steps are a tab
 | answer | model | The one answering request |
 
 The helper steps (needs, judge, enough) run on the helper model when `ANTHROPIC_API_KEY` is set. Code stands in for them when the key is missing, when `--no-helpers` is given, or when the helper spend recorded today in the records folder has reached `--helper-daily-limit` (default $20); the report states which in one line. In code: needs are read from the question's words and the metrics file, passages go ungraded, and a passage need is marked "not judged" (a fact need is met when a value was served). The record and the report say which ran, and a "not judged" need is never told to the answering model as "not found".
+
+How the helper model takes part in one question (`retrieve_first.py`, `model_steps.py`, rubrics in `resources/workflow.json`):
+
+| Step | When | Goes in | Comes back | What code does with it |
+|---|---|---|---|---|
+| needs | Once, after resolve | The question, the resolved companies and sectors, the metric names, the forms | Needs: per company a topic, a metric or a computed metric, and a period; plus metrics it does not know | Checks companies against the company table and metrics against `metrics.json`; drops the rest; an unknown metric becomes an "unavailable" row |
+| judge | In each gather round, once per company | The question, the topic and up to 20 candidate passages of that company | A grade per passage (answers, part, related) and whether none answers | Drops passages not graded; ranks the rest for select |
+| enough | After each gather round | The needs, with the evidence gathered for each so far, and the rounds left | Per need: met, partly or not met, and one next action (search, other period, other form, give up) | Runs only valid next actions; derives the round's verdict from the per-need states and keeps the model's verdict beside it |
+
+The loop is gather, judge, enough, then either another round (at most 2) or select. It stops early on a bound: 8 companies, 20 candidates a company, $0.75 of helper spend or 60 seconds for the question. Resolve, gather, loop and select are code only. Each helper reply must fit its closed schema. A reply that does not is recorded as unscored and code takes over that step: needs are read from the question by code, an unscored judge forwards the first 6 candidates ungraded, and an unscored enough ends the loop.
 
 Two other modes remain. `--mode retrieve` runs a fixed plan of up to 8 searches in code, then the one answering request. `--mode loop` lets the provider run the tool calls itself through remote MCP, which needs the tool server reachable from the internet. All three modes reach the store only through the tool server and its ledger, so the same checks apply to each.
 
