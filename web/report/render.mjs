@@ -894,13 +894,21 @@ export function renderBody(record) {
       return `<article class="report">${header}${workflow}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
     }
 
-    const count = record.rejected.length;
+    const numberRejections = record.rejected.filter((entry) => entry.reason === "literal_number");
+    const numberCount = numberRejections.length;
+    const matched = numberRejections.flatMap((entry) => entry.matched ?? [])
+      .map((value) => `"${escape(value)}"`);
+    const numbers = matched.length ? ` (${matched.join(", ")})` : "";
+    const omittedNumbers = numberCount
+      ? `<p>Left out: ${numberCount} ${numberCount === 1 ? "statement because it" : "statements because they"} typed a number${numbers} instead of citing it.</p>`
+      : "";
+    const count = record.rejected.length - numberCount;
     const omitted = count ? `<p>Left out: ${count} statement${count === 1 ? "" : "s"} the evidence did not support.</p>` : "";
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
     return `<article class="report">${header}${workflow}${answer}${renderFigures(record)}${renderUnavailable(record)}`
-      + `${renderNotFound(record)}${omitted}`
+      + `${renderNotFound(record)}${omittedNumbers}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;
   } catch {
