@@ -10,6 +10,20 @@ export function escape(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
 }
 
+function renderClaimNotes(findings) {
+  if (!Array.isArray(findings)) return "";
+
+  let notes = "";
+  for (const finding of findings) {
+    if (finding === null || typeof finding !== "object" || Array.isArray(finding)) continue;
+    const { kind, word, expected, ticker } = finding;
+    if (kind !== "name_spelling" || typeof word !== "string"
+      || typeof expected !== "string" || typeof ticker !== "string") continue;
+    notes += `<p class="claim-note">Spelling: "${escape(word)}" should read "${escape(expected)}".</p>`;
+  }
+  return notes;
+}
+
 export function renderFact(rendered) {
   const { display, scale, unit, company, metric, label, period_start, period_end, sec_url, location } = rendered;
   const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
@@ -103,7 +117,7 @@ function renderRecord(record) {
 
   const outcome = `<p>Outcome: ${escape(record.outcome)}</p>`;
   const sections = record.sections.map(({ kind, blocks }) => {
-    const claims = blocks.map(({ parts }) => {
+    const claims = blocks.map(({ parts, findings }) => {
       const content = parts.map(({ text, rendered }) => {
         if (text !== undefined) {
           return escape(text);
@@ -111,7 +125,7 @@ function renderRecord(record) {
         if (rendered.kind === "calc") return renderCalc(rendered);
         return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
       }).join("");
-      return `<p>${content}</p>`;
+      return `<p>${content}</p>${renderClaimNotes(findings)}`;
     }).join("");
     return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
   }).join("");
@@ -643,7 +657,7 @@ function renderAnswer(record, cited) {
   const across = [];
   let next = 0;
   const sections = record.sections.map(({ kind, blocks }) => {
-    const claims = blocks.map(({ parts }) => {
+    const claims = blocks.map(({ parts, findings }) => {
       let content = "";
       let paragraph = "";
       const claimCompanies = [];
@@ -668,7 +682,7 @@ function renderAnswer(record, cited) {
         }
       }
       if (paragraph) content += `<p>${paragraph}</p>`;
-      const claim = `<div class="claim">${content}</div>`;
+      const claim = `<div class="claim">${content}${renderClaimNotes(findings)}</div>`;
       if (grouped && kind !== "summary") {
         const group = kind !== "comparison" && claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
         group.push(claim);
