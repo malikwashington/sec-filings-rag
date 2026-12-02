@@ -26,9 +26,9 @@ SECTOR = "What changed for semiconductor companies?"
 THEME = "Which companies discussed freight costs?"
 BANKS = ("JPM", "FITB", "USB", "MTB", "HBAN", "BAC", "WFC", "TFC", "PNC")
 EIGHT_NAMED = "Compare demand at " + ", ".join(BANKS[:8]) + "."
-# Two semiconductor companies fit directly. Nine banks need candidate searches.
+# Two semiconductor companies fit directly. Nine banks need nine sizing calls.
 CASES = ((ONE, (), 1, 0, 9), (THREE, (), 3, 0, 27), (SECTOR, (), 2, 0, 18),
-         (EIGHT_NAMED, (), 8, 0, 72), ("What changed for banks?", (), 8, 3, 75),
+         (EIGHT_NAMED, (), 8, 0, 72), ("What changed for banks?", (), 8, 3, 84),
          (THEME, (), 8, 3, 75), (THEME, ("AMD",), 1, 0, 9))
 OK = {"question_id": "q-0123456789ab", "status": "ok", "outcome": "partial",
       "failure": None, "tokens": None, "workflow": {"stop": None}}
