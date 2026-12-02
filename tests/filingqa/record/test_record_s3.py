@@ -41,7 +41,7 @@ SCOPE = Scope(("NVDA",), ("10-K",))
 REPLY = {"sections": [], "not_found": [{"reason": "no evidence served", "subject": "NVDA"}]}
 RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-    "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+    "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
