@@ -377,10 +377,11 @@ describe('page.mjs: statusWords (PM2)', () => {
   const failedPoll = (failure, detail = null) => ({status: 'done', question_id: 'q-1', record_status: 'failed', failure,
                                                    detail, outcome: null, seconds: 5});
 
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
   test('loading and view_only', async () => {
     const {statusWords} = await page();
     assert.equal(statusWords('loading'), 'Loading the company list…');
-    assert.equal(statusWords('view_only'), 'Asking is switched off on this server. Saved reports are below.');
+    assert.equal(statusWords('view_only'), 'Asking is switched off on this server.');
   });
 
   test('ready and invalid say nothing: the messages of a field come from validateForm', async () => {
@@ -550,8 +551,7 @@ function startTags(html) {
   }));
 }
 const FIXED_IDS = ['company-search', 'company-matches', 'company-count', 'company-chips', 'form-10-K', 'form-10-Q',
-                   'period', 'question', 'question-count', 'examples', 'ask', 'model-line', 'status', 'print',
-                   'download-html', 'download-csv', 'report', 'records'];
+                   'period', 'question', 'question-count', 'examples', 'ask', 'model-line', 'status'];
 // An address with no scheme and no host: "app.js", "./app.js", "/app.js", "report/x.css", "#top".
 const decoded = (value) => value
   .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
@@ -579,13 +579,16 @@ describe('index.html (PG3)', () => {
     return shownText(html().slice(tag.end, close)).trim();
   };
 
-  test('every fixed element id is there, once, and no id is used twice', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask page has unique ids and omits the resolved companies section', () => {
     for (const id of FIXED_IDS) byId(id);
     const ids = startTags(html()).map((tag) => tag.attributes.id).filter((id) => id !== undefined);
     assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+    for (const id of ['resolved', 'resolved-chips']) assert.ok(!ids.includes(id), id);
   });
 
-  test('each control is the kind of element B4 describes', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask form keeps its controls and omits print and download controls', () => {
     assert.equal(byId('company-search').name, 'input');
     assert.ok(['text', 'search', undefined].includes(byId('company-search').attributes.type));
     for (const id of ['form-10-K', 'form-10-Q']) {
@@ -596,7 +599,10 @@ describe('index.html (PG3)', () => {
     assert.ok(['text', undefined].includes(byId('period').attributes.type));
     assert.equal(byId('question').name, 'textarea');
     assert.equal(byId('examples').name, 'select');
-    for (const id of ['ask', 'print', 'download-html', 'download-csv']) assert.equal(byId(id).name, 'button', id);
+    assert.equal(byId('ask').name, 'button');
+    for (const {attributes} of startTags(html())) {
+      if (attributes.id) assert.doesNotMatch(attributes.id, /^(?:print$|download-)/);
+    }
   });
 
   test('10-K is ticked at the start and 10-Q is not', () => {
@@ -604,7 +610,8 @@ describe('index.html (PG3)', () => {
     assert.equal(Object.hasOwn(byId('form-10-Q').attributes, 'checked'), false);
   });
 
-  test('the words of B4 are on the page', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask page shows the form labels and omits report actions', () => {
     const shown = shownText(html());
     const all = html();
     assert.ok(all.includes('Search by name or ticker'));
@@ -614,14 +621,16 @@ describe('index.html (PG3)', () => {
       assert.ok(shown.includes(words), words);
     }
     assert.equal(contentOf('ask'), 'Ask');
-    assert.equal(contentOf('print'), 'Print');
-    assert.equal(contentOf('download-html'), 'Download report (HTML)');
-    assert.equal(contentOf('download-csv'), 'Download lineage (CSV)');
+    for (const label of ['Print', 'Download report (HTML)', 'Download lineage (CSV)', 'Download lineage graph (HTML)']) {
+      assert.ok(!shown.includes(label), label);
+    }
   });
 
-  test('the layout runs top to bottom: heading, form, status line, report, earlier reports', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the layout runs from heading to form to status line without an earlier reports section', () => {
     const order = ['company-search', 'company-matches', 'form-10-K', 'form-10-Q', 'period', 'question', 'ask',
-                   'model-line', 'status', 'report', 'records'];
+                   'model-line', 'status'];
+    assert.ok(!shownText(html()).includes('Earlier reports'));
     const positions = order.map((id) => byId(id).index);
     assert.deepEqual([...positions].sort((a, b) => a - b), positions, order.join(' < '));
     const heading = startTags(html()).find((tag) => tag.name === 'h1');
@@ -645,7 +654,8 @@ describe('index.html (PG3)', () => {
     for (const [, target] of css.matchAll(/url\(\s*["']?([^"')]*)/gi)) assert.match(target, /^data:/i, target);
   });
 
-  test('DELIBERATE PIN: no address of another host; every src and href has no scheme and no host (passes today)', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask page uses local addresses and omits the report and records elements', () => {
     const tags = startTags(html());
     for (const tag of tags) {
       for (const name of ['src', 'href', 'action', 'formaction', 'poster', 'data', 'srcset', 'ping', 'manifest']) {
@@ -670,9 +680,9 @@ describe('index.html (PG3)', () => {
     const app = tags.filter((tag) => tag.name === 'script' && /(^|\/)app\.js$/.test(tag.attributes.src ?? ''));
     assert.equal(app.length, 1);
     assert.equal(app[0].attributes.type, 'module');
-    // The two ids of S1 that the page keeps.
-    assert.equal(tags.filter((tag) => tag.attributes.id === 'report').length, 1);
-    assert.equal(tags.filter((tag) => tag.attributes.id === 'records').length, 1);
+    for (const id of ['report', 'records']) {
+      assert.ok(!tags.some((tag) => tag.attributes.id === id), id);
+    }
   });
 });
 
@@ -712,9 +722,10 @@ describe('app.js (PG4)', () => {
     assert.ok(imports().some((entry) => entry.from.endsWith('page.mjs')));
   });
 
-  test('it imports page.mjs and report/render.mjs, by relative address, and nothing else', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script imports only ./page.mjs', () => {
     const found = imports();
-    assert.deepEqual([...new Set(found.map((entry) => entry.from))].sort(), ['./page.mjs', './report/render.mjs']);
+    assert.deepEqual([...new Set(found.map((entry) => entry.from))], ['./page.mjs']);
     assert.doesNotMatch(source(), /\bimport\s*\(/, 'no dynamic import');
     assert.doesNotMatch(source(), /^\s*import\s*['"]/m, 'no import for effect');
   });
@@ -725,33 +736,34 @@ describe('app.js (PG4)', () => {
     }
   });
 
-  test('it shows renderBody, and saves renderDocument and lineageCsv', () => {
-    for (const name of ['renderBody', 'renderDocument', 'lineageCsv']) {
-      assert.equal(uses('report/render.mjs', name), true, name);
-    }
-    assert.equal(uses('report/render.mjs', 'renderReport'), false, 'the linked report replaces the plain one');
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script never calls renderBody, renderDocument or lineageCsv', () => {
+    assert.doesNotMatch(source(), /\b(?:renderBody|renderDocument|lineageCsv)\s*\(/, 'report renderer call');
   });
 
-  test('it asks for the companies, the options, the question, its state, the record, the saved records and the theme', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('it requests companies, options and ask state without loading records or a report theme', () => {
     const text = source();
-    for (const path of ['/api/companies', '/api/options', '/api/ask', '/api/record/', '/api/records',
-                        '/report/themes/eliza.json', '/report/theme.json']) {
+    for (const path of ['/api/companies', '/api/options', '/api/ask']) {
       assert.ok(text.includes(path), path);
     }
     assert.match(text, /['"`]\/api\/ask\/(\$\{|['"`])/, 'the state of a question is read from /api/ask/<id>');
     assert.match(text, /method\s*:\s*['"]POST['"]/);
     assert.match(text, /['"]Content-Type['"]\s*:\s*['"]application\/json['"]/i);
     assert.match(text, /JSON\s*\.\s*stringify\s*\(/);
-    assert.ok(text.indexOf('/report/themes/eliza.json') < text.indexOf('/report/theme.json'), 'eliza first, then the default');
+    for (const path of ['/api/record/', '/api/records', '/report/themes/eliza.json', '/report/theme.json']) {
+      assert.ok(!text.includes(path), path);
+    }
   });
 
-  test('a path it names begins /api/ or /report/, or is the page\'s own address', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script names local API paths or the relative report address', () => {
     const text = source();
     assert.match(text, /\bfetch\s*\(/);
-    const paths = [...text.matchAll(/(['"`])(\/(?!\/)[^'"`\s]*)/g)].map((match) => match[2]);
-    assert.ok(paths.length >= 7);
+    const paths = [...text.matchAll(/['"`]((?:\/(?!\/)|report\.html)[^'"`\s]*)/g)].map((match) => match[1]);
+    assert.ok(paths.length >= 4);
     for (const path of paths) {
-      assert.match(path, /^\/(api\/|report\/|\?id=|$)/, path);
+      assert.match(path, /^(?:\/api\/|report\.html\?id=)/, path);
     }
   });
 
@@ -785,16 +797,11 @@ describe('app.js (PG4)', () => {
     assert.doesNotMatch(text, /\bfetch\s*\.\s*(call|apply|bind)\b|\[\s*['"`]fetch['"`]\s*\]|=\s*fetch\s*[;,\n)]/);
   });
 
-  test('served text reaches the page as text: only renderBody\'s output is ever set as markup', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script displays served text without assigning markup', () => {
     const text = source();
-    const set = [...text.matchAll(/\.\s*innerHTML\s*([-+*/%&|^]?=)(?!=)\s*([^;\n]*)/g)];
-    assert.ok(set.length >= 1, 'the report is shown');
-    for (const [whole, operator, value] of set) {
-      assert.equal(operator, '=', whole);
-      assert.match(value, /^(?:[\w$]+\s*\.\s*)?renderBody\s*\([^()]*\)\s*$|^(''|""|``)\s*$/, whole);
-    }
+    assert.doesNotMatch(text, /(?:\.\s*innerHTML\b|\[\s*['"`]innerHTML['"`]\s*\])\s*[-+*/%&|^?]*=(?!=)/, 'innerHTML assignment');
     assert.doesNotMatch(text, /\bouterHTML\b|\binsertAdjacentHTML\b|\bDOMParser\b|\bcreateContextualFragment\b|\bsrcdoc\b|\bsetHTML\w*\b/);
-    // The page shows what the renderer made of the record, and nothing of its own from the raw reply.
     assert.doesNotMatch(text, /\.\s*reply\b|\.\s*rejected\b|\[\s*['"`](reply|rejected)['"`]\s*\]/);
     assert.match(text, /\.\s*textContent\s*=/);
   });
@@ -809,15 +816,12 @@ describe('app.js (PG4)', () => {
     assert.doesNotMatch(text, /^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=\s*crypto\s*\.\s*randomUUID\s*\(\s*\)/m);
   });
 
-  test('the files saved are what renderDocument and lineageCsv return', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script creates no Blobs or downloads', () => {
     const text = source();
-    assert.match(text, /(?<![\w$])lineageCsv\s*\(/);
-    assert.match(text, /(?<![\w$])renderDocument\s*\(/);
-    // Neither is called and thrown away: each call stands inside a larger expression or is kept.
-    assert.doesNotMatch(text, /^\s*(?:[\w$]+\s*\.\s*)?(lineageCsv|renderDocument)\s*\([^;\n]*\)\s*;?\s*$/m);
-    assert.doesNotMatch(text, /\bvoid\s+(?:[\w$]+\s*\.\s*)?(lineageCsv|renderDocument)\s*\(/);
-    // The CSV is not put together here: no comma-joined row and no line ending written by hand.
-    assert.doesNotMatch(text, /\.join\s*\(\s*['"`],['"`]\s*\)|\\r\\n/);
+    assert.doesNotMatch(text, /\bnew\s+Blob\b/, 'Blob construction');
+    assert.doesNotMatch(text, /\bcreateObjectURL\s*\(/, 'object URL creation');
+    assert.doesNotMatch(text, /\bdownload\s*\(|\.\s*download\s*=|\bsetAttribute\s*\(\s*['"`]download['"`]/, 'file download');
   });
 
   test('the model line is written by the script, from the model of /api/options', () => {
@@ -842,22 +846,19 @@ describe('app.js (PG4)', () => {
     assert.match(source(), /(?<![\w.])(1500|1_500|1\.5e3|1\.5\s*\*\s*1000|1000\s*\*\s*1\.5)(?![\w.])/);
   });
 
-  test('it sets and reads /?id=', () => {
-    const text = source();
-    assert.match(text, /\/\?id=/);
-    assert.match(text, /\bhistory\s*\.\s*(pushState|replaceState)\s*\(/);
-    assert.match(text, /\blocation\s*\.\s*(search|href)\b|\bsearchParams\b/);
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('it navigates with location.assign(reportAddress(id))', async () => {
+    assert.match(source(), /\blocation\s*\.\s*assign\s*\(\s*reportAddress\s*\(\s*(?:[\w$]+\s*\.\s*question_id|[\w$]+)\s*\)\s*\)/);
+    assert.ok(uses('page.mjs', 'reportAddress'), 'reportAddress comes from page.mjs');
+    const {reportAddress} = await page();
+    assert.equal(reportAddress('q a/b'), 'report.html?id=q%20a%2Fb');
   });
 
-  test('Print, Download report (HTML) and Download lineage (CSV)', () => {
+  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
+  test('the ask script uses the ask and status elements and omits report controls', () => {
     const text = source();
-    assert.match(text, /\bprint\s*\(\s*\)/);
-    assert.match(text, /\bnew\s+Blob\s*\(/);
-    assert.match(text, /filing-report-/);
-    assert.match(text, /\.html\b/);
-    assert.match(text, /lineage-/);
-    assert.match(text, /\.csv\b/);
-    for (const id of ['print', 'download-html', 'download-csv', 'ask', 'status', 'report']) {
+    assert.doesNotMatch(text, /['"`]#?(?:print|download-[\w-]*|report|records|resolved|resolved-chips)['"`]/);
+    for (const id of ['ask', 'status']) {
       assert.match(text, new RegExp(`['"\`#]${id}['"\`]`), `the element "${id}" is used`);
     }
   });
