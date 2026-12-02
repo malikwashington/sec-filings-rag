@@ -101,7 +101,12 @@ def _serve_mcp(args) -> int:
                 "index_sha256": index.fingerprint(args.index) if args.index is not None else None,
             }
         print(canonical(report).decode("utf-8"), flush=True)
-        uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+        search_index = getattr(getattr(app, "state", None), "search_index", None)
+        try:
+            uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+        finally:
+            if search_index is not None:
+                search_index.close()
     except index.IndexMismatch as exc:
         print(f"index mismatch: {exc.reason}", file=sys.stderr)
         return 1
