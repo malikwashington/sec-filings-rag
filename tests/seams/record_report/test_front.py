@@ -99,7 +99,11 @@ class RecordReportFrontTests(unittest.TestCase):
                 "ok", None, entries, evidence, checked, db, now,
             )
             expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
-            assert_key_structure(self, actual, expected)
+            for row in expected["ledger"]:   # RD10 (F107.1): the fixture was made before it
+                row["index_sha256"] = None
+            self.assertEqual(set(actual), set(expected) | {"provenance"})
+            assert_key_structure(self, {key: actual[key] for key in expected}, expected)
+            self.assertEqual(set(actual["provenance"]), {"v", "setup", "sources"})
             self.assertEqual([entry["reason"] for entry in actual["rejected"]],
                              [entry["reason"] for entry in expected["rejected"]])
             self.assertEqual(actual["record_version"], 1)
@@ -123,6 +127,7 @@ class RecordReportFrontTests(unittest.TestCase):
             self.assertEqual(actual["created"], "2026-11-30T19:00:00Z")
             self.assertEqual([entry["matched"] for entry in actual["ledger"]], [True, True])
             self.assertEqual(actual["sections"][0]["blocks"][0]["parts"][1]["rendered"]["value"], "120")
+            self.assertEqual(actual["sections"][0]["blocks"][0]["parts"][1]["rendered"]["label"], "Revenue")
             self.assertNotIn("secret-key", json.dumps(actual))
 
 

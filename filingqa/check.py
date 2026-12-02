@@ -1,4 +1,7 @@
 import re
+from decimal import Decimal
+
+from filingqa import calc
 
 
 def validate_reply(reply: object) -> bool:
@@ -65,6 +68,32 @@ def validate_reply(reply: object) -> bool:
     return True
 
 
+_CALC_FIELDS = {
+    "kind", "handle", "ticker", "metric", "span", "period_start", "period_end",
+    "unit", "value", "rule", "version", "places", "accession", "filed", "inputs",
+}
+_DECIMAL_VALUE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
+
+
+def _calculation_matches(handle: str, item: dict) -> bool:
+    try:
+        if not isinstance(item, dict) or item.keys() != _CALC_FIELDS:
+            return False
+        if item["kind"] != "evidence" or item["handle"] != handle:
+            return False
+        value = item["value"]
+        if not isinstance(value, str) or not _DECIMAL_VALUE.fullmatch(value):
+            return False
+        recomputed = calc.recompute(item)
+        return (
+            recomputed is not None
+            and Decimal(value) == Decimal(recomputed)
+            and calc.calc_id(item) == handle
+        )
+    except Exception:
+        return False
+
+
 def _reference_reason(claim: dict, evidence: dict[str, dict]) -> str | None:
     references = [part for part in claim["parts"] if "ref" in part]
     if not references:
@@ -81,6 +110,11 @@ def _reference_reason(claim: dict, evidence: dict[str, dict]) -> str | None:
         served_start, served_end = map(int, interval.groups())
         if not served_start <= part["start"] < part["end"] <= served_end:
             return "interval_outside_served"
+
+    for part in references:
+        handle = part["ref"]
+        if handle.startswith("C-") and not _calculation_matches(handle, evidence[handle]):
+            return "calculation_mismatch"
 
     return None
 

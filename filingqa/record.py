@@ -1,14 +1,16 @@
 import hashlib
 import json
+import math
 import os
 from collections.abc import Sequence
+from copy import deepcopy
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote as url_quote
 
-from filingqa import canonical
+from filingqa import canonical, facts, meaning, provenance
 from filingqa.tools import Scope
 
 
@@ -18,6 +20,16 @@ def _sec_url(url: str | None) -> str | None:
 
 def render_fact(db, item) -> dict:
     accession = item["accession"]
+    handle = item["handle"]
+    metrics = facts.load_metrics(Path(facts.__file__).with_name("resources") / "metrics.json")
+    definition = metrics.get(item["metric"], {})
+    ordinal = printed_label = None
+    if "label" in definition:
+        verdict = meaning.check(db, definition, handle)
+        if verdict["ok"]:
+            ordinal = verdict["ordinal"]
+            printed_label = verdict["label"]
+
     company, sec_url, block, row, position, cell_text, figure_count = db.execute(
         """
         SELECT filing.ticker, filing.sec_url, cell.block, cell.row, cell.position,
@@ -30,11 +42,11 @@ def render_fact(db, item) -> dict:
         JOIN filing ON filing.accession = figure.accession
         LEFT JOIN cell ON cell.accession = figure.accession AND cell.block = figure.block
                       AND cell.row = figure.row AND cell.position = figure.position
-        WHERE fact_figure.fact_id = ?
+        WHERE fact_figure.fact_id = ? AND (? IS NULL OR fact_figure.ordinal = ?)
         ORDER BY fact_figure.ordinal
         LIMIT 1
         """,
-        (accession, item["handle"]),
+        (accession, handle, ordinal, ordinal),
     ).fetchone()
 
     value = Decimal(item["value"])
@@ -74,6 +86,70 @@ def render_fact(db, item) -> dict:
         "filed": item["filed"],
         "sec_url": _sec_url(sec_url),
         "location": {"block": block, "row": row, "position": position} if position is not None else None,
+        "label": printed_label,
+    }
+
+
+def render_calc(db, item) -> dict:
+    accession = item["accession"]
+    sec_url, = db.execute(
+        "SELECT sec_url FROM filing WHERE accession = ?", (accession,),
+    ).fetchone()
+    value = Decimal(item["value"])
+    if item["unit"] == "ratio":
+        sign, digits, exponent = value.as_tuple()
+        percentage = Decimal((sign, digits, exponent + 2))
+        with localcontext(rounding=ROUND_HALF_EVEN):
+            display = f"{percentage:.1f}%"
+    else:
+        display = format(value, ",f")
+
+    inputs = []
+    for entry in item["inputs"]:
+        fact = db.execute(
+            """
+            SELECT fact.accession, fact.name, fact.span, fact.unit_label, fact.period_start,
+                   fact.period_end, fact.value, filing.ticker, filing.filed
+            FROM fact
+            JOIN filing ON filing.accession = fact.accession
+            WHERE fact.fact_id = ?
+            """,
+            (entry["handle"],),
+        ).fetchone()
+        rendered = None
+        if fact is not None:
+            source, tag, span, unit, start, end, stored_value, ticker, filed = fact
+            if stored_value is not None and Decimal(stored_value) == Decimal(entry["value"]):
+                rendered = render_fact(db, {
+                    "handle": entry["handle"],
+                    "accession": source,
+                    "tag": tag,
+                    "span": span,
+                    "unit": unit,
+                    "period_start": start,
+                    "period_end": end,
+                    "value": stored_value,
+                    "ticker": ticker,
+                    "filed": filed,
+                    "metric": entry["metric"],
+                })
+        inputs.append({"role": entry["role"], "metric": entry["metric"], "rendered": rendered})
+
+    return {
+        "kind": "calc",
+        "value": item["value"],
+        "unit": item["unit"],
+        "display": display,
+        "company": item["ticker"],
+        "metric": item["metric"],
+        "rule": item["rule"],
+        "places": item["places"],
+        "period_start": item["period_start"],
+        "period_end": item["period_end"],
+        "accession": accession,
+        "filed": item["filed"],
+        "sec_url": _sec_url(sec_url),
+        "inputs": inputs,
     }
 
 
@@ -151,10 +227,31 @@ def extract_reply(provider_response: dict | None) -> object | None:
         return None
 
 
+def _is_json_value(value: object) -> bool:
+    value_type = type(value)
+    if value_type is dict:
+        return all(type(key) is str and _is_json_value(item) for key, item in value.items())
+    if value_type is list:
+        return all(_is_json_value(item) for item in value)
+    if value_type is float:
+        return math.isfinite(value)
+    return value is None or value_type in (str, bool, int)
+
+
+def _copy_usage(usage: object) -> dict | None:
+    try:
+        if type(usage) is dict and _is_json_value(usage):
+            canonical(usage)
+            return deepcopy(usage)
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
-                 db, now: datetime) -> dict:
+                 db, now: datetime, *, setup=None, fetch_times=None) -> dict:
     wording = {
         "no evidence served": "No evidence was found for this.",
         "company not in corpus": "That company is not in the filings available.",
@@ -193,14 +290,33 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         except (ValueError, RecursionError):
             continue
 
+    ordered_entries = sorted(entries, key=lambda entry: entry["sequence"])
     ledger = [
         {
             **{field: entry[field] for field in ledger_fields},
+            "index_sha256": entry.get("index_sha256"),
             "matched": entry["disposition"] == "served"
             and (entry["call_id"], entry["payload_sha256"]) in received,
         }
-        for entry in sorted(entries, key=lambda entry: entry["sequence"])
+        for entry in ordered_entries
     ]
+    unavailable = []
+    if status != "failed":
+        fields = ("ticker", "metric", "span", "period_end", "status")
+        seen = set()
+        for entry, receipt in zip(ordered_entries, ledger):
+            if not receipt["matched"] or entry["tool"] != "get_facts":
+                continue
+            for item in json.loads(entry["payload"])["items"]:
+                if item["kind"] != "status" or item["period_end"] is None:
+                    continue
+                key = tuple(item[field] for field in fields)
+                if key not in seen:
+                    seen.add(key)
+                    unavailable.append({
+                        **{field: item[field] for field in fields},
+                        "sequence": entry["sequence"],
+                    })
     recorded = [datetime.fromisoformat(entry["recorded"]) for entry in entries if entry["recorded"]]
     seconds = 0.0
     if recorded:
@@ -223,6 +339,8 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
                         item = evidence[handle]
                         if handle.startswith("F-"):
                             rendered_part["rendered"] = render_fact(db, item)
+                        elif handle.startswith("C-"):
+                            rendered_part["rendered"] = render_calc(db, item)
                         else:
                             rendered_part["rendered"] = render_text(
                                 db, item, part.get("start"), part.get("end"),
@@ -244,6 +362,13 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
                 if raw_key is not None:
                     key_sha256 = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
                     break
+
+    if setup is None:
+        setup = {
+            "fingerprint": None,
+            "parts": {},
+            "errors": {"setup": "not given to build_record"},
+        }
 
     return {
         "record_version": 1,
@@ -267,12 +392,18 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             "provider_calls", 1 if provider_response is not None or status == "failed" else 0,
         ),
         "seconds": seconds,
-        "tokens": response.get("usage"),
+        "tokens": _copy_usage(response.get("usage")),
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,
         "rejected": rejected,
         "not_found": not_found,
+        "unavailable": unavailable,
+        "provenance": {
+            "v": 1,
+            "setup": setup,
+            "sources": provenance.sources(db, sections, fetch_times),
+        },
     }
 
 

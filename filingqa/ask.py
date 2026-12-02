@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from . import check, receipt, record, store
+from . import check, provenance, receipt, record, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -142,6 +142,9 @@ def ask(
 
     question_id = None
     store_sha256 = None
+    request = None
+    asker = None
+    question_setup = None
     provider_calls = 0
     response = None
     failure = None
@@ -154,12 +157,37 @@ def ask(
         "key_sha256": None,
     }
 
+    def read_asker_parts(request):
+        try:
+            return provenance.asker_parts(settings, request, store_sha256)
+        except Exception:
+            return None
+
     def build_final(provider_response, evidence, checked, db):
+        nonlocal question_setup
+        if question_setup is None:
+            asking_parts = read_asker_parts(None) if request is None else asker
+            try:
+                server_setups = ledger.server_setups(question_id)
+            except Exception:
+                server_setups = None
+            if asking_parts is not None:
+                try:
+                    question_setup = provenance.setup(asking_parts, server_setups)
+                except Exception:
+                    pass
+            if question_setup is None:
+                question_setup = {
+                    "fingerprint": None,
+                    "parts": {},
+                    "errors": {"setup": "could not compute the question setup"},
+                }
         return record.build_record(
             question, question_id, scope,
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
             provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
+            setup=question_setup, fetch_times=None,
         )
 
     def rebuild_after_persistence_error():
@@ -191,13 +219,22 @@ def ask(
             "sections": [],
             "rejected": [],
             "not_found": [],
+            "unavailable": [],
+            "provenance": None,
         }
         ledger.store_record(submission_id, minimal)
         return minimal
 
+    fingerprint = settings.get("fingerprint")
+
+    def fingerprint_store():
+        if fingerprint is None:
+            return store.fingerprint(store_path)
+        return fingerprint(store_path)
+
     try:
         try:
-            store_sha256 = store.fingerprint(store_path)
+            store_sha256 = fingerprint_store()
         except OSError:
             pass
 
@@ -221,8 +258,14 @@ def ask(
                 settings.get("key_ttl_seconds", 300),
                 now(),
             )
+            provider_input = question
+            if settings.get("scope_in_input") is True:
+                provider_input += (
+                    f"\n\nCompanies in scope: {', '.join(scope.tickers)}."
+                    f"\nForms in scope: {', '.join(scope.forms)}."
+                )
             request = build_request(
-                question,
+                provider_input,
                 settings.get("instructions", DEFAULT_INSTRUCTIONS),
                 mcp_url,
                 bearer_token,
@@ -231,6 +274,7 @@ def ask(
                 settings.get("reply_schema", DEFAULT_REPLY_SCHEMA),
                 model=settings.get("model"),
             )
+            asker = read_asker_parts(request)
             record_request = dict(
                 request,
                 **record_request,
@@ -268,9 +312,9 @@ def ask(
                     failure = "store_unavailable"
                 else:
                     try:
-                        current_sha256 = store.fingerprint(store_path)
+                        current_sha256 = fingerprint_store()
                         db = stack.enter_context(closing(store.open_store(store_path)))
-                        after_open_sha256 = store.fingerprint(store_path)
+                        after_open_sha256 = fingerprint_store()
                         tables = {name for (name,) in db.execute(
                             "SELECT name FROM sqlite_schema WHERE type = 'table'"
                         )}

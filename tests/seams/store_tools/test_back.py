@@ -78,7 +78,7 @@ class ToolsBackTests(unittest.TestCase):
             result = tools.call(db, tools.Scope(("NVDA",), ("10-K",)), "get_facts",
                                 {"tickers": ["NVDA"], "metric": "revenue", "span": "year",
                                  "period_end": "2026-01-25"}, "conflict-back")
-            self.assertEqual(result, {"items": [{"kind": "status", "status": "no tag found", "ticker": "NVDA",
+            self.assertEqual(result, {"items": [{"kind": "status", "status": "conflict", "ticker": "NVDA",
                                                   "metric": "revenue", "span": "year", "period_end": "2026-01-25"}],
                                       "left_out": None})
             self.assertEqual(tools.handles(result), [])

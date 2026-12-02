@@ -76,6 +76,8 @@ class Ledger:
                     store_sha256 TEXT,
                     admitted TEXT NOT NULL,
                     recorded TEXT,
+                    index_sha256 TEXT,
+                    server_setup TEXT,
                     UNIQUE (question_id, sequence)
                 );
                 CREATE TABLE IF NOT EXISTS payloads (
@@ -99,6 +101,10 @@ class Ledger:
             """)
             if not any(row[1] == "binding_sha256" for row in db.execute("PRAGMA table_info(submissions)")):
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
+            if not any(row[1] == "index_sha256" for row in db.execute("PRAGMA table_info(calls)")):
+                db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
+            if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
+                db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
@@ -256,8 +262,33 @@ class Ledger:
             )
         return call_id, allowance
 
+    def note_server_setup(self, call_id: str, setup: dict) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            cursor = db.execute(
+                "UPDATE calls SET server_setup = ? WHERE call_id = ?",
+                (canonical(setup).decode("utf-8"), call_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("Unknown call id")
+
+    def server_setups(self, question_id: str) -> list:
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT server_setup FROM calls WHERE question_id = ? ORDER BY sequence",
+                (question_id,),
+            )
+            setups = []
+            for (note,) in rows:
+                setup = None
+                if note is not None:
+                    setup = json.loads(note)
+                    if not isinstance(setup, dict):
+                        raise ValueError("Stored server setup must be a JSON object")
+                setups.append(setup)
+        return setups
+
     def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
-               store_sha256: str, now: datetime) -> None:
+               store_sha256: str, now: datetime, index_sha256: str | None = None) -> None:
         if disposition not in ("served", "error", "refused", "cancelled"):
             raise ValueError("Invalid disposition")
 
@@ -295,10 +326,12 @@ class Ledger:
             db.execute(
                 """
                 UPDATE calls
-                SET disposition = ?, payload_sha256 = ?, handles = ?, store_sha256 = ?, recorded = ?
+                SET disposition = ?, payload_sha256 = ?, handles = ?, store_sha256 = ?,
+                    recorded = ?, index_sha256 = ?
                 WHERE call_id = ?
                 """,
-                (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(), call_id),
+                (disposition, payload_sha256, handles_json, store_sha256, now.isoformat(),
+                 index_sha256, call_id),
             )
 
     def scope_of(self, key: str) -> Scope:
@@ -348,7 +381,7 @@ class Ledger:
                     """
                     SELECT c.question_id, c.call_id, c.sequence, c.tool, c.arguments,
                            c.disposition, c.payload_sha256, p.payload, c.handles,
-                           c.store_sha256, c.admitted, c.recorded
+                           c.store_sha256, c.admitted, c.recorded, c.index_sha256
                     FROM calls AS c
                     LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
                     WHERE c.question_id = ?
@@ -375,6 +408,19 @@ class Ledger:
                 (submission_id, digest),
             )
             return cursor.rowcount == 1
+
+    def is_reserved(self, submission_id: str) -> bool:
+        if not isinstance(submission_id, str):
+            return False
+        try:
+            uri = Path(self.path).absolute().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                row = db.execute(
+                    "SELECT 1 FROM submissions WHERE submission_id = ?", (submission_id,),
+                ).fetchone()
+        except (sqlite3.Error, OSError, ValueError):
+            return False
+        return row is not None
 
     def submission_matches(self, submission_id: str, question: str, scope: Scope) -> bool:
         digest = _submission_digest(question, scope)

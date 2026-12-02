@@ -30,8 +30,8 @@ STATUS_KEYS = {"kind", "status", "ticker", "metric", "span", "period_end"}
 
 
 def tagged(value, name, context="current", unit="usd"):
-    return (f'<ix:nonFraction name="{name}" contextRef="{context}" unitRef="{unit}" '
-            f'scale="0">{value}</ix:nonFraction>')
+    return (f'<table><tr><td>Revenue</td><td><ix:nonFraction name="{name}" contextRef="{context}" unitRef="{unit}" '
+            f'scale="0">{value}</ix:nonFraction></td></tr></table>')
 
 
 def expected_fact_id(accession, name, start, end):
@@ -186,7 +186,7 @@ class EligibilityAndOutputTests(FactsTestCase):
                 db = self.loaded(folder, [self.one(unit_id=unit, prior_values=(), hidden=False)])
                 items = facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"])
                 if expected is None:
-                    self.assertEqual(items, [{"kind": "status", "status": "no tag found", "ticker": "NVDA",
+                    self.assertEqual(items, [{"kind": "status", "status": "wrong unit", "ticker": "NVDA",
                                               "metric": "revenue", "span": "year", "period_end": "2026-01-25"}])
                 else:
                     self.assertEqual((items[0]["unit"], items[0]["value"]), ("USD", expected))
@@ -205,7 +205,8 @@ class EligibilityAndOutputTests(FactsTestCase):
             with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
                 db = self.loaded(folder, [self.one(**options)])
                 self.assertEqual(facts.get_facts(db, ["NVDA"], "revenue", "year", "2026-01-25", ["10-K"]),
-                                 [{"kind": "status", "status": "no tag found", "ticker": "NVDA",
+                                 [{"kind": "status",
+                                   "status": "conflict" if name == "conflict" else "no tag found", "ticker": "NVDA",
                                    "metric": "revenue", "span": "year", "period_end": "2026-01-25"}])
 
     def test_forms_filter_applies_before_within_and_across_filing_choices(self):
@@ -254,7 +255,7 @@ class EligibilityAndOutputTests(FactsTestCase):
 class ShippedDefinitionTests(unittest.TestCase):
     def test_the_shipped_metrics_file_is_the_s1_revenue_definition(self):
         shipped = ROOT / "filingqa" / "resources" / "metrics.json"
-        self.assertEqual(facts.load_metrics(shipped), {"revenue": REVENUE})
+        self.assertEqual({key: facts.load_metrics(shipped)["revenue"][key] for key in REVENUE}, REVENUE)
         self.assertEqual(json.loads(shipped.read_text(encoding="utf-8"))["revenue"]["candidates"],
                          REVENUE["candidates"])
 

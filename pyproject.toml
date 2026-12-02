@@ -8,7 +8,7 @@ version = "0.0.0"
 # The page readings depend on this interpreter's html.parser (review 05, A10),
 # so the version is exact. The pins in audit/ were made with 3.14.8.
 requires-python = "==3.14.8"
-dependencies = ["mcp==2.3.0"]
+dependencies = ["mcp==2.3.0", "numpy==2.5.5"]
 
 [project.scripts]
 filingqa = "filingqa.cli:main"

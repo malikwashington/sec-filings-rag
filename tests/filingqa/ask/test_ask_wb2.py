@@ -56,13 +56,14 @@ RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
+    "unavailable", "provenance",
 }
 # 10.5: what the minimal final record carries; the lists are empty and every other key is null.
 MINIMAL_CARRIED = {
     "record_version", "question_id", "submission_id", "question", "scope", "created", "status",
     "failure", "provider_calls", "store_sha256",
 }
-MINIMAL_LISTS = {"ledger", "sections", "rejected", "not_found"}
+MINIMAL_LISTS = {"ledger", "sections", "rejected", "not_found", "unavailable"}
 MINIMAL_NULL = RECORD_KEYS - MINIMAL_CARRIED - MINIMAL_LISTS
 # Store B is store A with one word of the prose replaced by another of the same length, so a
 # text handle served from A names an interval that exists in B and reads differently there.

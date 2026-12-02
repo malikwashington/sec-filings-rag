@@ -4,12 +4,105 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Filing QA</title>
+  <style>
+    body {
+      max-width: 70rem;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      color: #17232e;
+      background: #f6f8fa;
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    form {
+      padding: 1rem;
+      border: 1px solid #bfcbd5;
+      border-radius: .5rem;
+      background: white;
+    }
+    fieldset {
+      min-width: 0;
+      margin: 0 0 1rem;
+      padding: .5rem .75rem;
+      border: 1px solid #bfcbd5;
+    }
+    legend, .field-label { font-weight: 600; }
+    .field-label { display: block; }
+    input, select, textarea, button { font: inherit; }
+    input[type="search"], input[type="text"], textarea, select {
+      box-sizing: border-box;
+      width: 100%;
+      padding: .4rem .5rem;
+    }
+    button { padding: .35rem .75rem; }
+    textarea { resize: vertical; }
+    .question-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+      gap: .75rem;
+      margin: 1rem 0;
+    }
+    #company-matches {
+      max-height: 12rem;
+      overflow-y: auto;
+    }
+    #company-matches label { display: block; }
+    #company-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem;
+    }
+    #company-chips button { border-radius: 1rem; }
+    #report { overflow-wrap: anywhere; }
+    @media print {
+      body { margin: 0; padding: 0; background: white; }
+      body > :not(#report) { display: none; }
+    }
+  </style>
 </head>
 <body>
   <h1>Filing QA</h1>
-  <label for="records">Record</label>
-  <select id="records"></select>
+  <form hidden>
+    <fieldset>
+      <legend>Companies</legend>
+      <label class="field-label" for="company-search">Search by name or ticker</label>
+      <input id="company-search" type="search" autocomplete="off">
+      <div id="company-matches"></div>
+      <div id="company-count" role="status"></div>
+      <div id="company-chips"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Filings</legend>
+      <label><input id="form-10-K" type="checkbox" value="10-K" checked> Annual reports (10-K)</label>
+      <label><input id="form-10-Q" type="checkbox" value="10-Q"> Quarterly reports (10-Q)</label>
+    </fieldset>
+    <label class="field-label" for="period">Period (optional)</label>
+    <input id="period" type="text" placeholder="for example: fiscal 2025" aria-describedby="period-hint">
+    <small id="period-hint">A hint for the search. It does not filter the filings.</small>
+    <div class="question-fields">
+      <div>
+        <label class="field-label" for="question">Question</label>
+        <textarea id="question" rows="4" aria-describedby="question-count"></textarea>
+        <small id="question-count">0 / 500</small>
+      </div>
+      <div>
+        <label class="field-label" for="examples">Or pick an example</label>
+        <select id="examples"><option value="">Choose an example</option></select>
+      </div>
+    </div>
+    <button id="ask" type="submit" disabled>Ask</button>
+    <p id="model-line"></p>
+  </form>
+  <p id="status" role="status"></p>
+  <div>
+    <button id="print" type="button" hidden>Print</button>
+    <button id="download-html" type="button" hidden>Download report (HTML)</button>
+    <button id="download-csv" type="button" hidden>Download lineage (CSV)</button>
+  </div>
   <main id="report"></main>
-  <script type="module" src="/app.js"></script>
+  <section>
+    <label class="field-label" for="records">Earlier reports</label>
+    <select id="records"></select>
+  </section>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

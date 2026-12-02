@@ -146,6 +146,7 @@ class ReplyRecordCrossingTests(unittest.TestCase):
                 "filed": "2026-02-25",
                 "sec_url": f"https://www.sec.gov/Archives/edgar/data/1045810/{ACC1.replace('-', '')}/filing.htm",
                 "location": {"block": 1, "row": 2, "position": 1},
+                "label": "Revenue",
             })
             records = Path(folder) / "records"
             records.mkdir()

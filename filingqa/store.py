@@ -4,12 +4,14 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Sequence
+import zlib
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
 from filingqa import canonical, search
 from filingqa.units import read_units
@@ -19,8 +21,55 @@ import check_extraction
 import page_truth
 
 
+def use_root(root: Path) -> None:
+    catalog = root / "data" / "catalog.sqlite"
+    if not catalog.is_file():
+        raise ValueError(f"no catalog under {root}")
+
+    audit = root / "audit"
+    check_extraction.ROOT = root
+    check_extraction.CATALOG = catalog
+    check_extraction.AUDIT = audit / "check_extraction"
+    check_extraction.PINS = audit / "page_readings.jsonl"
+    check_extraction.PIN_LOG = audit / "pins.jsonl"
+
+
+def select_accessions(tickers: Sequence[str] | None = None) -> list[str]:
+    if tickers is not None and not tickers:
+        raise ValueError("no tickers")
+
+    _, candidates = check_extraction.expected_accessions()
+    if tickers is None:
+        return sorted(candidates)
+
+    requested = set(tickers)
+    matched = set()
+    selected = []
+    with closing(open_store(check_extraction.CATALOG)) as catalog:
+        rows = catalog.execute(
+            """SELECT f.accession, c.tickers
+               FROM filings AS f JOIN companies AS c USING (cik)"""
+        )
+        for accession, company_tickers in rows:
+            if accession in candidates:
+                matches = requested.intersection(company_tickers.split(","))
+                if matches:
+                    selected.append(accession)
+                    matched.update(matches)
+
+    unknown = [ticker for ticker in tickers if ticker not in matched]
+    if unknown:
+        raise ValueError(f"unknown ticker: {', '.join(unknown)}")
+    return sorted(selected)
+
+
 def create_schema(db: sqlite3.Connection) -> None:
     statements = (
+        """CREATE TABLE company (
+            ticker TEXT NOT NULL,
+            name TEXT NOT NULL,
+            PRIMARY KEY (ticker, name)
+        )""",
         """CREATE TABLE filing (
             accession TEXT NOT NULL PRIMARY KEY,
             ticker TEXT,
@@ -95,6 +144,7 @@ def create_schema(db: sqlite3.Connection) -> None:
             value TEXT,
             conflict INTEGER
         )""",
+        "CREATE INDEX fact_by_name ON fact (name, span, period_end)",
         """CREATE TABLE fact_figure (
             fact_id TEXT NOT NULL,
             ordinal INTEGER NOT NULL,
@@ -105,8 +155,10 @@ def create_schema(db: sqlite3.Connection) -> None:
             accession TEXT NOT NULL,
             block INTEGER NOT NULL,
             start INTEGER NOT NULL,
-            end INTEGER NOT NULL
+            end INTEGER NOT NULL,
+            text_key TEXT
         )""",
+        "CREATE INDEX passage_by_key ON passage (text_key)",
         """CREATE VIRTUAL TABLE passage_fts USING fts5(passage_id UNINDEXED, text)""",
         """CREATE TABLE meta (
             key TEXT NOT NULL PRIMARY KEY,
@@ -282,6 +334,39 @@ def fingerprint(path: Path) -> str:
         return hashlib.file_digest(store_file, "sha256").hexdigest()
 
 
+_fingerprints: dict[Path, tuple[tuple[int, int, int], str]] = {}
+_fingerprint_lock = Lock()
+
+
+def _fingerprint_stamp(path: Path) -> tuple[int, int, int]:
+    status = path.stat()
+    return status.st_size, status.st_mtime_ns, status.st_ino
+
+
+def cached_fingerprint(path: str | Path) -> str:
+    absolute = Path(path).absolute()
+    with _fingerprint_lock:
+        try:
+            before = _fingerprint_stamp(absolute)
+        except OSError:
+            _fingerprints.pop(absolute, None)
+            raise
+
+        cached = _fingerprints.get(absolute)
+        if cached is not None and cached[0] == before:
+            return cached[1]
+
+        _fingerprints.pop(absolute, None)
+        value = fingerprint(absolute)
+        try:
+            after = _fingerprint_stamp(absolute)
+        except OSError:
+            return value
+        if before == after:
+            _fingerprints[absolute] = before, value
+        return value
+
+
 class LoadRefused(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -290,7 +375,7 @@ class LoadRefused(Exception):
 
 def _scan_extractions(
     extractions: Path, allow: Sequence[str]
-) -> tuple[str, dict[str, bytes], dict[str, str]]:
+) -> tuple[str, dict[str, tuple[str, bytes]], dict[str, str]]:
     if not allow:
         raise LoadRefused("empty_allowlist")
 
@@ -305,14 +390,17 @@ def _scan_extractions(
         raw = path.read_bytes()
         listing.add(accession, raw)
         if accession in allowlisted:
-            retained[accession] = raw
+            retained[accession] = (hashlib.sha256(raw).hexdigest(), zlib.compress(raw, 1))
 
     if allowlisted - retained.keys():
         raise LoadRefused("not_in_listing")
     return listing.hexdigest(), retained, catalog
 
 
-def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
+def load(
+    extractions: Path, out: Path, allow: Sequence[str],
+    progress: Callable[[int, int, str], None] | None = None,
+) -> dict:
     started = time.perf_counter()
     extractions_sha256, retained, page_paths = _scan_extractions(extractions, allow)
     try:
@@ -345,10 +433,14 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
     if run["pins_sha256"] != pins_sha256:
         raise LoadRefused("pins_changed")
 
+    company_rows = set()
     filing_rows = []
     unit_rows = []
+    accessions = tuple(retained)
+    sorted_accessions = sorted(accessions)
+    total = len(sorted_accessions)
     with closing(open_store(check_extraction.CATALOG)) as catalog:
-        for accession, raw in retained.items():
+        for accession in accessions:
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
             page_sha256 = hashlib.sha256(page).hexdigest()
             if page_sha256 != pins[accession]["page_sha256"]:
@@ -362,17 +454,19 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                     canonical(denominator).decode("utf-8"), unit.label(), int(unit.conflict),
                 ))
 
-            tickers, form, filed, period_end, is_amendment, sec_url = catalog.execute(
-                """SELECT c.tickers, f.form, f.filing_date, f.period_of_report,
+            tickers, name, form, filed, period_end, is_amendment, sec_url = catalog.execute(
+                """SELECT c.tickers, c.name, f.form, f.filing_date, f.period_of_report,
                           f.is_amendment, f.source_url
                    FROM filings AS f JOIN companies AS c USING (cik)
                    WHERE f.accession = ?""",
                 (accession,),
             ).fetchone()
             ticker = tickers.partition(",")[0]
+            if name and name.strip():
+                company_rows.add((ticker, name))
             filing_rows.append((
                 accession, ticker, form, filed, period_end, is_amendment, sec_url,
-                page_sha256, hashlib.sha256(raw).hexdigest(),
+                page_sha256, retained[accession][0],
             ))
 
     with NamedTemporaryFile(dir=out.parent, prefix=f".{out.name}.", delete=False) as temporary:
@@ -382,6 +476,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
         with closing(sqlite3.connect(store_path)) as db, db:
             db.execute("BEGIN")
             create_schema(db)
+            db.executemany("INSERT INTO company (ticker, name) VALUES (?, ?)", sorted(company_rows))
             db.executemany(
                 """INSERT INTO filing (
                        accession, ticker, form, filed, period_end, is_amendment, sec_url,
@@ -389,8 +484,8 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 filing_rows,
             )
-            for accession in sorted(retained):
-                extraction = json.loads(retained[accession])
+            for done, accession in enumerate(sorted_accessions, start=1):
+                extraction = json.loads(zlib.decompress(retained[accession][1]))
                 insert_extraction(db, accession, extraction)
                 rebuilt = rebuild(db, accession)
                 reading_sha256 = page_truth.digest(check_extraction.canonical_extraction(rebuilt))
@@ -398,13 +493,16 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
                     raise LoadRefused("digest_mismatch")
                 if rebuilt != extraction:
                     raise LoadRefused("order_mismatch")
+                del retained[accession]
+                if progress is not None:
+                    progress(done, total, accession)
 
             db.executemany(
                 """INSERT INTO unit (accession, unit_id, numerator, denominator, label, conflict)
                    VALUES (?, ?, ?, ?, ?, ?)""",
                 unit_rows,
             )
-            for accession in sorted(retained):
+            for accession in sorted_accessions:
                 derive_facts(db, accession)
 
             search.build_passages(db)
@@ -432,7 +530,7 @@ def load(extractions: Path, out: Path, allow: Sequence[str]) -> dict:
             )]
             conflicts = db.execute("SELECT COUNT(*) FROM fact WHERE conflict = 1").fetchone()[0]
 
-        units = {accession: {} for accession in retained}
+        units = {accession: {} for accession in accessions}
         for accession, unit_id, _, _, label, _ in unit_rows:
             units[accession][unit_id] = label
 

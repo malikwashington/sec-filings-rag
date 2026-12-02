@@ -1,17 +1,70 @@
 import argparse
 import json
 import os
+import re
+import sqlite3
+import subprocess
 import sys
+from contextlib import ExitStack, closing
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from filingqa import canonical, store
+from filingqa import canonical, search, store
+
+
+def _load_progress(done: int, total: int, accession: str) -> None:
+    if done % 100 == 0 or done == total:
+        print(f"loaded {done}/{total}", file=sys.stderr, flush=True)
+
+
+def _index(args) -> int:
+    from filingqa import embed, index
+
+    if not Path(args.store).is_file():
+        print(f"no store: {args.store}", file=sys.stderr)
+        return 1
+    store_path = Path(args.store)
+    out = args.out
+    had_output = out.exists()
+    if had_output and out.samefile(store_path):
+        print("index output is the store", file=sys.stderr)
+        return 1
+
+    embedded = False
+
+    def progress(done: int, total: int) -> None:
+        nonlocal embedded
+        embedded = True
+        if args.progress:
+            print(f"embedded {done}/{total}", file=sys.stderr, flush=True)
+
+    try:
+        embedder = embed.load_embedder(args.embedder)
+        report = index.build(store_path, out, embedder, batch=args.batch, progress=progress)
+    except (ValueError, RuntimeError, embed.EmbedError, OSError, sqlite3.Error, KeyboardInterrupt) as exc:
+        if not had_output and not embedded and out.is_file():
+            out.unlink()
+        print(str(exc) or "index build interrupted", file=sys.stderr)
+        return 1
+
+    print(canonical(report).decode("utf-8"))
+    return 0
 
 
 def _serve_mcp(args) -> int:
+    from filingqa import embed, index
+
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
         print("FILINGQA_TOKEN is required", file=sys.stderr)
+        return 1
+
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.index is not None and not args.index.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
         return 1
 
     try:
@@ -19,18 +72,112 @@ def _serve_mcp(args) -> int:
 
         from filingqa import server_mcp
         from filingqa.ledger import Ledger
+        from filingqa.tools import SearchSettings
 
-        app = server_mcp.build_app(args.store, Ledger(args.ledger), token)
+        search_options = {
+            name: getattr(args, name)
+            for name in ("mode", "collapse", "keep", "drop_names", "read_period")
+            if getattr(args, name) is not None
+        }
         report = {"serving": "mcp", "host": args.host, "port": args.port}
+        app_options = {}
+        if search_options or args.index is not None:
+            embedder = embed.load_embedder(args.embedder) if args.embedder is not None else None
+            settings = SearchSettings(**search_options, embedder=embedder)
+            app_options.update(settings=settings, index_path=args.index)
+        app = server_mcp.build_app(args.store, Ledger(args.ledger), token, **app_options)
+        if app_options:
+            report["search"] = {
+                "mode": settings.mode,
+                "collapse": settings.collapse,
+                "keep": settings.keep,
+                "drop_names": settings.drop_names,
+                "read_period": settings.read_period,
+                "depth": settings.depth,
+                "period_window": settings.period_window,
+                "near_share": settings.near_share,
+                "rrf_k": settings.rrf_k,
+                "embedder": embedder.name if embedder is not None else None,
+                "index_sha256": index.fingerprint(args.index) if args.index is not None else None,
+            }
         print(canonical(report).decode("utf-8"), flush=True)
-        uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+        search_index = getattr(getattr(app, "state", None), "search_index", None)
+        try:
+            uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+        finally:
+            if search_index is not None:
+                search_index.close()
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0
 
 
+_ASK_REQUIRED = ("question", "store", "ledger", "records", "mcp_url")
+
+
+def _live_ask_provider(args, api_key, tickers):
+    from filingqa import openai_provider
+
+    resources = Path(__file__).with_name("resources")
+    prices = json.loads((resources / "prices.json").read_text(encoding="utf-8"))
+    metrics = list(json.loads((resources / "metrics.json").read_text(encoding="utf-8")))
+    instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
+    suffix = "1r" if args.mode == "retrieve" else "1"
+    version = f"s4-{suffix}"
+    if version not in instructions:
+        version = f"s3-{suffix}"
+    prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
+    prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
+    settings = {
+        "instructions": prompt,
+        "instructions_version": version,
+        "reply_schema": openai_provider.live_reply_schema(),
+        "model": args.model,
+        "max_tool_calls": args.max_tool_calls,
+        "max_result_chars": args.max_result_chars,
+        "key_ttl_seconds": 300,
+        "scope_in_input": True,
+        "fingerprint": store.cached_fingerprint,
+    }
+    extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+    if not args.no_output_cap:
+        extra["max_output_tokens"] = 8000
+    settings.update(ask_mode=args.mode, provider_extra=extra.copy(), retrieve=None)
+    adapter = openai_provider.OpenAIProvider(
+        api_key, args.model, prices=prices, timeout_seconds=args.timeout,
+        transport=openai_provider.post_json, extra=extra,
+    )
+    provider = adapter
+    if args.mode == "retrieve":
+        from filingqa import retrieve_first
+
+        retrieve = {"max_calls": min(8, args.max_tool_calls), "all_words": args.all_words}
+        settings["retrieve"] = retrieve
+        provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
+    return provider, settings, adapter
+
+
 def _ask(args) -> int:
+    if (args.script is None) == (args.mode is None):
+        print("give one of --script or --mode", file=sys.stderr)
+        return 1
+
+    live = args.mode is not None
+    if live:
+        for name in (*_ASK_REQUIRED, "tickers"):
+            if getattr(args, name) is None:
+                print(f"--{name.replace('_', '-')} is required with --mode", file=sys.stderr)
+                return 1
+
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if not api_key:
+            print("OPENAI_API_KEY is required", file=sys.stderr)
+            return 1
+
     token = os.environ.get("FILINGQA_TOKEN")
     if not token:
         print("FILINGQA_TOKEN is required", file=sys.stderr)
@@ -41,27 +188,39 @@ def _ask(args) -> int:
         from filingqa.ledger import Ledger
         from filingqa.tools import Scope
 
-        script = json.loads(args.script.read_text(encoding="utf-8"))
-        result = ask.ask(
-            args.question,
-            Scope(("NVDA",), ("10-K",)),
-            args.submission_id if args.submission_id is not None else str(uuid4()),
-            standin.ScriptedProvider(script),
-            args.store,
-            Ledger(args.ledger),
-            args.records,
-            args.mcp_url,
-            token,
-            {
+        tickers = tuple(args.tickers or ("NVDA",))
+        forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
+        if live:
+            provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
+        else:
+            script = json.loads(args.script.read_text(encoding="utf-8"))
+            provider = standin.ScriptedProvider(script)
+            settings = {
                 "max_tool_calls": 8,
                 "max_result_chars": 24000,
                 "key_ttl_seconds": 300,
                 "model": "stand-in",
                 "instructions_version": "s1-1",
-            },
+                "ask_mode": "script",
+                "provider_extra": None,
+                "retrieve": None,
+            }
+        result = ask.ask(
+            args.question,
+            Scope(tickers, forms),
+            args.submission_id if args.submission_id is not None else str(uuid4()),
+            provider,
+            args.store,
+            Ledger(args.ledger),
+            args.records,
+            args.mcp_url,
+            token,
+            settings,
         )
         if result["status"] != "ok":
-            print(result.get("failure") or result["status"], file=sys.stderr)
+            failure = result.get("failure") or result["status"]
+            detail = adapter.last_error if live and failure == "provider_error" else None
+            print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
             return 1
         question_id = result["question_id"]
         report = {
@@ -70,6 +229,8 @@ def _ask(args) -> int:
             "outcome": result["outcome"],
             "record": str(args.records / f"{question_id}.json"),
         }
+        if live:
+            report["tokens"] = result.get("tokens")
         print(canonical(report).decode("utf-8"))
     except Exception as exc:
         print(str(exc), file=sys.stderr)
@@ -79,12 +240,51 @@ def _ask(args) -> int:
 
 def _serve_page(args) -> int:
     host = "127.0.0.1"
+    app_options = {}
+    if args.store is not None:
+        app_options["store_path"] = args.store
+    if args.mode is not None:
+        for flag, value in (
+            ("--store", args.store), ("--ledger", args.ledger), ("--mcp-url", args.mcp_url),
+        ):
+            if value is None:
+                print(f"{flag} is required with --mode", file=sys.stderr)
+                return 1
+        api_key = os.environ.get("OPENAI_API_KEY")
+        token = os.environ.get("FILINGQA_TOKEN")
+        for name, value in (("OPENAI_API_KEY", api_key), ("FILINGQA_TOKEN", token)):
+            if not value:
+                print(f"{name} is required", file=sys.stderr)
+                return 1
+
     try:
         import uvicorn
 
         from filingqa import server_http
 
-        app = server_http.build_app(args.records, args.web)
+        if args.mode is not None:
+            from filingqa import ask, asker, ledger
+
+            page_ledger = ledger.Ledger(args.ledger)
+
+            def run(question, scope, submission_id):
+                provider, settings, adapter = _live_ask_provider(args, api_key, scope.tickers)
+                record = ask.ask(
+                    question, scope, submission_id, provider, args.store, page_ledger,
+                    args.records, args.mcp_url, token, settings,
+                )
+                return record, adapter.last_error
+
+            app_options.update(
+                asker=asker.Asker(
+                    run,
+                    lookup=lambda submission_id: page_ledger.stored_record(submission_id),
+                    reserved=lambda submission_id: page_ledger.is_reserved(submission_id),
+                ),
+                options={"mode": args.mode, "model": args.model},
+            )
+
+        app = server_http.build_app(args.records, args.web, **app_options)
         report = {"serving": "page", "host": host, "port": args.port}
         print(canonical(report).decode("utf-8"), flush=True)
         uvicorn.run(app, host=host, port=args.port, access_log=False)
@@ -94,30 +294,320 @@ def _serve_page(args) -> int:
     return 0
 
 
+def _search(args) -> int:
+    from filingqa import embed, index
+
+    if args.read_period and args.period is not None:
+        print("use --period or --read-period, not both", file=sys.stderr)
+        return 1
+    for flag, value in (
+        ("--depth", args.depth), ("--period-window", args.period_window), ("--rrf-k", args.rrf_k),
+    ):
+        if value is not None and value < 1:
+            print(f"{flag} must be an integer of 1 or more", file=sys.stderr)
+            return 1
+
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.mode in ("vector", "hybrid") and args.index is None:
+        print(f"--mode {args.mode} requires --index and --embedder", file=sys.stderr)
+        return 1
+
+    path = Path(args.store)
+    if not path.is_file():
+        print(f"no store: {args.store}", file=sys.stderr)
+        return 1
+    index_path = Path(args.index) if args.index is not None else None
+    if index_path is not None and not index_path.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
+        return 1
+
+    try:
+        options = {}
+        if any(value is not None for value in (
+            args.collapse, args.keep, args.drop_names, args.period,
+            args.read_period, args.depth, args.period_window,
+            args.index, args.rrf_k,
+        )):
+            options = {
+                "collapse": args.collapse or "none",
+                "keep": args.keep or "latest",
+                "drop_names": bool(args.drop_names),
+                "period": search.read_period(args.query) if args.read_period else args.period,
+                "depth": args.depth or 100,
+                "period_window": args.period_window or 50,
+            }
+        vector_options = {}
+        if args.rrf_k is not None or index_path is not None:
+            vector_options["rrf_k"] = args.rrf_k if args.rrf_k is not None else 10
+        with ExitStack() as files:
+            if index_path is not None:
+                embedder = embed.load_embedder(args.embedder)
+                opened_index = files.enter_context(closing(
+                    index.open_index(index_path, store.fingerprint(path), embedder.name)
+                ))
+                vector_options.update(index=opened_index, embedder=embedder)
+            db = files.enter_context(closing(store.open_store(path)))
+            items = search.search_text(
+                db, args.query, args.tickers, args.forms,
+                k=args.k, snippet_chars=args.snippet_chars, mode=args.mode, **options, **vector_options,
+            )
+            if not args.text:
+                words = search.query_words(args.query)
+                if words and args.drop_names:
+                    names = search.name_words(db, args.tickers)
+                    words = [word for word in words if word not in names] or words
+        if index_path is not None:
+            options.update(index_sha256=opened_index.sha256, embedder=embedder.name,
+                           rrf_k=vector_options["rrf_k"])
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
+    except (sqlite3.Error, ValueError, OSError, embed.EmbedError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if args.text:
+        if not items:
+            print("no results")
+        for rank, item in enumerate(items, start=1):
+            snippet = re.sub(r"\s+", " ", item["text"])
+            columns = [rank, item["ticker"], item["form"], item["filed"], item["handle"], snippet]
+            repeats = item.get("repeats")
+            matches = repeats if repeats is not None else item.get("similar")
+            if matches is not None:
+                count = matches["filings"]
+                noun = "filing" if count == 1 else "filings"
+                if repeats is not None:
+                    columns.append(
+                        f"same text in {count} {noun}, {repeats['first_filed']} to {repeats['last_filed']}"
+                    )
+                else:
+                    columns.append(f"similar text in {count} {noun}")
+            print(*columns, sep="\t")
+        return 0
+
+    report = {
+        "query": args.query,
+        "words": words,
+        "mode": args.mode,
+        "items": items,
+    }
+    if options:
+        report["options"] = options
+    print(canonical(report).decode("utf-8"))
+    return 0
+
+
+def _score_commit() -> str | None:
+    try:
+        git = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    return (git.stdout.strip() or None) if git.returncode == 0 else None
+
+
+def _score(args) -> int:
+    from filingqa import embed, index, scorer
+
+    if (args.index is None) != (args.embedder is None):
+        print("give --index and --embedder together", file=sys.stderr)
+        return 1
+    if args.index is not None and not args.index.is_file():
+        print(f"no index: {args.index}", file=sys.stderr)
+        return 1
+
+    try:
+        index_options = {}
+        if args.index is not None:
+            index_options = {
+                "index_path": args.index,
+                "embedder": embed.load_embedder(args.embedder),
+            }
+        result = scorer.run(
+            args.store, args.questions, cases_path=args.cases, gold_path=args.gold,
+            aliases_path=args.aliases, ks=args.k, variants=args.variants, **index_options,
+        )
+        cases = result["cases"]
+        gold = result["gold"]
+        audit = {
+            "when": datetime.now(UTC).isoformat(),
+            "commit": _score_commit(),
+            "store_sha256": result["store_sha256"],
+            "questions_sha256": result["questions_sha256"],
+            "cases_sha256": result["cases_sha256"],
+            "gold_sha256": result["gold_sha256"],
+            "scorer_version": result["scorer_version"],
+            "mode": result["mode"],
+            "ks": result["ks"],
+            "total": result["summary"]["total"],
+            "cases": {"pairs": cases["pairs"], "cases": cases["cases"]} if cases is not None else None,
+            "gold": gold["entries"] if gold is not None else None,
+            "out": args.out,
+        }
+        if args.index is not None:
+            audit["index_sha256"] = result["index_sha256"]
+            audit["embedder"] = result["embedder"]
+        if args.variants is not None:
+            audit["variants"] = {
+                name: {
+                    "by_style": variant["gold"]["by_style"],
+                    "repetition": variant["repetition"],
+                    "period": variant["period"],
+                }
+                for name, variant in result["variants"].items()
+            }
+        line = canonical(audit) + b"\n"
+        Path(args.out).write_bytes(canonical(result) + b"\n")
+        if args.audit is not None:
+            args.audit.parent.mkdir(parents=True, exist_ok=True)
+            with args.audit.open("ab") as audit_file:
+                audit_file.write(line)
+    except index.IndexMismatch as exc:
+        print(f"index mismatch: {exc.reason}", file=sys.stderr)
+        return 1
+    except (FileNotFoundError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    sys.stdout.write(line.decode("utf-8"))
+    return 0
+
+
+def _verify_source(args) -> int:
+    from filingqa import verify
+
+    try:
+        record = json.loads(args.record.read_text(encoding="utf-8"))
+    except OSError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"could not parse record JSON: {exc}", file=sys.stderr)
+        return 2
+
+    if args.offline is not None:
+        read = verify.local_reader(args.offline)
+    else:
+        contact = os.environ.get("SEC_CONTACT")
+        if not contact:
+            print("set SEC_CONTACT to a contact email; the SEC refuses undeclared clients", file=sys.stderr)
+            return 2
+        read = verify.sec_reader(contact)
+
+    try:
+        results = verify.verify(record, read)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    for line in verify.lines(results):
+        print(line)
+    return verify.exit_code(results)
+
+
+def _add_live_options(parser):
+    parser.add_argument("--mode", choices=("loop", "retrieve"))
+    parser.add_argument("--model", default="gpt-6.2-sol")
+    parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--max-tool-calls", type=int, default=12)
+    parser.add_argument("--max-result-chars", type=int, default=40000)
+    parser.add_argument("--no-output-cap", action="store_true")
+    parser.add_argument("--all-words", action="store_true")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("load")
     load.add_argument("--extractions", type=Path, required=True)
     load.add_argument("--out", type=Path, required=True)
-    load.add_argument("--allow", nargs="+", required=True)
+    selection = load.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--allow", nargs="+")
+    selection.add_argument("--allow-file", type=Path)
+    selection.add_argument("--tickers", nargs="+")
+    selection.add_argument("--all", action="store_true")
+    load.add_argument("--root", type=Path)
+    load.add_argument("--progress", action="store_true")
+    index_command = commands.add_parser("index")
+    index_command.add_argument("--store", required=True)
+    index_command.add_argument("--out", type=Path, required=True)
+    index_command.add_argument("--embedder", required=True)
+    index_command.add_argument("--batch", type=int, default=256)
+    index_command.add_argument("--progress", action="store_true")
     serve_mcp = commands.add_parser("serve-mcp")
     serve_mcp.add_argument("--store", type=Path, required=True)
     serve_mcp.add_argument("--ledger", type=Path, required=True)
     serve_mcp.add_argument("--port", type=int, required=True)
     serve_mcp.add_argument("--host", default="127.0.0.1")
+    serve_mcp.add_argument("--index", type=Path)
+    serve_mcp.add_argument("--embedder")
+    serve_mcp.add_argument("--mode", choices=("all", "any", "vector", "hybrid"))
+    serve_mcp.add_argument("--collapse", choices=("none", "exact", "near"))
+    serve_mcp.add_argument("--keep", choices=("latest", "earliest"))
+    serve_mcp.add_argument("--drop-names", action="store_true", default=None)
+    serve_mcp.add_argument("--read-period", action="store_true", default=None)
     ask = commands.add_parser("ask")
-    ask.add_argument("--script", type=Path, required=True)
-    ask.add_argument("--question", required=True)
-    ask.add_argument("--store", type=Path, required=True)
-    ask.add_argument("--ledger", type=Path, required=True)
-    ask.add_argument("--records", type=Path, required=True)
-    ask.add_argument("--mcp-url", required=True)
+    ask.add_argument("--script", type=Path)
+    _add_live_options(ask)
+    ask.add_argument("--tickers", nargs="+")
+    ask.add_argument("--forms", nargs="+")
+    ask_required = (
+        ask.add_argument("--question"),
+        ask.add_argument("--store", type=Path),
+        ask.add_argument("--ledger", type=Path),
+        ask.add_argument("--records", type=Path),
+        ask.add_argument("--mcp-url"),
+    )
     ask.add_argument("--submission-id")
     serve_page = commands.add_parser("serve-page")
     serve_page.add_argument("--records", type=Path, required=True)
     serve_page.add_argument("--port", type=int, required=True)
     serve_page.add_argument("--web", type=Path, default=Path(__file__).resolve().parents[1] / "web")
+    serve_page.add_argument("--store", type=Path)
+    serve_page.add_argument("--ledger", type=Path)
+    serve_page.add_argument("--mcp-url")
+    _add_live_options(serve_page)
+    search_command = commands.add_parser("search")
+    search_command.add_argument("--store", required=True)
+    search_command.add_argument("--query", required=True)
+    search_command.add_argument("--tickers", nargs="+")
+    search_command.add_argument("--forms", nargs="+")
+    search_command.add_argument("--k", type=int, default=5, metavar="1..50")
+    search_command.add_argument("--mode", choices=("all", "any", "vector", "hybrid"), default="all")
+    search_command.add_argument("--index")
+    search_command.add_argument("--embedder")
+    search_command.add_argument("--rrf-k", type=int)
+    search_command.add_argument("--snippet-chars", type=int, default=300)
+    search_command.add_argument("--text", action="store_true")
+    search_command.add_argument("--collapse", choices=("none", "exact", "near"))
+    search_command.add_argument("--keep", choices=("latest", "earliest"))
+    search_command.add_argument("--drop-names", action="store_true", default=None)
+    search_command.add_argument("--period")
+    search_command.add_argument("--read-period", action="store_true", default=None)
+    search_command.add_argument("--depth", type=int)
+    search_command.add_argument("--period-window", type=int)
+    score = commands.add_parser("score")
+    score.add_argument("--store", type=Path, required=True)
+    score.add_argument("--questions", type=Path, required=True)
+    score.add_argument("--out", required=True)
+    score.add_argument("--cases", type=Path)
+    score.add_argument("--gold", type=Path)
+    score.add_argument("--aliases", type=Path)
+    score.add_argument("--audit", type=Path)
+    score.add_argument("--k", type=int, nargs="+", default=(5, 10))
+    score.add_argument("--variants", nargs="+", metavar="NAME")
+    score.add_argument("--index", type=Path)
+    score.add_argument("--embedder")
+    verify_source = commands.add_parser("verify-source")
+    verify_source.add_argument("--record", type=Path, required=True)
+    verify_source.add_argument("--offline", type=Path)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -126,12 +616,60 @@ def main(argv=None) -> int:
     if args.command == "serve-mcp":
         return _serve_mcp(args)
     if args.command == "ask":
+        if args.script is not None and args.mode is None:
+            # Only script mode uses argparse's required-option errors.
+            for argument in ask_required:
+                argument.required = True
+            try:
+                args = parser.parse_args(argv)
+            except SystemExit as exc:
+                return exc.code
         return _ask(args)
     if args.command == "serve-page":
         return _serve_page(args)
+    if args.command == "score":
+        return _score(args)
+    if args.command == "verify-source":
+        return _verify_source(args)
+    if args.command == "index":
+        return _index(args)
+    if args.command == "search":
+        if not 1 <= args.k <= 50:
+            print("--k must be between 1 and 50", file=sys.stderr)
+            return 1
+        return _search(args)
+
+    if args.root is not None:
+        try:
+            store.use_root(args.root)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+    allow = args.allow
+    if args.allow_file is not None:
+        try:
+            with args.allow_file.open(encoding="utf-8") as source:
+                lines = (line.strip() for line in source)
+                allow = list(dict.fromkeys(line for line in lines if line and not line.startswith("#")))
+        except FileNotFoundError:
+            print(f"no allow file: {args.allow_file}", file=sys.stderr)
+            return 1
+        except (OSError, UnicodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    elif args.tickers is not None or args.all:
+        try:
+            allow = store.select_accessions(args.tickers)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
 
     try:
-        report = store.load(args.extractions, args.out, args.allow)
+        if args.progress:
+            report = store.load(args.extractions, args.out, allow, progress=_load_progress)
+        else:
+            report = store.load(args.extractions, args.out, allow)
     except store.LoadRefused as exc:
         print(exc.reason, file=sys.stderr)
         return 1

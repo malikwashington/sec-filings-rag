@@ -1,14 +1,17 @@
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
+from threading import Lock
+from types import SimpleNamespace
 
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from filingqa import canonical, store, tools
+from filingqa import canonical, index, provenance, store, tools
 from filingqa.ledger import Ledger, Refused
 
 
@@ -36,7 +39,57 @@ async def _inspect_post(receive):
 
 
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
-              clock=lambda: datetime.now(timezone.utc)):
+              clock=lambda: datetime.now(timezone.utc),
+              settings: tools.SearchSettings | None = None, index_path: Path | None = None):
+    fingerprint_lock = Lock()
+    cached_fingerprint = None
+
+    def store_stamp():
+        stat = store_path.stat()
+        return stat.st_size, stat.st_mtime_ns, stat.st_ino
+
+    @contextmanager
+    def open_fingerprinted_store():
+        nonlocal cached_fingerprint
+        while True:
+            stamp = store_stamp()
+            with closing(store.open_store(store_path)) as db:
+                with fingerprint_lock:
+                    if cached_fingerprint is None or cached_fingerprint[0] != stamp:
+                        digest = store.fingerprint(store_path)
+                    else:
+                        digest = cached_fingerprint[1]
+                    # A replacement during setup can leave SQLite and the path on different files.
+                    if store_stamp() != stamp:
+                        continue
+                    cached_fingerprint = (stamp, digest)
+                yield db, digest
+                return
+
+    vector_mode = settings is not None and settings.mode in ("vector", "hybrid")
+    embedder = settings.embedder if settings is not None else None
+    search_index = settings.index if settings is not None else None
+    if vector_mode and (embedder is None or (index_path is None and search_index is None)):
+        raise ValueError("vector search needs an index and an embedder")
+    if index_path is not None or search_index is not None:
+        with open_fingerprinted_store() as (_, store_sha256):
+            if index_path is not None:
+                search_index = index.open_index(
+                    index_path, store_sha256, embedder.name if embedder is not None else None,
+                )
+            elif search_index.store_sha256 != store_sha256:
+                raise index.IndexMismatch("store_changed")
+        if embedder is not None and (
+            search_index.embedder != embedder.name or search_index.dims != embedder.dims
+        ):
+            if index_path is not None:
+                search_index.close()
+            raise index.IndexMismatch("embedder")
+        if index_path is not None:
+            settings = replace(settings or tools.SearchSettings(), index=search_index)
+    index_sha256 = search_index.sha256 if search_index is not None else None
+    setup = provenance.server_setup(settings, index_sha256)
+
     async def list_tools(_context, _params):
         tickers = {
             "type": "array",
@@ -86,6 +139,9 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ledger.log_late(tool, reason, clock())
         return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
 
+    def tool_error_payload(call_id, code, message):
+        return canonical({"v": 1, "call_id": call_id, "error": {"code": code, "message": message}})
+
     async def call_tool(context, params):
         key = context.request.headers["x-request-key"]
         tool = params.name
@@ -99,34 +155,50 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 content=[TextContent(type="text", text=_BUDGET_SPENT.decode("utf-8"))],
                 isError=True,
             )
-        with closing(store.open_store(store_path)) as db:
+        try:
+            ledger.note_server_setup(call_id, setup)
+        except Exception:
+            pass
+        with open_fingerprinted_store() as (db, store_sha256):
             scope = ledger.scope_of(key)
-            try:
-                result = tools.call(
-                    db, scope, tool, arguments, call_id, max_chars=allowance,
+            if tool == "search_text" and vector_mode and store_sha256 != search_index.store_sha256:
+                disposition = "error"
+                payload = tool_error_payload(
+                    call_id, "index_mismatch", "the store changed; rebuild the index",
                 )
-            except tools.ToolError as error:
-                disposition = "refused"
-                payload = _BUDGET_SPENT
-                if error.code != "too_small":
-                    error_payload = canonical({
-                        "v": 1,
-                        "call_id": call_id,
-                        "error": {"code": error.code, "message": error.message},
-                    })
-                    if len(error_payload.decode("utf-8")) <= min(600, allowance):
-                        disposition = "error"
-                        payload = error_payload
                 handles = []
             else:
-                disposition = "served"
+                options = {"settings": settings} if tool == "search_text" and settings is not None else {}
+                try:
+                    result = tools.call(
+                        db, scope, tool, arguments, call_id, max_chars=allowance, **options,
+                    )
+                except tools.ToolError as error:
+                    disposition = "refused"
+                    payload = _BUDGET_SPENT
+                    if error.code != "too_small":
+                        error_payload = tool_error_payload(call_id, error.code, error.message)
+                        if len(error_payload.decode("utf-8")) <= min(600, allowance):
+                            disposition = "error"
+                            payload = error_payload
+                    handles = []
+                except (ValueError, index.IndexMismatch):
+                    if tool != "search_text":
+                        raise
+                    disposition = "error"
+                    payload = tool_error_payload(call_id, "search_error", "the search failed")
+                    handles = []
+                else:
+                    disposition = "served"
         if disposition == "served":
             payload = tools.payload(call_id, tool, result)
             handles = tools.handles(result)
-        store_sha256 = store.fingerprint(store_path)
         now = clock()
         try:
-            ledger.record(call_id, disposition, payload, handles, store_sha256, now)
+            ledger.record(
+                call_id, disposition, payload, handles, store_sha256, now,
+                index_sha256=index_sha256,
+            )
         except Refused as error:
             return refuse_call(tool, error.reason)
         if disposition == "refused":
@@ -193,4 +265,5 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         await send({"type": "http.response.start", "status": status, "headers": []})
         await send({"type": "http.response.body", "body": b""})
 
+    app.state = SimpleNamespace(search_index=search_index if index_path is not None else None)
     return app

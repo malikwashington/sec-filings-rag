@@ -739,6 +739,7 @@ class BudgetRefusalTests(LedgerCase):
             "store_sha256": "store-a",
             "admitted": entries[0]["admitted"],
             "recorded": entries[0]["recorded"],
+            "index_sha256": None,
         })
         # The two times are each the one given: admission is not overwritten by recording.
         self.assertEqual(datetime.fromisoformat(entries[0]["admitted"]), self.t0)

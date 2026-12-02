@@ -13,6 +13,21 @@ class Scope:
     forms: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class SearchSettings:
+    mode: str = "all"
+    collapse: str = "none"
+    keep: str = "latest"
+    drop_names: bool = False
+    read_period: bool = False
+    depth: int = 100
+    period_window: int = 50
+    near_share: float = 0.6
+    rrf_k: int = 10
+    index: object = None
+    embedder: object = None
+
+
 class ToolError(Exception):
     code: str
     message: str
@@ -85,7 +100,8 @@ def validate(tool: str, arguments: object) -> dict:
 
 
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
-         max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0) -> dict:
+         max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0,
+         settings: SearchSettings | None = None) -> dict:
     too_small = "The empty payload exceeds max_chars"
     try:
         validated = validate(tool, arguments)
@@ -120,7 +136,23 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
             except ValueError as error:
                 raise ToolError("unknown_metric", f"Unknown metric {_echo(metric)}") from error
         else:
-            items = search.search_text(db, validated["query"], tickers, scope.forms, k=validated["k"])
+            query = validated["query"]
+            options = {}
+            if settings is not None:
+                options = {
+                    "mode": settings.mode,
+                    "collapse": settings.collapse,
+                    "keep": settings.keep,
+                    "drop_names": settings.drop_names,
+                    "period": search.read_period(query) if settings.read_period else None,
+                    "depth": settings.depth,
+                    "period_window": settings.period_window,
+                    "near_share": settings.near_share,
+                    "rrf_k": settings.rrf_k,
+                    "index": settings.index,
+                    "embedder": settings.embedder,
+                }
+            items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
     except sqlite3.OperationalError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
             raise

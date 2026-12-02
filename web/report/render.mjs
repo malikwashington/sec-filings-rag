@@ -11,7 +11,7 @@ export function escape(value) {
 }
 
 export function renderFact(rendered) {
-  const { display, scale, unit, company, metric, period_start, period_end, sec_url, location } = rendered;
+  const { display, scale, unit, company, metric, label, period_start, period_end, sec_url, location } = rendered;
   const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
   const figure = `${escape(display)}${scaleLabel} ${escape(unit)}`;
   const linkedFigure = sec_url?.startsWith("https://www.sec.gov/")
@@ -24,7 +24,20 @@ export function renderFact(rendered) {
     ? ""
     : `, block ${escape(location.block)}, row ${escape(location.row)}, position ${escape(location.position)}`;
 
-  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
+  const labelText = label == null ? "" : `, printed as &quot;${escape(label)}&quot;`;
+  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}${labelText}, ${period}${locationLabel})</span>`;
+}
+
+export function renderCalc(rendered) {
+  const { display, unit, metric, company, period_start, period_end, inputs } = rendered;
+  const period = period_start
+    ? `${escape(period_start)} to ${escape(period_end)}`
+    : escape(period_end);
+  const formula = inputs.map(({ role, rendered: fact }) =>
+    `${escape(role)} ${fact === null ? "input not recorded" : renderFact(fact)}`).join("; ");
+
+  return `<span class="calc">${escape(display)} ${escape(unit)} (computed by us: `
+    + `${escape(metric)}, ${escape(company)}, ${period}; ${formula})</span>`;
 }
 
 export function renderText(rendered) {
@@ -83,14 +96,7 @@ function renderRecord(record) {
 
   const question = escape(record.question).replaceAll("&#39;", "'");
   const heading = `<h1>${question}</h1><p>Status: ${escape(record.status)}</p>`;
-  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
-    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
-      const served = handles.map(escape).join(", ");
-      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
-      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
-        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
-    }).join("");
-  const lookup = `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
+  const lookup = renderLookup(record);
   if (record.status === "failed") {
     return `<article class="report">${heading}<p>Failure: ${escape(record.failure)}</p>${lookup}</article>`;
   }
@@ -102,6 +108,7 @@ function renderRecord(record) {
         if (text !== undefined) {
           return escape(text);
         }
+        if (rendered.kind === "calc") return renderCalc(rendered);
         return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
       }).join("");
       return `<p>${content}</p>`;
@@ -109,16 +116,667 @@ function renderRecord(record) {
     return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
   }).join("");
 
-  const notFound = record.not_found.length > 0
+  const notFound = renderNotFound(record);
+  const rejected = record.rejected.length > 0
+    ? `<p>Rejected claims: ${record.rejected.length}</p>`
+    : "";
+
+  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
+}
+
+function renderLookup(record) {
+  const calls = [...record.ledger].sort((first, second) => first.sequence - second.sequence)
+    .map(({ call_id, tool, arguments: args, disposition, handles }) => {
+      const served = handles.map(escape).join(", ");
+      const count = `${handles.length} ${handles.length === 1 ? "handle" : "handles"}`;
+      return `<li>${escape(call_id)} ${escape(tool)} <code>${escape(JSON.stringify(args))}</code>`
+        + ` — ${escape(disposition)}, ${count}${served ? ` (${served})` : ""}</li>`;
+    }).join("");
+  return `<section><h2>What was looked up</h2><ol>${calls}</ol></section>`;
+}
+
+function renderNotFound(record) {
+  return record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
       const { reason, subject, wording } = entry;
       const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
       return `<li>${escape(subject)}: ${escape(message)}</li>`;
     }).join("")}</ul></section>`
     : "";
-  const rejected = record.rejected.length > 0
-    ? `<p>Rejected claims: ${record.rejected.length}</p>`
-    : "";
+}
 
-  return `<article class="report">${heading}${outcome}${sections}${notFound}${rejected}${lookup}</article>`;
+export function citations(record) {
+  try {
+    if (record?.record_version !== 1 || record.status !== "ok"
+      || !Array.isArray(record.sections)
+      || !Array.isArray(record.ledger)
+      || record.ledger.some((entry) => !Array.isArray(entry?.handles))
+      || !Array.isArray(record.rejected)
+      || !Array.isArray(record.not_found)
+      || record.not_found.some((entry) => entry === null || typeof entry !== "object")
+      || !Array.isArray(record.scope?.tickers)
+      || !Array.isArray(record.scope?.forms)
+      || (record.tokens != null && (typeof record.tokens !== "object" || Array.isArray(record.tokens)))) {
+      return [];
+    }
+
+    const found = [];
+    for (const [section, { blocks }] of record.sections.entries()) {
+      if (!Array.isArray(blocks)) return [];
+      for (const [block, { parts }] of blocks.entries()) {
+        if (!Array.isArray(parts)) return [];
+        for (const [part, { ref, start, end, rendered, text }] of parts.entries()) {
+          if (ref === undefined && typeof text === "string") continue;
+          if (typeof ref !== "string" || !["fact", "text", "calc"].includes(rendered?.kind)) return [];
+          found.push({ n: found.length + 1, section, block, part, ref, start: start ?? null, end: end ?? null, rendered });
+        }
+      }
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+function compareText(first, second) {
+  return first < second ? -1 : first > second ? 1 : 0;
+}
+
+const computedFigureLabel = "computed by us";
+
+function printedLabel(rendered) {
+  return Object.hasOwn(rendered, "label") ? (rendered.label ?? "") : "not recorded";
+}
+
+export function figureRows(record) {
+  try {
+    return citations(record)
+      .filter(({ rendered }) => rendered.kind === "fact" || rendered.kind === "calc")
+      .sort((first, second) => {
+        const a = first.rendered;
+        const b = second.rendered;
+        return compareText(a.company, b.company)
+          || compareText(a.metric, b.metric)
+          || compareText(a.period_end, b.period_end)
+          || first.n - second.n;
+      })
+      .map(({ n, rendered }) => {
+        const { company, metric, period_start, period_end, display, scale, unit, display_source, filed, sec_url } = rendered;
+        const computed = rendered.kind === "calc";
+        const scaleLabel = computed || scale === "units" ? "" : ` ${scale}`;
+        const factLabel = display_source === "cell" ? "as printed in the filing" : "value from tag";
+        return {
+          n,
+          company,
+          measure: metric,
+          period: period_start ? `${period_start} to ${period_end}` : period_end,
+          value: `${display}${scaleLabel} ${unit}`,
+          as_printed: computed ? computedFigureLabel : factLabel,
+          label: computed ? computedFigureLabel : printedLabel(rendered),
+          filed,
+          sec_url,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export function renderFigures(record) {
+  const rows = figureRows(record);
+  if (rows.length === 0) {
+    const report = renderReport(record);
+    return report.startsWith('<p class="error">') ? report : "";
+  }
+
+  try {
+    const body = rows.map(({ n, company, measure, period, value, as_printed, label, filed, sec_url }) => {
+      const source = typeof sec_url === "string" && sec_url.startsWith("https://www.sec.gov/")
+        ? `<a href="${escape(sec_url)}">SEC filing</a>`
+        : "";
+      return `<tr><td>${escape(company)}</td><td>${escape(measure)}</td><td>${escape(period)}</td>`
+        + `<td style="text-align: right">${escape(value)}</td><td>${escape(as_printed)}</td>`
+        + `<td>${escape(label)}</td><td>${escape(filed)}</td>`
+        + `<td>${source}</td><td><a href="#L${n}">[${n}]</a></td></tr>`;
+    }).join("");
+
+    const note = rows.some(({ as_printed }) => as_printed === computedFigureLabel)
+      ? "<p>Computed figures are our arithmetic on the filing's tagged figures. "
+        + "They are not the company's own adjusted measures.</p>"
+      : "";
+    return '<section><h2>Figures cited</h2><table><thead><tr>'
+      + '<th>Company</th><th>Measure</th><th>Period</th><th style="text-align: right">Value</th>'
+      + '<th>As printed</th><th>Printed label</th><th>Filed</th><th>Source</th><th>Lineage</th></tr></thead>'
+      + `<tbody>${body}</tbody></table>${note}</section>`;
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+export function unavailableRows(record) {
+  if (record?.status !== "ok" || !Array.isArray(record.unavailable) || record.unavailable.length === 0
+    || renderReport(record).startsWith('<p class="error">')) return [];
+
+  try {
+    return record.unavailable.map(({ ticker, metric, period_end, status, sequence }, index) => ({
+      n: index + 1,
+      company: ticker,
+      metric,
+      period: period_end,
+      why: status,
+      call: sequence,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function renderUnavailable(record) {
+  const rows = unavailableRows(record);
+  if (rows.length === 0) return "";
+
+  const body = rows.map(({ company, metric, period, why, call }) =>
+    `<tr><td>${escape(company)}</td><td>${escape(metric)}</td><td>${escape(period)}</td>`
+    + `<td>${escape(why)}</td><td>${escape(call)}</td></tr>`).join("");
+  return '<section><h2>Not available, and why</h2><table><thead><tr>'
+    + '<th>Company</th><th>Metric</th><th>Period</th><th>Why</th><th>Call</th></tr></thead>'
+    + `<tbody>${body}</tbody></table></section>`;
+}
+
+export function renderSources(record) {
+  const cited = citations(record);
+  if (cited.length === 0) {
+    const report = renderReport(record);
+    return report.startsWith('<p class="error">') ? report : "";
+  }
+
+  try {
+    const filings = Object.create(null);
+    for (const { n, rendered: { accession, filed, sec_url } } of cited) {
+      filings[accession] ??= { accession, filed, sec_url, numbers: [] };
+      filings[accession].numbers.push(n);
+    }
+
+    const rows = Object.values(filings).sort((first, second) =>
+      compareText(second.filed, first.filed) || compareText(first.accession, second.accession));
+    const body = rows.map(({ accession, filed, sec_url, numbers }) => {
+      const source = typeof sec_url === "string" && sec_url.startsWith("https://www.sec.gov/")
+        ? `<a href="${escape(sec_url)}">Open on sec.gov</a>`
+        : "";
+      const links = numbers.map((n) => `<a href="#L${n}">[${n}]</a>`).join(" ");
+      return `<tr><td>${escape(accession)}</td><td>${escape(filed)}</td><td>${source}</td>`
+        + `<td>${numbers.length}</td><td>${links}</td></tr>`;
+    }).join("");
+
+    return '<section><h2>Filings cited</h2><table><thead><tr>'
+      + '<th>Accession</th><th>Filed</th><th>Source</th><th>Citations</th><th>Lineage</th></tr></thead>'
+      + `<tbody>${body}</tbody></table></section>`;
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+function scopeLabel(values) {
+  return values.length === 1 ? `${values[0]} (from the scope)` : "not recorded";
+}
+
+export function lineageRows(record) {
+  try {
+    const cited = citations(record);
+    if (cited.length === 0) return [];
+
+    const form = scopeLabel(record.scope.forms);
+    const scopeCompany = scopeLabel(record.scope.tickers);
+    const companies = Object.create(null);
+    for (const { rendered } of cited) {
+      if (rendered.kind === "fact") companies[rendered.accession] ??= rendered.company;
+    }
+
+    const calls = Object.create(null);
+    for (const entry of record.ledger) {
+      if (entry.matched !== true) continue;
+      for (const handle of entry.handles) {
+        if (!calls[handle] || entry.sequence - calls[handle].sequence < 0) {
+          calls[handle] = entry;
+        }
+      }
+    }
+
+    let claimSection;
+    let claimBlock;
+    let claim;
+    const provenance = record.provenance;
+    const unrecorded = "not recorded";
+    const setupFingerprint = provenance == null ? unrecorded : provenance.setup.fingerprint ?? "";
+    return cited.map(({ n, section, block, ref, start, end, rendered }) => {
+      const { kind, blocks } = record.sections[section];
+      if (section !== claimSection || block !== claimBlock) {
+        let number = n;
+        claim = blocks[block].parts.map((part) =>
+          part.ref === undefined ? part.text : `[${number++}]`).join("");
+        claimSection = section;
+        claimBlock = block;
+      }
+
+      const isFact = rendered.kind === "fact";
+      const isCalc = rendered.kind === "calc";
+      const figure = isFact || isCalc ? rendered : {};
+      const fact = isFact ? rendered : {};
+      const quote = rendered.kind === "text" ? rendered : {};
+      const handle = start !== null && end !== null
+        ? ref.replace(/@[^@]*$/, `@${start}-${end}`)
+        : ref;
+      const call = calls[ref];
+      const missingCall = call ? "" : "no matching call";
+      const source = provenance?.sources.find((entry) => entry.accession === rendered.accession);
+
+      return {
+        n,
+        section: kind ?? "",
+        claim,
+        handle,
+        kind: isCalc ? "computed figure" : isFact ? "tagged fact" : "text",
+        company: isFact || isCalc ? figure.company ?? "" : companies[rendered.accession] ?? scopeCompany,
+        form,
+        filed: rendered.filed ?? "",
+        accession: rendered.accession ?? "",
+        sec_url: rendered.sec_url ?? "",
+        link: quote.link ?? "",
+        metric: figure.metric ?? "",
+        tag: isFact ? "not recorded" : "",
+        label: isCalc ? computedFigureLabel : isFact ? printedLabel(fact) : "",
+        period_start: figure.period_start ?? "",
+        period_end: figure.period_end ?? "",
+        unit: figure.unit ?? "",
+        value: figure.value ?? "",
+        display: figure.display ?? "",
+        scale: fact.scale ?? "",
+        display_source: fact.display_source ?? "",
+        block: fact.location?.block ?? quote.block ?? "",
+        row: fact.location?.row ?? "",
+        position: fact.location?.position ?? "",
+        start: quote.start ?? "",
+        end: quote.end ?? "",
+        quote: quote.quote ?? "",
+        call_sequence: call?.sequence ?? missingCall,
+        call_tool: call?.tool ?? missingCall,
+        call_arguments: call ? JSON.stringify(call.arguments) ?? "" : missingCall,
+        call_id: call?.call_id ?? missingCall,
+        call_recorded: call?.recorded ?? missingCall,
+        payload_sha256: call?.payload_sha256 ?? missingCall,
+        store_sha256: record.store_sha256 ?? "",
+        inputs: isCalc ? rendered.inputs.map(({ role, metric, rendered: input }) => {
+          const detail = input === null ? "input not recorded" : `${input.value} "${printedLabel(input)}"`;
+          return `${role} ${metric} ${detail}`;
+        }).join("; ") : "",
+        question_id: record.question_id ?? "",
+        document_sha256: source ? source.document_sha256 ?? "" : unrecorded,
+        fetched_at: source ? source.fetched_at ?? "" : unrecorded,
+        extraction_sha256: source ? source.extraction_sha256 ?? "" : unrecorded,
+        setup_fingerprint: setupFingerprint,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+const lineageColumns = [
+  "n", "section", "claim", "handle", "kind", "company", "form", "filed", "accession", "sec_url", "link",
+  "metric", "tag", "label", "period_start", "period_end", "unit", "value", "display", "scale", "display_source",
+  "block", "row", "position", "start", "end", "quote", "call_sequence", "call_tool", "call_arguments",
+  "call_id", "call_recorded", "payload_sha256", "store_sha256", "inputs", "question_id",
+  "document_sha256", "fetched_at", "extraction_sha256", "setup_fingerprint",
+];
+
+function csvLine(values) {
+  return values.map((value) => {
+    const cell = String(value ?? "");
+    const guard = /^[=+@\t\r]/.test(cell)
+      || (cell.startsWith("-") && !/^-(?:\d+(?:,\d+)*(?:\.\d*)?|\.\d+)(?![\s\S])/.test(cell));
+    return `"${guard ? "'" : ""}${cell.replaceAll('"', '""')}"`;
+  }).join(",") + "\r\n";
+}
+
+export function lineageCsv(record) {
+  try {
+    const rows = lineageRows(record).map((row) => csvLine(lineageColumns.map((column) => row[column])));
+    return csvLine(lineageColumns) + rows.join("");
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+const lineageHeadings = [
+  "#", "Claim", "Evidence", "Company", "Filing", "Position", "Value or quotation", "Tool call",
+  "Payload digest", "Store", "Inputs",
+];
+
+function lineageLink(address, label) {
+  return typeof address === "string" && address.startsWith("https://www.sec.gov/")
+    ? ` <a href="${escape(address)}">${label}</a>`
+    : "";
+}
+
+function lineageDocumentDigest(digest) {
+  if (digest === "not recorded") return " · SHA-256 not recorded";
+  if (typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest)) {
+    return ` · SHA-256 <code title="${escape(digest)}">${escape(digest.slice(0, 12))}</code>`;
+  }
+  return "";
+}
+
+function lineageSetup(provenance) {
+  if (provenance == null) return "not recorded";
+  const { fingerprint, errors } = provenance.setup;
+  if (fingerprint !== null) return `<code>${escape(fingerprint)}</code>`;
+  const reasons = Object.keys(errors).sort().map((part) => `${escape(part)}: ${escape(errors[part])}`);
+  return `not computed (${reasons.join("; ")})`;
+}
+
+function renderLineageRow(row) {
+  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
+  const unmatched = row.call_sequence === "no matching call";
+  const block = row.block === "" ? "" : `block ${escape(row.block)}`;
+  const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
+  const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
+  const position = isFigure
+    ? [escape(row.metric), escape(row.tag), escape(row.label), period, escape(row.unit), location]
+      .filter((part) => part).join(" · ")
+    : `${block}, characters ${escape(row.start)}–${escape(row.end)}`;
+  const scale = row.kind === "computed figure" || row.scale === "units" ? "" : ` ${escape(row.scale)}`;
+  const value = isFigure
+    ? `${escape(row.display)}${scale} ${escape(row.unit)}`
+    : escape(Array.from(row.quote).slice(0, 160).join(""));
+  const call = unmatched
+    ? "no matching call"
+    : `${escape(row.call_sequence)} ${escape(row.call_tool)} <code>${escape(row.call_arguments)}</code>`;
+  const digest = unmatched ? "no matching call" : String(row.payload_sha256).slice(0, 12);
+  const tone = unmatched ? ' style="background-color: #fee2e2; color: #991b1b"' : "";
+  const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
+
+  const number = escape(row.n);
+  return `<tr id="L${number}"${tone}><td>${number}</td><td title="${escape(section)}">${escape(row.claim)}</td>`
+    + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
+    + `<td>${escape(row.form)} · ${escape(row.filed)} · ${escape(row.accession)}`
+    + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage")
+    + lineageDocumentDigest(row.document_sha256) + "</td>"
+    + `<td>${position}</td><td>${value}</td><td>${call}</td>`
+    + `<td title="${escape(row.payload_sha256)}">${escape(digest)}</td>`
+    + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(row.inputs)}</td></tr>`;
+}
+
+export function renderLineage(record) {
+  const rows = lineageRows(record);
+  if (rows.length === 0) {
+    const report = renderReport(record);
+    return report.startsWith('<p class="error">') ? report : "";
+  }
+
+  try {
+    const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
+    const body = rows.map(renderLineageRow).join("");
+    return '<p class="lineage-check">Each figure can be checked against the SEC\'s own copy. '
+      + "Download the filing from the address in its row with a plain HTTP client, not a browser's Save As, "
+      + 'for example <code>curl -A "your-name your-email" ADDRESS | shasum -a 256</code>, '
+      + "and compare the result with the SHA-256 in the row. <code>filingqa verify-source --record FILE</code> "
+      + "does this for every filing this answer cites. A matching digest shows the answer was read from that "
+      + "exact document. It is not a signature and does not show that this report was not edited.</p>"
+      + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
+      + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
+      + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
+      + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
+      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors.</p>";
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+const outcomeBadges = {
+  answered: ["Answered", "green"],
+  partial: ["Partly answered", "amber"],
+  not_found: ["Not found", "amber"],
+  failed: ["Failed", "red"],
+};
+
+function formatReportCost(value) {
+  if (typeof value !== "number" && typeof value !== "string") return "";
+  const decimal = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(String(value));
+  if (!decimal) return "";
+
+  const [, sign, whole, fraction = "", exponent = "0"] = decimal;
+  const coefficient = whole + fraction;
+  if (!coefficient) return "";
+  const prefix = sign === "-" ? "-" : "";
+  const kept = whole.length + +exponent + 4;
+  if (kept < 0 || !/[1-9]/.test(coefficient)) return prefix + "0.0000";
+
+  const digits = Array.from(("0" + coefficient.slice(0, kept).padEnd(kept, "0")).padStart(5, "0"));
+  if (coefficient[kept] >= "5") {
+    let at = digits.length - 1;
+    while (digits[at] === "9") {
+      digits[at] = "0";
+      at -= 1;
+    }
+    digits[at] = String(+digits[at] + 1);
+  }
+  const integer = digits.slice(0, -4).join("").replace(/^0+(?=\d)/, "");
+  return `${prefix}${integer}.${digits.slice(-4).join("")}`;
+}
+
+function renderUsage(tokens) {
+  if (tokens?.input_tokens == null || tokens.output_tokens == null) return "";
+  const grouped = (value) => escape(String(value).replace(/^\d+$/, (digits) =>
+    digits.replace(/\B(?=(?:\d{3})+$)/g, ",")));
+  const cost = formatReportCost(tokens.cost_usd);
+  return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost ? ` · Cost: $${cost}` : ""}</p>`;
+}
+
+function renderAnswer(record, cited) {
+  let next = 0;
+  return record.sections.map(({ kind, blocks }) => {
+    const claims = blocks.map(({ parts }) => {
+      let content = "";
+      let paragraph = "";
+      for (const part of parts) {
+        if (part.ref === undefined) {
+          paragraph += escape(part.text);
+          continue;
+        }
+        const { n, rendered } = cited[next++];
+        const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
+        if (rendered.kind === "fact") {
+          paragraph += renderFact(rendered) + link;
+        } else if (rendered.kind === "calc") {
+          paragraph += renderCalc(rendered) + link;
+        } else {
+          if (paragraph) content += `<p>${paragraph}</p>`;
+          content += renderText(rendered) + link;
+          paragraph = "";
+        }
+      }
+      if (paragraph) content += `<p>${paragraph}</p>`;
+      return `<div class="claim">${content}</div>`;
+    }).join("");
+    const title = Object.hasOwn(sectionHeadings, kind) ? sectionHeadings[kind] : "Answer";
+    return `<section><h2>${title}</h2>${claims}</section>`;
+  }).join("");
+}
+
+export function renderBody(record) {
+  const legacy = renderReport(record);
+  if (legacy.startsWith('<p class="error">')) return legacy;
+
+  try {
+    const { status, outcome, scope, question, created, model, instructions_version, tokens } = record;
+    const failed = status === "failed";
+    const badge = failed ? "failed" : outcome;
+    const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
+    const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
+      + `<p>Companies: ${escape(scope.tickers.join(", "))} · Filings: ${escape(scope.forms.join(", "))}`
+      + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
+      + renderUsage(tokens) + "</header>";
+    const lookup = renderLookup(record);
+    if (failed) {
+      return `<article class="report">${header}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+    }
+
+    const count = record.rejected.length;
+    const omitted = count ? `<p>Left out: ${count} statement${count === 1 ? "" : "s"} the evidence did not support.</p>` : "";
+    const answer = renderAnswer(record, citations(record));
+    const sources = renderSources(record);
+    const filings = sources ? `<div class="sources">${sources}</div>` : "";
+    return `<article class="report">${header}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+      + `${renderNotFound(record)}${omitted}`
+      + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
+      + `${lookup}</article>`;
+  } catch {
+    return '<p class="error">Malformed report record.</p>';
+  }
+}
+
+const reportTheme = {
+  brand: { name: "Your Organisation", reportLabel: "RCA Report" },
+  fonts: {
+    body: "'Segoe UI',Arial,sans-serif",
+    mono: "'Cascadia Code','Consolas','Courier New',monospace",
+  },
+  colors: {
+    primary: "#1F4E79",
+    primaryDark: "#163A5C",
+    accent: "#0F8B8D",
+    navLink: "#CFE3FF",
+    navText: "#ffffff",
+    pageBg: "#F3F5F8",
+    surface: "#ffffff",
+    surfaceTint: "#F7F9FC",
+    border: "#DDE3EC",
+    rowBorder: "#E6EAF0",
+    text: "#1A1A1A",
+    muted: "#888888",
+    detail: "#555555",
+    inlineCodeBg: "#EEF2F7",
+    highlight: "#fff9c4",
+    neutralTint: "#f8f9fa",
+    shadow: "rgba(31,78,121,0.10)",
+  },
+  tones: {
+    green: { fg: "#28a745", bg: "#d4edda" },
+    amber: { fg: "#e6a817", bg: "#fff3cd" },
+    red: { fg: "#dc3545", bg: "#f8d7da" },
+  },
+};
+
+function themeValue(value, fallback) {
+  return typeof value === "string" && !/[{}<>;\\]|\/\/|\/\*|url\(|@import|expression\(|image(?:-set)?\(/i.test(value)
+    ? value
+    : fallback;
+}
+
+function themeGroup(values, defaults) {
+  return Object.fromEntries(Object.entries(defaults).map(([key, fallback]) =>
+    [key, themeValue(values?.[key], fallback)]));
+}
+
+function reportStyles(theme) {
+  const fonts = themeGroup(theme?.fonts, reportTheme.fonts);
+  fonts.heading = themeValue(theme?.fonts?.heading, fonts.body);
+  const colors = themeGroup(theme?.colors, reportTheme.colors);
+  const groups = [["font", fonts], ["color", colors], ...Object.entries(reportTheme.tones)
+    .map(([tone, defaults]) => [tone, themeGroup(theme?.tones?.[tone], defaults)])];
+  const variables = groups.flatMap(([group, values]) => Object.entries(values)
+    .map(([key, value]) => `  --${group}-${key}: ${value};`)).join("\n");
+  return `
+:root {
+${variables}
+}
+body { margin: 0; background: var(--color-pageBg); color: var(--color-text); font-family: var(--font-body); }
+h1, h2 { font-family: var(--font-heading); color: var(--color-primaryDark); }
+main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: border-box; }
+.report-bar { padding: 1rem; background: var(--color-primary); color: var(--color-navText); }
+.report-bar span { color: var(--color-navLink); margin-left: 1rem; }
+.report > header, .report section {
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: .5rem; padding: 1rem; margin-bottom: 1rem;
+  box-shadow: 0 2px 8px var(--color-shadow); overflow-x: auto;
+}
+a { color: var(--color-primary); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-rowBorder); }
+th { background: var(--color-surfaceTint); }
+.fact, td { font-variant-numeric: tabular-nums; }
+blockquote { border-left: .25rem solid var(--color-accent); margin-left: 0; padding-left: 1rem; }
+details { background: var(--color-neutralTint); }
+code { font-family: var(--font-mono); background: var(--color-inlineCodeBg); }
+footer, .lineage-legend { color: var(--color-detail); }
+#lineage, .sources { overflow-wrap: anywhere; }
+tr:target { background: var(--color-highlight); }
+.badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
+.badge.green { color: var(--green-fg); background: var(--green-bg); }
+.badge.amber { color: var(--amber-fg); background: var(--amber-bg); }
+.badge.red { color: var(--red-fg); background: var(--red-bg); }
+@page { margin: 14mm }
+@media print {
+  .report-bar, .csv-download { display: none; }
+  body { font-size: 10pt; }
+  * { background: transparent !important; box-shadow: none !important; color: black !important; }
+  .report section, #lineage { overflow: visible; }
+  tr, blockquote, .claim { break-inside: avoid; }
+  #lineage { break-before: page; font-size: 7.5pt; }
+  #lineage th, #lineage td { padding: .15rem; }
+  .sources a[href^="https://www.sec.gov/"]::after { content: " (" attr(href) ")" }
+  details:not([open]) > :not(summary) { display: none; }
+}
+`;
+}
+
+function encodeReportCsv(csv) {
+  let encoded = "";
+  const byte = (value) => "%" + value.toString(16).toUpperCase().padStart(2, "0");
+  for (const character of csv.toWellFormed()) {
+    if (/^[A-Za-z0-9_.~-]$/.test(character)) {
+      encoded += character;
+      continue;
+    }
+    const point = character.codePointAt(0);
+    if (point < 0x80) encoded += byte(point);
+    else if (point < 0x800) encoded += byte(0xc0 | (point >> 6)) + byte(0x80 | (point & 0x3f));
+    else if (point < 0x10000) {
+      encoded += byte(0xe0 | (point >> 12)) + byte(0x80 | ((point >> 6) & 0x3f)) + byte(0x80 | (point & 0x3f));
+    } else {
+      encoded += byte(0xf0 | (point >> 18)) + byte(0x80 | ((point >> 12) & 0x3f))
+        + byte(0x80 | ((point >> 6) & 0x3f)) + byte(0x80 | (point & 0x3f));
+    }
+  }
+  return encoded;
+}
+
+export function renderDocument(record, theme) {
+  const body = renderBody(record);
+  let title = "";
+  let footer = "";
+  let download = "";
+  let brand = reportTheme.brand;
+  let styles = reportStyles();
+  try {
+    const themedStyles = reportStyles(theme);
+    brand = themeGroup(theme?.brand, reportTheme.brand);
+    styles = themedStyles;
+    title = escape(Array.from(String(record?.question ?? "")).slice(0, 80).join(""));
+    if (!body.startsWith('<p class="error">')) {
+      const id = escape(record.question_id);
+      const store = escape(String(record.store_sha256 ?? "").slice(0, 12));
+      const csv = encodeReportCsv(lineageCsv(record));
+      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a></p>`;
+      footer = `<footer>Generated from record ${id}. Store ${store}. `
+        + "Every figure and quotation on this page is printed by code from the filing data.</footer>";
+    }
+  } catch {
+    // The report body can still be shown when document metadata is malformed.
+  }
+  return (`<!doctype html><html lang="en"><head><meta charset="utf-8">`
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + `<title>Filing report: ${title}</title><style>${styles}</style></head><body>`
+    + `<header class="report-bar">${escape(brand.name)} <span>${escape(brand.reportLabel)}</span></header>`
+    + `<main>${body}${download}</main>${footer}</body></html>`).toWellFormed();
 }
