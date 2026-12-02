@@ -190,7 +190,8 @@ class Ledger:
             return "spent"
         return "live"
 
-    def admit(self, key: str, tool: str, arguments: dict, now: datetime) -> tuple[str, int]:
+    def admit(self, key: str, tool: str, arguments: dict, now: datetime,
+              soft: bool = False) -> tuple[str, int]:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -214,9 +215,11 @@ class Ledger:
 
             # SQLite's length() stops at an embedded NUL in text.
             db.create_function("code_points", 1, len)
-            slots_used, last_sequence, chars_used = db.execute(
+            slots_used, stop_count, last_sequence, chars_used = db.execute(
                 """
-                SELECT COUNT(*), COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
+                SELECT COUNT(CASE WHEN c.allowance > 0 AND c.disposition IS NOT 'stopped' THEN 1 END),
+                       COUNT(CASE WHEN c.allowance = 0 OR c.disposition = 'stopped' THEN 1 END),
+                       COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
                     CASE WHEN c.recorded IS NULL THEN c.allowance
                          WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
                          ELSE 0 END
@@ -229,9 +232,13 @@ class Ledger:
             ).fetchone()
             allowance = min(per_call, max_chars - chars_used)
             if slots_used >= max_calls or allowance <= 0:
-                self._mark_spent(db, question_id)
-                db.commit()
-                raise Refused("budget_spent")
+                if not soft:
+                    self._mark_spent(db, question_id)
+                    db.commit()
+                    raise Refused("budget_spent")
+                if stop_count >= 4:
+                    raise Refused("stopped")
+                allowance = 0
 
             call_id = uuid4().hex
             bounded_arguments = {}
