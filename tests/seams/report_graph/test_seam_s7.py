@@ -114,10 +114,10 @@ class ReportGraphSeamS7Tests(unittest.TestCase):
             self.assertEqual((origin["evidence"], origin["certainty"]),
                              ([f"row {number}, {part['ref']}"], "recorded" if call else "no matching call"))
             source = sources[accession]
-            self.assertEqual(node(data, filing_id)["document_sha256"], source["document_sha256"])
+            self.assertEqual(node(data, filing_id)["document_sha256"], source["document_canonical_sha256"])
             served = edge(data, sec_id, filing_id, "served")
             self.assertEqual((served["evidence"], served["certainty"]),
-                             ([source["sec_url"], "SHA-256 " + source["document_sha256"]], "recorded"))
+                             ([source["sec_url"], "SHA-256 " + source["document_canonical_sha256"]], "recorded"))
 
         inputs = parts[2]["rendered"]["inputs"]
         expected_nodes.extend(self.assert_calc_inputs(data, 3, inputs))
