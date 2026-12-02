@@ -1,11 +1,14 @@
+import argparse
 import hashlib
 import json
 import re
 import sqlite3
+import sys
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
+from filingqa import canonical
 from filingqa.companies import normalise
 
 
@@ -143,3 +146,25 @@ def build(catalog_path, submissions_dir) -> dict:
         "source": {"catalog_sha256": catalog_sha256, "submissions": submissions},
         "companies": companies,
     }
+
+
+def main(argv) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--catalog", type=Path, required=True)
+    parser.add_argument("--submissions", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    if not args.catalog.is_file():
+        print(f"Missing catalog {str(args.catalog)!r}", file=sys.stderr)
+        return 1
+    if not args.submissions.is_dir():
+        print(f"Missing submissions directory {str(args.submissions)!r}", file=sys.stderr)
+        return 1
+
+    args.out.write_bytes(canonical(build(args.catalog, args.submissions)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
