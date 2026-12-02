@@ -86,7 +86,9 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             candidate_searches = bounds.candidate_searches
 
     company_count = min(company_count, bounds.companies)
-    max_tool_calls = sizing_calls + candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    max_tool_calls = sizing_calls + candidate_searches + company_count * (
+        bounds.rounds * bounds.needs_per_company + 1 + len(KEY_METRICS)
+    )
     return {
         "companies": company_count,
         "candidate_searches": candidate_searches,
