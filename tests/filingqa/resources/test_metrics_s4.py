@@ -352,7 +352,7 @@ class WholeFileTests(DefinitionCase):
         self.assertEqual(sorted(shipped_tagged()), SHIPPED_TAGGED_NAMES)
 
     def test_no_definition_has_a_key_the_designs_do_not_give(self):
-        """DELIBERATE PIN: today's one definition has four of the ten keys."""
+        """DELIBERATE PIN: the shipped tagged definitions use only keys the designs give."""
         for name, definition in shipped_tagged().items():
             with self.subTest(metric=name):
                 self.assertLessEqual(set(definition), DEFINITION_KEYS)
@@ -364,7 +364,7 @@ class WholeFileTests(DefinitionCase):
             json.loads('{"a": {"candidates": [1], "candidates": [2]}}', object_pairs_hook=no_key_twice)
 
     def test_calculated_figures_are_absent_or_all_five_of_part_c2(self):
-        """DELIBERATE PIN: today there is none. MJ7 is one switch: from the moment one of them
+        """DELIBERATE PIN: the five calculated figures are shipped. MJ7 is one switch: from the moment one of them
         is in the file the model can be served a C- handle, so one alone is a fault. Their
         bodies are pinned by test_metrics_calc_s4.py."""
         others = {name: definition for name, definition in shipped().items() if name not in SHIPPED_TAGGED_NAMES}
