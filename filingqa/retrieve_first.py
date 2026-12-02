@@ -1258,6 +1258,25 @@ class WorkflowProvider:
             step = "select"
             evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
             del state["_tool_usage"]
+            if not any(
+                action["tool"] in {"search_text", "get_facts"}
+                for round_state in state["rounds"]
+                for action in round_state["actions"]
+            ):
+                state["stopped"] = "no_search"
+                state["stop"] = {
+                    "step": "gather", "cause": "no_search", "tool": None, "sequence": None,
+                    "calls": 0, "chars": 0,
+                    "limits": {
+                        key: budget[key] for key in ("max_tool_calls", "max_result_chars")
+                    } if budget is not None else {},
+                    "detail": "No search was run, so no answer was asked for.",
+                    "answer_sent": False,
+                }
+                state["seconds"] = clock() - started
+                reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
+                message = {"type": "message", "content": [{"type": "output_text", "text": reply}]}
+                return {"output": [message], "usage": None, "workflow": state}
             evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
             step = "answer"
             names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
