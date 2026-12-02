@@ -16,6 +16,7 @@ const examples = byId('examples');
 const print = byId('print');
 const downloadHtml = byId('download-html');
 const downloadCsv = byId('download-csv');
+const downloadGraph = byId('download-graph');
 
 let state = 'loading';
 let options;
@@ -172,7 +173,7 @@ function displayRecord(record) {
   if (record) report.innerHTML = renderBody(record);
   else report.innerHTML = '';
   currentRecord = record;
-  for (const button of [print, downloadHtml, downloadCsv]) {
+  for (const button of [print, downloadHtml, downloadCsv, downloadGraph]) {
     button.hidden = record?.status !== 'ok';
   }
 }
@@ -276,11 +277,37 @@ function download(content, type, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function fetchLineageGraph(record) {
+  const response = await fetch('/api/lineage-graph', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv;charset=utf-8' },
+    body: lineageCsv(record),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined);
+    throw new Error(typeof body?.message === 'string' ? body.message : '');
+  }
+  return response.text();
+}
+
 print.addEventListener('click', () => window.print());
 downloadHtml.addEventListener('click', async () => {
   const record = currentRecord;
   if (!record) return;
-  download(renderDocument(record, await theme), 'text/html;charset=utf-8', `filing-report-${record.question_id}.html`);
+  const graph = await fetchLineageGraph(record).catch(() => undefined);
+  download(renderDocument(record, await theme, graph), 'text/html;charset=utf-8', `filing-report-${record.question_id}.html`);
+});
+downloadGraph.addEventListener('click', async () => {
+  const record = currentRecord;
+  if (!record) return;
+  let graph;
+  try {
+    graph = await fetchLineageGraph(record);
+  } catch (error) {
+    status.textContent = error?.message || 'The lineage graph could not be made.';
+    return;
+  }
+  download(graph, 'text/html;charset=utf-8', `lineage-graph-${record.question_id}.html`);
 });
 downloadCsv.addEventListener('click', () => {
   const record = currentRecord;
