@@ -425,7 +425,11 @@ def code_enough(needs, evidence_by_need, rounds_left=0):
             grades = [item.get("grade") for item in items]
             strong = sum(grade in ("answers", "part") for grade in grades)
             if rounds_left >= 1 and grades and "unscored" not in grades and strong < REFETCH_BELOW:
-                next_action = {"action": "search", "value": refetch_query(need["topic"])}
+                topic = need["topic"]
+                if topic:
+                    query = refetch_query(topic)
+                    if query != topic:
+                        next_action = {"action": "search", "value": query}
             elif strong:
                 state = "met"
             elif "related" in grades:
