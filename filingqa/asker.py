@@ -38,7 +38,7 @@ class Asker:
         self._finished = {}
         self._active = None
 
-    def start(self, question: str, scope: Scope, submission_id: str) -> bool:
+    def start(self, question: str, scope: Scope, submission_id: str, rounds=None) -> bool:
         request = (question, scope)
         with self._lock:
             known = self._requests.get(submission_id)
@@ -62,7 +62,7 @@ class Asker:
             started = self._clock()
             thread = threading.Thread(
                 target=self._finish,
-                args=(question, scope, submission_id, started),
+                args=(question, scope, submission_id, started, rounds),
                 daemon=True,
             )
             thread.start()
@@ -86,9 +86,12 @@ class Asker:
                 return _done()
             return None
 
-    def _finish(self, question, scope, submission_id, started):
+    def _finish(self, question, scope, submission_id, started, rounds):
         try:
-            record, detail = self._run(question, scope, submission_id)
+            if rounds is None:
+                record, detail = self._run(question, scope, submission_id)
+            else:
+                record, detail = self._run(question, scope, submission_id, rounds=rounds)
         except BaseException:
             record, detail = None, None
         result = _done(record, detail, self._clock() - started)
