@@ -210,14 +210,17 @@ class MarketRecordTests(unittest.TestCase):
 
     def test_model_gaps_precede_distinct_code_gaps(self):
         model = [dict(subject="NVDA", reason="no evidence served"), dict(subject="GOOGL", reason="period not covered")]
-        expected = [dict(model[0], wording=WORDING), dict(model[1], wording="The filings in scope do not cover that period.")]
+        cited_wording = "Part of the question was not answered for this company from the filings searched."
+        expected = [dict(model[0], wording=cited_wording, cited=True),
+                    dict(model[1], wording="The filings in scope do not cover that period.")]
         for duplicate in (False, True):
             with self.subTest(duplicate=duplicate):
                 same = dict(subject="GOOGL", reason="no evidence served")
                 items = model + ([same] if duplicate else [])
                 built = record.build_record(**market_inputs(self.db, self.digest, model_gaps=items))
                 self.assertEqual(built["reply"]["not_found"], items)
-                self.assertEqual(built["not_found"], expected + [dict(same, wording=WORDING) if duplicate else code_gap("GOOGL")])
+                self.assertEqual(built["not_found"], expected + [
+                    dict(same, wording=cited_wording, cited=True) if duplicate else code_gap("GOOGL")])
 
     def test_company_on_every_quotation(self):
         args = market_inputs(self.db, self.digest, both_passages=True)
