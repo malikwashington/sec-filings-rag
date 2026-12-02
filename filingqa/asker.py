@@ -45,7 +45,7 @@ class Asker:
             if known is None and self._lookup is not None:
                 record = self._lookup(submission_id)
                 if record is not None:
-                    stored_scope = record["scope"]
+                    stored_scope = record.get("scope_requested") or record["scope"]
                     known = (
                         record["question"],
                         Scope(tuple(stored_scope["tickers"]), tuple(stored_scope["forms"])),
