@@ -198,8 +198,15 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ledger.log_late(tool, reason, clock())
         return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
 
-    def tool_error_payload(call_id, code, message):
-        return canonical({"v": 1, "call_id": call_id, "error": {"code": code, "message": message}})
+    def tool_error_payload(call_id, code, message, details=None):
+        error = {"code": code, "message": message}
+        if details:
+            extra = {key: value for key, value in details.items() if key not in error}
+            if extra:
+                # Canonical sorting would put some detail keys before code and message.
+                error_json = canonical(error)[:-1] + b"," + canonical(extra)[1:]
+                return b'{"call_id":' + canonical(call_id) + b',"error":' + error_json + b',"v":1}'
+        return canonical({"v": 1, "call_id": call_id, "error": error})
 
     async def call_tool(context, params):
         key = context.request.headers["x-request-key"]
@@ -245,7 +252,9 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     disposition = "refused"
                     payload = _BUDGET_SPENT
                     if error.code != "too_small":
-                        error_payload = tool_error_payload(call_id, error.code, error.message)
+                        error_payload = tool_error_payload(
+                            call_id, error.code, error.message, error.details,
+                        )
                         if len(error_payload.decode("utf-8")) <= min(600, allowance):
                             disposition = "error"
                             payload = error_payload
