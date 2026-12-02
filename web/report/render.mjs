@@ -845,8 +845,8 @@ function renderWorkflow(workflow) {
   const helpers = typeof note === "string" && note.length
     ? `<p class="workflow-helpers">${escape(note)}</p>`
     : "";
-  const stop = renderWorkflowStop(workflow?.stop);
-  const beforeRounds = stop ? helpers + stop : "";
+  const stop = workflow?.stop;
+  const beforeRounds = stop ? helpers + renderWorkflowStop(stop) : "";
   const afterRounds = stop ? "" : helpers;
   if (!rounds.length) return beforeRounds + afterRounds;
   const items = workflow.needs?.items ?? [];
