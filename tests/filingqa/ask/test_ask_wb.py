@@ -53,7 +53,7 @@ RECORD_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings",
     "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance", "cost",
+    "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures",
 }
 # Store B is store A with one word of the prose replaced by another of the same length, so a
 # text handle served from A names an interval that exists in B and reads differently there.
@@ -315,7 +315,6 @@ class StoreThatRendersIsTheStoreThatServedTests(WholeBuildCase):
         self.assertEqual({(call["status"], call["failure"]) for call in calls},
                          {("failed", "store_mismatch")})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_served_from_store_a_and_rendered_from_store_b_fails_with_no_quotation_from_b(self):
         store_b = build_store(self.root / "b", prose_text=PROSE_B)
         fingerprint_a = store_module.fingerprint(self.store_path)
@@ -348,7 +347,6 @@ class StoreThatRendersIsTheStoreThatServedTests(WholeBuildCase):
         self.assertNotIn(B_WORD, (self.records / f"{result['question_id']}.json").read_text())
         self.assert_key_closed(self.request_key(provider))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_nothing_is_rendered_when_the_store_was_replaced_in_place_after_serving(self):
         # `filingqa load --out` renames a new file into place while the server is up.
         store_b = build_store(self.root / "b", values=("999",))
@@ -381,7 +379,6 @@ class StoreThatRendersIsTheStoreThatServedTests(WholeBuildCase):
         self.assertIn(result["store_sha256"], (fingerprint_a, fingerprint_b))
         self.assert_written_stored_and_repeatable(result, "replaced")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_one_differing_served_entry_is_enough_whichever_position_it_has(self):
         fingerprint = store_module.fingerprint(self.store_path)
         for name, order in (("first differs", (OTHER_SHA256, fingerprint)),
@@ -459,7 +456,6 @@ class StoreUnavailableTests(WholeBuildCase):
         self.assertEqual(result["question"], QUESTION)
         self.assert_key_closed(self.request_key(provider))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_missing_store_file(self):
         missing = self.root / "nowhere" / "store.sqlite"
         provider = CountingProvider()
@@ -467,7 +463,6 @@ class StoreUnavailableTests(WholeBuildCase):
         self.assert_unavailable(provider, result, "missing")
         self.assert_written_stored_and_repeatable(result, "missing")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_path_that_is_a_folder(self):
         folder = self.root / "folder.sqlite"
         folder.mkdir()
@@ -475,14 +470,12 @@ class StoreUnavailableTests(WholeBuildCase):
         result = self.ask_to_a_final_state(provider, submission_id="folder", store_path=folder)
         self.assert_unavailable(provider, result, "folder")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_that_cannot_be_fingerprinted(self):
         self.patch(store_module, "fingerprint", mock.Mock(side_effect=PermissionError("denied")))
         provider = CountingProvider()
         result = self.ask_to_a_final_state(provider, submission_id="unreadable")
         self.assert_unavailable(provider, result, "unreadable")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_removed_after_it_served_is_unavailable_and_keeps_the_ledger(self):
         fingerprint = store_module.fingerprint(self.store_path)
 
@@ -497,7 +490,6 @@ class StoreUnavailableTests(WholeBuildCase):
         self.assert_unavailable(provider, result, "removed", fingerprint)
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_that_fingerprints_but_cannot_be_opened(self):
         fingerprint = store_module.fingerprint(self.store_path)
 
@@ -515,7 +507,6 @@ class StoreUnavailableTests(WholeBuildCase):
                          [("served", fingerprint)])
         self.assert_unavailable(provider, result, "unopenable", fingerprint)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_real_file_that_is_not_a_store_is_unavailable_even_with_no_tool_call(self):
         # 9.7: fingerprinted but not openable as a store. Nothing is patched: sqlite opens any
         # file lazily, so an ask that waits for `open_store` to raise would end this one `ok`.
@@ -529,7 +520,6 @@ class StoreUnavailableTests(WholeBuildCase):
         self.assert_unavailable(provider, result, "not-a-store", fingerprint)
         self.assert_written_stored_and_repeatable(result, "not-a-store")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_sqlite_file_without_the_stores_tables_is_unavailable_even_with_no_tool_call(self):
         # 9.11: SQLite, but not a store. Nothing is patched; both files open and answer queries.
         empty = self.root / "empty.sqlite"
@@ -557,7 +547,7 @@ class AlwaysAFinalStateTests(WholeBuildCase):
         self.assert_failed(result, "internal_error")
         self.assertEqual(result["submission_id"], submission_id)
         self.assertEqual(result["question"], QUESTION)
-        self.assertEqual(result["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
+        self.assertEqual(result["scope"], {"tickers": ["NVDA"], "forms": ["10-K", "10-Q"]})
         self.assertEqual(result["provider_calls"], 1)
         # 9.11: ask fingerprints the store first, so the record names it wherever ask failed.
         self.assertEqual(result["store_sha256"], store_module.fingerprint(self.store_path))
@@ -588,14 +578,12 @@ class AlwaysAFinalStateTests(WholeBuildCase):
         self.assert_internal_error(provider, result, submission_id, **expected)
         return injected
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_closing_the_question(self):
         # Closing is the first thing after the provider call. 9.11: ask tries the close once
         # more, so here (the second try succeeds) the key is closed and close was called twice.
         injected = self.inject_in_ledger("close", "inject-close")
         self.assertEqual(injected.calls, 2)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_close_that_fails_twice_is_given_up_and_the_question_still_ends(self):
         # 9.11: a second failure is ignored and the key is left to expire. There is no third
         # try, and the failed record is still written, stored and returned by a repeat.
@@ -608,27 +596,21 @@ class AlwaysAFinalStateTests(WholeBuildCase):
         self.assertEqual(failing.call_count, 2)
         self.assert_internal_error(provider, result, "inject-close-twice", closed=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_reading_the_ledger_entries(self):
         self.inject_in_ledger("entries", "inject-entries")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_in_the_receipt(self):
         self.inject_in_function(receipt_module, "served_evidence", "inject-receipt")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_extracting_the_reply(self):
         self.inject_in_function(record_module, "extract_reply", "inject-reply")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_in_the_checks(self):
         self.inject_in_function(check_module, "check", "inject-check")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_building_the_record(self):
         self.inject_in_function(record_module, "build_record", "inject-build")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_exception_writing_the_record_still_stores_a_failed_record(self):
         # 9.7: the write is not required to succeed on a second try, so here it never does. The
         # final state is the failed record stored in the ledger, which a repeat returns.
@@ -639,7 +621,6 @@ class AlwaysAFinalStateTests(WholeBuildCase):
         self.assertGreaterEqual(failing.call_count, 1, "write_record was never reached")
         self.assert_internal_error(provider, result, "inject-write", on_disk=False)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_failed_write_after_another_failure_keeps_the_earlier_failure_code(self):
         # 9.11: the first failure stands. The write never succeeds; the record stored in the
         # ledger, which a repeat returns, still says what went wrong first.
@@ -692,7 +673,6 @@ class MalformedProviderResponseTests(WholeBuildCase):
     """9.3, 9.7 and finding 3 (drift): a malformed response has no reply, which is
     `failed: schema_mismatch`, never a crash turned into `internal_error`."""
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_output_items_that_are_not_objects_end_as_schema_mismatch(self):
         cases = {
             "only non-objects": ["junk", 7, None, ["message"]],
@@ -861,7 +841,6 @@ class FailureOrderTests(WholeBuildCase):
         self.assertEqual([entry["disposition"] for entry in result["ledger"]], ["served"])
         return result, provider, fingerprint
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_first_applicable_failure_is_the_one_reported(self):
         cases = (
             ("provider_error", {"provider_raises": True, "store_removed": True}),
@@ -889,7 +868,6 @@ class FailureOrderTests(WholeBuildCase):
                 self.assert_key_closed(self.request_key(provider))
                 self.assert_written_stored_and_repeatable(result, submission_id)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_spent_budget_is_reported_before_a_reply_that_is_not_json(self):
         # DELIBERATE PIN: `budget_spent` already wins over `schema_mismatch` (3.12, "whatever
         # the provider returned"); the store checks that now come before it must not undo that.
@@ -1022,7 +1000,6 @@ class ProviderCallsIsACountTests(WholeBuildCase):
                 written = json.loads((self.records / f"{result['question_id']}.json").read_bytes())
                 self.assertEqual(written["provider_calls"], 0)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_failure_before_the_provider_call_is_internal_error_and_final(self):
         # 9.7: building the request and opening the question are both guarded.
         fingerprint = store_module.fingerprint(self.store_path)
@@ -1127,7 +1104,6 @@ class BuildRecordMetadataTests(WholeBuildCase):
                 "failed" if failure else "ok", failure, self.entries, {}, checked, db, NOW,
             )
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_store_sha256_in_the_request_copy_is_used_instead_of_the_ledger_entries(self):
         fingerprint = store_module.fingerprint(self.store_path)
         self.assertEqual(self.build({"store_sha256": fingerprint})["store_sha256"], fingerprint)
@@ -1136,7 +1112,6 @@ class BuildRecordMetadataTests(WholeBuildCase):
         self.assertIsNone(unavailable["store_sha256"])
         self.assertEqual(set(unavailable), RECORD_KEYS)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_caller_that_passes_neither_key_gets_the_old_behaviour(self):
         # DELIBERATE PIN: without the keys, store_sha256 comes from the ledger entries and
         # provider_calls from the old rule (1 with a response or a failed status, else 0);
