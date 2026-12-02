@@ -45,6 +45,10 @@ Run 7, Q2: one of 61 searches failed with "timeout"; the 5 s deadline was also c
 
 - A check that runs the suite in a shuffled order (or the known bad pairs) and passes.
 
+### EBITDA from pre-tax income when no operating income is tagged (2026-12-02)
+
+No test yet for `calc.calculate`'s fallback route: a period with no `operating_income` pick gets pretax_income + interest_expense + D&A with `basis: "pretax"` and the fallback label; a period with one keeps the operating route; `check._calculation_matches` accepts `basis`/`label`; `load_metrics` rejects a malformed `fallback`.
+
 ## Tests written but not reviewed
 
 Codex wrote these before the stop; nobody has reviewed them.
@@ -634,3 +638,18 @@ The emergency record now carries the `cost` block, so these fail on the old shap
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_09_regional_banks_judge_acceptance`
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_10_topic_cleanup_and_code_refetch`
 - `tests/whole/workflow/test_workflow_whole_s8c.py::WholeWorkflowTests.test_11_not_found_beside_a_cited_claim`
+
+EBITDA pre-tax fallback (`pretax_income` metric, `basis`/`label` on EBITDA calcs): these pin the old metrics.json shape (17 metrics, EBITDA items without `basis`/`label`).
+
+- `tests/filingqa/resources/test_metrics_calc_s4.py::ShippedCalculatedDefinitionTests.test_each_of_the_five_is_in_the_file_exactly_as_c2_writes_it`
+- `tests/filingqa/resources/test_metrics_calc_s4.py::ShippedCalculatedDefinitionTests.test_the_loader_accepts_the_file_and_gives_the_definitions_back`
+- `tests/filingqa/resources/test_metrics_calc_s4.py::SwitchedOnTests.test_several_companies_in_one_call_each_get_their_own_answer`
+- `tests/filingqa/resources/test_metrics_calc_s4.py::SwitchedOnTests.test_the_shipped_file_serves_each_of_the_five_as_the_whole_item_of_c2`
+- `tests/filingqa/resources/test_metrics_calc_s4.py::SwitchedOnTests.test_the_tool_serves_exactly_what_was_asked`
+- `tests/filingqa/resources/test_metrics_calc_s4.py::SwitchedOnTests.test_with_no_date_every_fiscal_year_is_served_each_from_its_own_inputs`
+- `tests/filingqa/resources/test_metrics_s4.py::LabelRuleTests.test_all_twelve_carry_a_label_rule_and_their_statements`
+- `tests/filingqa/resources/test_metrics_s4.py::WholeFileTests.test_calculated_figures_are_absent_or_all_five_of_part_c2`
+- `tests/filingqa/resources/test_metrics_s4.py::WholeFileTests.test_the_tagged_metrics_are_exactly_the_twelve_of_part_a`
+- `tests/filingqa/resources/test_metrics_s8h.py::LabelRuleTests.test_other_metric_definitions`
+- `tests/filingqa/tools/test_tools_s8.py::ErrorDetailsTests.test_unknown_metric_has_its_old_message_and_available_names_in_file_order`
+- `tests/filingqa/server_mcp/test_server_mcp_wb2.py::LoneSurrogateTests.test_the_real_tool_given_a_lone_surrogate_answers_in_the_normal_error_form`
