@@ -723,11 +723,10 @@ class ScriptRun:
 
 
 class AskScriptUnchangedTests(ScriptRun, AskArguments, CommandTestCase):
-    """With --script nothing changes. Every test here passes today."""
+    """The scripted stand-in keeps the S1 scope and budgets."""
 
     def test_the_stand_in_is_asked_with_todays_scope_and_settings(self):
-        """DELIBERATE PIN: passes today. The scope stays NVDA and 10-K and the settings stay
-        those of S1, without the provider key in the environment."""
+        """CL25 records script mode and null adapter and retrieval settings alongside the S1 settings."""
         fake, scripted, (code, stdout, stderr) = self.script_run()
         self.assertEqual((code, stderr), (0, ""))
         self.assertEqual(len(fake.calls), 1)
@@ -738,6 +737,9 @@ class AskScriptUnchangedTests(ScriptRun, AskArguments, CommandTestCase):
         self.assertEqual(given["settings"], {
             "max_tool_calls": 8, "max_result_chars": 24000, "key_ttl_seconds": 300,
             "model": "stand-in", "instructions_version": "s1-1",
+            "ask_mode": "script",
+            "provider_extra": None,
+            "retrieve": None,
         })
         self.assertEqual((given["question"], given["submission_id"], given["mcp_url"], given["bearer_token"]),
                          (QUESTION, SUBMISSION, MCP_URL, TOKEN))
@@ -779,6 +781,9 @@ class AskScriptWithAScopeTests(ScriptRun, AskArguments, CommandTestCase):
         self.assertEqual(fake.calls[0]["settings"], {
             "max_tool_calls": 8, "max_result_chars": 24000, "key_ttl_seconds": 300,
             "model": "stand-in", "instructions_version": "s1-1",
+            "ask_mode": "script",
+            "provider_extra": None,
+            "retrieve": None,
         })
         return fake.calls[0]["scope"]
 
