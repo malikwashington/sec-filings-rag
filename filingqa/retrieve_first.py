@@ -1,7 +1,11 @@
 import json
 import re
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from importlib.resources import files
 
 from . import companies, standin
@@ -26,9 +30,10 @@ STEPS = (
     Step("answer", "model", "model"),
 )
 
-_DEFAULTS = json.loads(
+_WORKFLOW = json.loads(
     files(__package__).joinpath("resources", "workflow.json").read_text(encoding="utf-8")
-)["defaults"]
+)
+_DEFAULTS = _WORKFLOW["defaults"]
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,113 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
             for ticker in targets
         )
     return actions
+
+
+def _gather_batches(state, round_state, actions, tool, bounds):
+    # The MCP item ID is unrelated to the ledger's sequence.
+    previous = [row for rnd in state["rounds"] for row in rnd["actions"]]
+    sequence = max((row["sequence"] or 0 for row in previous + state["selected"]), default=0)
+    topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
+    limit = min(bounds.candidates, 20)
+    admitted = Counter()
+    for batch in round_state["judged"]:
+        admitted[batch["ticker"]] += len(batch["grades"])
+
+    batches = []
+    for action in actions:
+        _, result = standin.run_calls(tool, [action])
+        completed = result["status"] == "completed"
+        refused = not completed and result["error"]["code"] in {"refused", "budget_spent"}
+        if not refused:
+            sequence += 1
+        round_state["actions"].append({**action, "sequence": None if refused else sequence})
+        if not completed or action["tool"] != "search_text" or action["need"] is None:
+            continue
+
+        by_ticker = {}
+        for passage in json.loads(result["output"])["items"]:
+            if passage["kind"] != "evidence":
+                continue
+            ticker = passage["ticker"]
+            if admitted[ticker] < limit:
+                by_ticker.setdefault(ticker, []).append(passage)
+                admitted[ticker] += 1
+        topic = topics.get(action["need"]) or action["arguments"]["query"]
+        batches.extend((ticker, sequence, topic, passages) for ticker, passages in by_ticker.items())
+    return batches
+
+
+def _judge_estimate(model, rubric, topic, passages):
+    # The callback binds the question and company name, so estimate from the visible input.
+    chars = len(_WORKFLOW["rubrics"][rubric]["text"]) + len(topic)
+    for number, passage in enumerate(passages, 1):
+        header = f"[{number}] ({passage['ticker']}), form {passage['form']}, filed {passage['filed']}"
+        chars += len(header) + len(passage["text"][:1200]) + 3
+    price = _WORKFLOW["prices"].get(model, {}).get("input", "0")
+    return chars * Decimal(price) / 3_500_000
+
+
+def _unscored_batch(passages, reason):
+    handles = [passage["handle"] for passage in passages]
+    return {
+        "status": "unscored",
+        "grades": [{"handle": handle, "grade": "unscored"} for handle in handles],
+        "none_answer": None,
+        "forward": handles[:6],
+        "usage": None,
+        "cost_usd": None,
+        "reason": reason,
+    }
+
+
+def run_round(state, actions, tool, judge_call, bounds):
+    started = time.monotonic()
+    rounds = state["rounds"]
+    if not rounds or "enough" in rounds[-1]:
+        rounds.append({"n": len(rounds) + 1, "actions": [], "judged": []})
+    round_state = rounds[-1]
+    batches = _gather_batches(state, round_state, actions, tool, bounds)
+    model = state["settings"]["judge_model"]
+    rubric = state["settings"]["rubrics"]["judge"]
+    numbers = Counter(batch["ticker"] for batch in round_state["judged"])
+    cost = Decimal(state["cost_usd"])
+    ceiling = Decimal(bounds.cost_usd)
+    reserved = Decimal(0)
+    pending = []
+
+    def collect():
+        nonlocal cost, reserved
+        for row, future in pending:
+            result = future.result()
+            cost += Decimal(result["cost_usd"] or "0")
+            state["cost_usd"] = format(cost, "f")
+            round_state["judged"].append({**row, **result})
+        pending.clear()
+        reserved = Decimal(0)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for ticker, sequence, topic, passages in batches:
+            numbers[ticker] += 1
+            row = {
+                "ticker": ticker, "sequence": sequence, "batch": numbers[ticker],
+                "model": model, "rubric": rubric,
+            }
+            estimate = _judge_estimate(model, rubric, topic, passages) if model != "none" else 0
+            if len(pending) == 4 or (pending and cost + reserved + estimate > ceiling):
+                collect()
+            expired = state["seconds"] + (time.monotonic() - started) >= bounds.seconds
+            if expired or cost + estimate > ceiling:
+                collect()
+                round_state["judged"].append({**row, **_unscored_batch(passages, "bounds")})
+                state["stopped"] = "bounds"
+            elif model == "none":
+                round_state["judged"].append({**row, **_unscored_batch(passages, None)})
+            else:
+                pending.append((row, executor.submit(judge_call, ticker, topic, passages)))
+                reserved += estimate
+        collect()
+    state["seconds"] += time.monotonic() - started
+    return state
 
 
 def plan(question, tickers, metrics, max_calls=8, all_words=False) -> list[dict]:
