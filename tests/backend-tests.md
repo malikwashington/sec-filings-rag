@@ -23,7 +23,7 @@ All 14 carry `@unittest.skip("old report-body pin after the 2026-12-02 report cl
 
 ## Test renames from PR 60
 
-PR 60 changed the default call budget. Five tests were renamed to match; anything that refers to the old names should use the new ones.
+PR 60 changed no budget. It renamed five tests to match budgets that earlier changes had set (3 rounds plus 5 key figures: 18 calls for one company, 54 for three; 2 rounds: 14 and 42; judge deadline 90 s). Anything that refers to the old names should use the new ones.
 
 - `test_workflow_rounds.RoundsBudgetTests.test_three_rounds_one_company_thirteen_calls` is now `test_three_rounds_one_company_eighteen_calls`
 - `test_workflow_rounds.RoundsBudgetTests.test_three_rounds_three_companies_thirty_nine_calls` is now `test_three_rounds_three_companies_fifty_four_calls`
