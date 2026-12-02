@@ -339,7 +339,7 @@ class WholeWorkflowTests(unittest.TestCase):
             entries=entries, answer=answer, receipts=receipt_calls, helpers=helpers,
         )
 
-    def assert_whole_path(self, run, *, sizing_sequence=None):
+    def assert_whole_path(self, run, *, sizing_sequences=()):
         record = run.record
         detail = {"stderr": run.stderr, "forbidden": self.forbidden, "failure": record.get("failure")}
         self.assertEqual(run.status, 0, detail)
@@ -357,7 +357,7 @@ class WholeWorkflowTests(unittest.TestCase):
         expected_handles = {
             handle for entry in run.entries
             if entry["disposition"] == "served" and entry["tool"] in ("select_evidence", "get_facts")
-            if entry["sequence"] != sizing_sequence
+            if entry["sequence"] not in sizing_sequences
             for handle in entry["handles"]
         }
         self.assertEqual(set(received.evidence), expected_handles)
@@ -501,30 +501,28 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(run.record["not_found"], [])
 
     def test_03_ten_member_sector(self):
-        """One annual-revenue call sizes the sector before per-company gathering."""
+        """Each member's sizing call is logged and excluded from citable answer evidence."""
         run = self.run_question(REGIONAL_QUESTION)
-        sizing, = self.calls(run, "get_facts")
-        self.assert_whole_path(run, sizing_sequence=sizing["sequence"])
+        sizing = self.calls(run, "get_facts")
+        self.assert_whole_path(run, sizing_sequences={entry["sequence"] for entry in sizing})
         workflow = run.record["workflow"]
         members = sorted(TICKERS[:-1])
-        arguments = {"tickers": members, "metric": "revenue", "span": "year"}
-        self.assertEqual(sizing["arguments"], arguments)
-        self.assertEqual(sizing["disposition"], "served")
-        self.assertEqual([a for a in workflow["rounds"][0]["actions"] if a["need"] is None],
-                         [{"need": None, "tool": "get_facts", "sequence": sizing["sequence"], "arguments": arguments}])
-
-        # The tool can truncate its payload. Only returned annual values can rank a member.
-        items = json.loads(sizing["payload"])["items"]
-        measured = {item["ticker"]: item["value"] for item in items if item["period_end"] == "2026-01-25"}
-        self.assertTrue(measured)
-        ranked = sorted(measured, key=lambda t: (-int(measured[t]), t)) + sorted(set(members) - measured.keys())
-        rows = [{"ticker": t, "revenue": measured.get(t), "period_end": "2026-01-25" if t in measured else None}
+        arguments = [{"tickers": [t], "metric": "revenue", "span": "year"} for t in members]
+        self.assertEqual([entry["arguments"] for entry in sizing], arguments)
+        self.assertEqual([entry["disposition"] for entry in sizing], ["served"] * len(members))
+        self.assertEqual([a for a in workflow["rounds"][0]["actions"] if a["need"] is None], [
+            {"need": None, "tool": "get_facts", "sequence": entry["sequence"], "arguments": args}
+            for entry, args in zip(sizing, arguments, strict=True)
+        ])
+        # The fixture's current revenues increase by one in filing order.
+        ranked = list(reversed(TICKERS[:-1]))
+        rows = [{"ticker": t, "revenue": str(731905 + TICKERS.index(t)), "period_end": "2026-01-25"}
                 for t in ranked]
         scope = workflow["scope"]
         self.assertEqual((scope["how"], scope["tickers"], scope["candidates"]), ("sector_largest", ranked[:8], []))
-        self.assertEqual(scope["largest"], {"measure": "revenue", "of": 10, "kept": rows[:8], "dropped": rows[8:]})
+        self.assertEqual(scope["largest"], {"measure": "revenue", "of": 10, "kept": rows[:8], "dropped": rows[8:], "missing": []})
         self.assertFalse([e for e in run.entries if e["disposition"] == "error"])
-        self.assert_budget(run, 75, 2400000)
+        self.assert_budget(run, 85, 2720000)
 
     def test_04_eight_companies_and_revenue(self):
         """C: eight searches, facts and selections need 24 calls, beyond today's twelve."""
