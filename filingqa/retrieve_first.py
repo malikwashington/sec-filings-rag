@@ -224,6 +224,17 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
 
     tickers = tickers[:limit]
     scope.update(tickers=tickers, how=how)
+    if needs.get("status") == "scored":
+        company_phrases = list(tickers)
+        for company in table.companies:
+            if any(ticker in tickers for ticker in company["tickers"]):
+                company_phrases.extend(company["names"])
+        company_phrases.extend(
+            match["text"] for match in resolution["companies"] if match["ticker"] in tickers
+        )
+        for need in needs["items"]:
+            if need["kind"] == "passage" and need["topic"]:
+                need["topic"] = model_steps.topic_text(need["topic"], company_phrases)
     default_period = resolution.get("period") or read_period(question) or proposal.get("period")
     actions = []
     counts = Counter()
@@ -491,29 +502,6 @@ _SCOPE_SUFFIX = re.compile(
 _GRADE_ORDER = {"answers": 0, "part": 1, "related": 2, "unscored": 3}
 
 
-def _code_needs(question, period, tickers, table):
-    metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
-    mentioned = _mentioned_metrics(question, metrics)
-    words = query_words(question)
-    items = []
-    for ticker in tickers:
-        name = companies.lookup(table, ticker).get("name", "")
-        excluded = set(query_words(name)) | {ticker.lower()}
-        remaining = [word for word in words if word not in excluded]
-        topic = " ".join(remaining) if remaining != words else question
-        items.append({
-            "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
-            "topic": topic, "metric": None, "period": period,
-        })
-        for metric in mentioned:
-            kind = "calculated" if metrics[metric]["kind"] == "calculated" else "fact"
-            items.append({
-                "id": f"n{len(items) + 1}", "kind": kind, "company": ticker,
-                "topic": None, "metric": metric, "period": period,
-            })
-    return items
-
-
 def _round_evidence(round_state, passages, fact_calls):
     need_by_sequence = {row["sequence"]: row["need"] for row in round_state["actions"]}
     for batch in round_state["judged"]:
@@ -742,13 +730,13 @@ class WorkflowProvider:
         needs = state["needs"]
         scope = state["scope"]
         needs_model = settings["needs_model"]
+        metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
         if needs_model and needs_model != "none":
             model_resolution = resolution
             if given:
                 model_resolution = {
                     **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
                 }
-            metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
             labels = sorted({company["sub_industry"] for company in self.table.companies
                              if company["sub_industry"]})
             rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
@@ -759,7 +747,7 @@ class WorkflowProvider:
         if needs["status"] != "scored":
             tickers, _ = _gather_scope(scope, needs, resolution, self.table)
             tickers = list(dict.fromkeys(tickers))[:min(bounds.companies, 8)]
-            needs["items"] = _code_needs(question, period, tickers, self.table)
+            needs["items"] = model_steps.code_needs(question, tickers, metrics, resolution=resolution)
         actions = gather_actions(state, needs, resolution, self.table, bounds)
         tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
         if actions and actions[0]["need"] is None:
@@ -771,7 +759,7 @@ class WorkflowProvider:
             scope["candidates"] = candidate_scope(items, None)
             if needs["status"] != "scored":
                 tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
-                needs["items"] = _code_needs(question, period, tickers, self.table)
+                needs["items"] = model_steps.code_needs(question, tickers, metrics, resolution=resolution)
             actions = gather_actions(state, needs, resolution, self.table, bounds)
 
         def judge_call(ticker, topic, passages):
