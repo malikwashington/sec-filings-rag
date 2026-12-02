@@ -161,9 +161,9 @@ def render_text(db, item, start=None, end=None) -> dict:
     start = served_start if start is None else start
     end = served_end if end is None else end
 
-    block_text, passage_start, passage_end, filed, sec_url = db.execute(
+    block_text, passage_start, passage_end, filed, sec_url, company = db.execute(
         """
-        SELECT block.text, passage.start, passage.end, filing.filed, filing.sec_url
+        SELECT block.text, passage.start, passage.end, filing.filed, filing.sec_url, filing.ticker
         FROM passage
         JOIN block ON block.accession = passage.accession AND block.ordinal = passage.block
         JOIN filing ON filing.accession = passage.accession
@@ -181,6 +181,7 @@ def render_text(db, item, start=None, end=None) -> dict:
     fragment = ",".join(url_quote(part, safe="").replace("-", "%2D") for part in parts)
     return {
         "kind": "text",
+        "company": company,
         "quote": quote,
         "context": block_text[passage_start:passage_end],
         "accession": accession,
