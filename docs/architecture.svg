@@ -110,7 +110,7 @@
     <text x="576" y="396">bearer token + a key per question</text>
     <text x="576" y="418" font-family="Menlo, monospace" font-size="14">search_text  get_facts  select_evidence</text>
     <text x="576" y="440">results capped; every evidence item</text>
-    <text x="576" y="462">carries a handle (F-, S-, X-, C-)</text>
+    <text x="576" y="462">carries a handle (F-, S-, C-)</text>
     <text x="576" y="484">call and character budget per question</text>
 
     <text x="1236" y="396">one row per call: arguments,</text>
