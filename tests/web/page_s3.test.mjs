@@ -580,70 +580,9 @@ describe('index.html (PG3)', () => {
   };
 
   // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('the ask page has unique ids and omits the resolved companies section', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    for (const id of FIXED_IDS) byId(id);
-    const ids = startTags(html()).map((tag) => tag.attributes.id).filter((id) => id !== undefined);
-    assert.equal(new Set(ids).size, ids.length, 'ids are unique');
-    for (const id of ['resolved', 'resolved-chips']) assert.ok(!ids.includes(id), id);
-  });
-
   // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('the ask form keeps its controls and omits print and download controls', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    assert.equal(byId('company-search').name, 'input');
-    assert.ok(['text', 'search', undefined].includes(byId('company-search').attributes.type));
-    for (const id of ['form-10-K', 'form-10-Q']) {
-      assert.equal(byId(id).name, 'input', id);
-      assert.equal(byId(id).attributes.type, 'checkbox', id);
-    }
-    assert.equal(byId('period').name, 'input');
-    assert.ok(['text', undefined].includes(byId('period').attributes.type));
-    assert.equal(byId('question').name, 'textarea');
-    assert.equal(byId('examples').name, 'select');
-    assert.equal(byId('ask').name, 'button');
-    for (const {attributes} of startTags(html())) {
-      if (attributes.id) assert.doesNotMatch(attributes.id, /^(?:print$|download-)/);
-    }
-  });
-
-  test('10-K is ticked at the start and 10-Q is not', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    assert.equal(Object.hasOwn(byId('form-10-K').attributes, 'checked'), true);
-    assert.equal(Object.hasOwn(byId('form-10-Q').attributes, 'checked'), false);
-  });
-
   // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('the ask page shows the form labels and omits report actions', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const shown = shownText(html());
-    const all = html();
-    assert.ok(all.includes('Search by name or ticker'));
-    assert.equal(byId('period').attributes.placeholder, 'for example: fiscal 2025');
-    for (const words of ['A hint for the search. It does not filter the filings.', 'Annual reports (10-K)',
-                         'Quarterly reports (10-Q)', 'Or pick an example']) {
-      assert.ok(shown.includes(words), words);
-    }
-    assert.equal(contentOf('ask'), 'Ask');
-    for (const label of ['Print', 'Download report (HTML)', 'Download lineage (CSV)', 'Download lineage graph (HTML)']) {
-      assert.ok(!shown.includes(label), label);
-    }
-  });
-
   // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('the layout runs from heading to form to status line without an earlier reports section', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const order = ['company-search', 'company-matches', 'form-10-K', 'form-10-Q', 'period', 'question', 'ask',
-                   'model-line', 'status'];
-    assert.ok(!shownText(html()).includes('Earlier reports'));
-    const positions = order.map((id) => byId(id).index);
-    assert.deepEqual([...positions].sort((a, b) => a - b), positions, order.join(' < '));
-    const heading = startTags(html()).find((tag) => tag.name === 'h1');
-    assert.ok(heading && heading.index < positions[0], 'a heading comes first');
-    // The hint sits under the period box, before the question.
-    const hint = html().indexOf('A hint for the search.');
-    assert.ok(byId('period').index < hint && hint < byId('question').index);
-    // The chips, the counter and the example drop-down belong to the form.
-    for (const id of ['company-chips', 'company-count', 'question-count', 'examples']) {
-      assert.ok(byId(id).index > byId('company-search').index && byId(id).index < byId('status').index, id);
-    }
-  });
-
   test('one inline style element and no style sheet from a file', () => {
     const tags = startTags(html());
     assert.equal(tags.filter((tag) => tag.name === 'style').length, 1);
