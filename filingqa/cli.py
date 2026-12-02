@@ -201,7 +201,10 @@ def _ask(args) -> int:
                     aliases_path=args.company_aliases,
                 )
             except Exception as exc:
-                print(f"company table not loaded: {exc}", file=sys.stderr)
+                if not tickers or any(
+                    re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers
+                ):
+                    print(f"company table not loaded: {exc}", file=sys.stderr)
                 table = None
             settings["companies"] = table
         else:
