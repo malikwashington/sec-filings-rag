@@ -27,9 +27,10 @@ THEME = "Which companies discussed freight costs?"
 BANKS = ("JPM", "FITB", "USB", "MTB", "HBAN", "BAC", "WFC", "TFC", "PNC")
 EIGHT_NAMED = "Compare demand at " + ", ".join(BANKS[:8]) + "."
 # Two semiconductor companies fit directly. Nine banks need nine sizing calls.
-CASES = ((ONE, (), 1, 0, 9), (THREE, (), 3, 0, 27), (SECTOR, (), 2, 0, 18),
-         (EIGHT_NAMED, (), 8, 0, 72), ("What changed for banks?", (), 8, 3, 84),
-         (THEME, (), 8, 3, 75), (THEME, ("AMD",), 1, 0, 9))
+# Three rounds of four needs, a selection and the key-figure facts: 18 calls a company.
+CASES = ((ONE, (), 1, 0, 18), (THREE, (), 3, 0, 54), (SECTOR, (), 2, 0, 36),
+         (EIGHT_NAMED, (), 8, 0, 144), ("What changed for banks?", (), 8, 3, 156),
+         (THEME, (), 8, 3, 147), (THEME, ("AMD",), 1, 0, 18))
 OK = {"question_id": "q-0123456789ab", "status": "ok", "outcome": "partial",
       "failure": None, "tokens": None, "workflow": {"stop": None}}
 STOP = {"step": "gather", "cause": "max_result_chars", "tool": "search_text", "sequence": 4,
@@ -192,7 +193,6 @@ class WorkflowBudgetTests(CommandCase):
             with self.subTest(command=command.__name__):
                 self.assertEqual(self.parsed_limits(command), (None, None))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_ask_budgets_by_question_and_scope(self):
         for question, tickers, companies, candidates, calls in CASES:
             with self.subTest(question=question, tickers=tickers):
@@ -201,16 +201,14 @@ class WorkflowBudgetTests(CommandCase):
                 self.assertEqual(self.given()["scope"], self.scope(tickers, ("10-K", "10-Q")))
                 self.check_budget(companies, candidates, calls)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_unscoped_question_after_catalog_load_failure(self):
         # CL28 continues without a table. Our reading of C2 uses the theme ceiling.
         flags = ("--companies", "missing-catalog.json")
         self.question(ONE, *flags)
-        self.check_budget(8, 3, 75)
+        self.check_budget(8, 3, 147)
         self.submit(self.page_run(*flags), ONE)
-        self.check_budget(8, 3, 75)
+        self.check_budget(8, 3, 147)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_page_recomputes_for_each_submission(self):
         run = self.page_run()
         fingerprints = []
@@ -221,13 +219,12 @@ class WorkflowBudgetTests(CommandCase):
                 self.check_budget(companies, candidates, calls)
         self.assertEqual(len(set(fingerprints)), 1, "per-question limits leaked into the setup fingerprint")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_flags_clamp_independently(self):
         for flags, expected in [
-            (["--max-tool-calls", "8"], (8, 288000)),
-            (["--max-result-chars", "287999"], (9, 287999)),
-            (["--max-tool-calls", "10", "--max-result-chars", "287999"], (9, 287999)),
-            (["--max-tool-calls", "8", "--max-result-chars", "288001"], (8, 288000)),
+            (["--max-tool-calls", "8"], (8, 576000)),
+            (["--max-result-chars", "287999"], (18, 287999)),
+            (["--max-tool-calls", "10", "--max-result-chars", "287999"], (10, 287999)),
+            (["--max-tool-calls", "8", "--max-result-chars", "288001"], (8, 288001)),
         ]:
             for command in ("ask", "serve-page"):
                 with self.subTest(command=command, flags=flags):
@@ -235,23 +232,21 @@ class WorkflowBudgetTests(CommandCase):
                         self.question(ONE, *flags)
                     else:
                         self.submit(self.page_run(*flags), ONE)
-                    self.check_budget(1, 0, 9, expected)
+                    self.check_budget(1, 0, 18, expected)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_page_reapplies_original_flags_after_a_smaller_question(self):
         run = self.page_run("--max-tool-calls", "10", "--max-result-chars", "300000")
         self.submit(run, ONE)
-        self.check_budget(1, 0, 9)
+        self.check_budget(1, 0, 18, (10, 300000))
         self.submit(run, THREE)
-        self.check_budget(3, 0, 27, (10, 300000))
+        self.check_budget(3, 0, 54, (10, 300000))
 
 
 class ConfiguredBudgetTests(CommandCase):
     round_limit = 1
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_loaded_bounds_determine_the_budget_before_ask(self):
-        # M1: three companies, one round of up to four needs, and a selection each.
+        # M1: three companies, one round of up to four needs, a selection and five key figures each.
         run = self.page_run()
         for command in ("ask", "serve-page"):
             with self.subTest(command=command):
@@ -261,7 +256,7 @@ class ConfiguredBudgetTests(CommandCase):
                 else:
                     self.submit(run, THREE)
                 settings = self.given()["settings"]
-                self.assertEqual(tuple(settings[key] for key in LIMITS), (15, 480000))
+                self.assertEqual(tuple(settings[key] for key in LIMITS), (30, 960000))
                 self.derive.assert_called()
 
     def test_each_command_uses_the_helper_result(self):
