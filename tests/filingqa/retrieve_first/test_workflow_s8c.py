@@ -238,15 +238,12 @@ class FallbackTests(WorkflowCase):
         """Tests recommendation M2: no extra not-judged line in the answering input."""
         self.workflow(s8.TOPIC, ["ZX"], needs_model="none", judge_model="none", enough_model="none")
         only_round, = self.trace["rounds"]
-        rows = only_round["enough"]["needs"]
-        self.assertEqual([row["state"] for row in rows if row["id"] == "n1"], ["not_judged"])
-        # The passage need is not unmet. The round is "gather_more" only because the fixture
-        # store lacks four of the five key figures, which are always asked for.
-        self.assertEqual(only_round["enough"]["verdict"], "gather_more")
-        self.assertEqual({row["id"] for row in rows if row["state"] == "not_met"}, {"k2", "k3", "k4", "k5"})
-        self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(self.passage_unmet(), [])
-        self.assertEqual(self.passages_missing(), [])
+        # The fixture store lacks four of the five key figures; they do not keep the round going.
+        self.assertEqual(only_round["enough"]["verdict"], "enough")
+        self.assertEqual([row["state"] for row in only_round["enough"]["needs"]], ["not_judged"])
+        self.assertEqual(self.trace["stopped"], "enough")
+        self.assertEqual(self.trace["unmet"], [])
+        self.assertEqual(self.sent.split(s8.MISSING)[1].strip(), "(none)")
         self.assertNotIn("not judged", self.sent.casefold())
         self.assertNotIn("not_judged", self.sent.casefold())
 
