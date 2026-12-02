@@ -129,12 +129,26 @@ _LITERAL_NUMBER = re.compile(
 )
 
 
-def _has_literal_number(claim: dict) -> bool:
-    return any(
-        _LITERAL_NUMBER.search(part["text"]) is not None
-        for part in claim["parts"]
-        if "text" in part
-    )
+_COMPANY_COUNT_WORDS = "two three four five six seven eight nine ten eleven twelve".split()
+
+
+def _has_literal_number(claim: dict, company_count: int | None) -> bool:
+    count_phrase = None
+    if company_count is not None and 2 <= company_count <= 12:
+        word = _COMPANY_COUNT_WORDS[company_count - 2]
+        count_phrase = re.compile(
+            rf"\b(?:all|the|these|those|each\s+of\s+the)\s+{word}\b", re.IGNORECASE
+        )
+
+    for part in claim["parts"]:
+        if "text" not in part:
+            continue
+        text = part["text"]
+        if count_phrase is not None:
+            text = count_phrase.sub(" ", text)
+        if _LITERAL_NUMBER.search(text) is not None:
+            return True
+    return False
 
 
 def _has_literal_quote(claim: dict) -> bool:
@@ -209,7 +223,7 @@ def _spelling_findings(
     return findings
 
 
-def check(reply: object, evidence: dict[str, dict], spelling=None) -> dict:
+def check(reply: object, evidence: dict[str, dict], spelling=None, *, company_count=None) -> dict:
     sections = []
     rejected = []
     if not validate_reply(reply):
@@ -237,7 +251,7 @@ def check(reply: object, evidence: dict[str, dict], spelling=None) -> dict:
         for block_index, claim in enumerate(section["blocks"]):
             reason = _reference_reason(claim, evidence)
             if reason is None:
-                if _has_literal_number(claim):
+                if _has_literal_number(claim, company_count):
                     reason = "literal_number"
                 elif _has_literal_quote(claim):
                     reason = "literal_quote"
