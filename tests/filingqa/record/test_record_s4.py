@@ -78,7 +78,7 @@ ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures",
+    "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 
 INCOME_TITLE = "NVIDIA Corporation Consolidated Statements of Income"
@@ -829,7 +829,7 @@ class MixedRecordTests(ComputedCase):
         self.assertEqual(calc_part["rendered"]["inputs"][2]["rendered"], fact_part["rendered"])
 
     def test_the_rest_of_the_record_is_as_before(self):
-        """30 root keys, the usual receipt fields, and the canonical record round-trip."""
+        """31 root keys, the usual receipt fields, and the canonical record round-trip."""
         db = self.load()
         item = self.ebitda(db)
         built, part = self.cited(db, item)
