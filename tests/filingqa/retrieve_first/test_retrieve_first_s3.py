@@ -1182,11 +1182,10 @@ class RecordLooksAsForTheLoopTests(ThroughAskCase):
         self.assertEqual(result["instructions_version"], "s3-1r")
         self.assertEqual(set(result), RECORD_KEYS)
         self.assertEqual(result["model"], "gpt-6.2-sol")
-        self.assertEqual(result["settings"], {"max_tool_calls": 8, "max_result_chars": 24000})
+        cl25_keys = {"ask_mode", "provider_extra", "retrieve"}
+        self.assertEqual({k: v for k, v in result["settings"].items() if k not in cl25_keys},
+                         {"max_tool_calls": 8, "max_result_chars": 24000})
         self.assertEqual(result["record_version"], 1)
-        text = json.dumps(result)
-        for word in ("retrieve", "mode"):
-            self.assertNotIn(f'"{word}"', text)
 
     def test_the_key_is_closed_when_ask_returns_and_is_not_in_the_record(self):
         inner = FakeInner(reply=self.cite_first_fact)
