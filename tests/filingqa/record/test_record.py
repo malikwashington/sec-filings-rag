@@ -186,7 +186,7 @@ class FactRenderingTests(RecordTestCase):
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
                 "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
                 "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-                "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures",
+                "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures", "not_searched",
             })
             self.assertEqual(built["record_version"], 1)
             self.assertEqual(built["question_id"], QUESTION_ID)
