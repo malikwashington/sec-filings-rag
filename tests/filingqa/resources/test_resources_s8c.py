@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from filingqa import canonical, companies  # noqa: E402
 
 RESOURCES = ROOT / "filingqa" / "resources"
-LEGACY_WORKFLOW_SHA256 = "c8b476a4dd0713e4b565ea12fab8371f0c8c51df7211bedc1923e6c5e16c3b78"
+LEGACY_WORKFLOW_SHA256 = "049b9241da5d53655b3c3cef9f485a752aca67bf1ec3b9c8195329e5ec1d0fe9"
 LEGACY_ALIASES_SHA256 = "eb9971278e6b1cd498339a46d1da3454970e77e4114c05f61d8a5cfa226acf10"
 PHARMA_LABELS = ["Pharmaceuticals", "Biotechnology"]
 PHARMA_ALIASES = {
