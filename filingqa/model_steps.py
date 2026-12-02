@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from . import canonical, companies
@@ -86,6 +87,54 @@ def judge(client_call, model, question, company, topic, passages, rubric) -> dic
 
 def _metric_kind(definition):
     return "calculated" if definition["kind"] == "calculated" else "fact"
+
+
+def topic_text(question, phrases) -> str:
+    phrases = sorted(phrases, key=len, reverse=True)
+    # A word-character marker prevents later names from matching across a removed span.
+    marker = "_"
+    while marker in question or any(marker in phrase for phrase in phrases):
+        marker += "_"
+
+    topic = question
+    for phrase in phrases:
+        parts = phrase.split()
+        if parts:
+            name = r"\W+".join(map(re.escape, parts))
+            topic = re.sub(
+                rf"(?<!\w){name}(?!\w)(?:['’]s\b|')?",
+                f" {marker} ", topic, flags=re.IGNORECASE,
+            )
+
+    topic = re.sub(
+        r",?\s*(?:and\s+)?how\s+(?:do|does)\s+"
+        r"(?:they|it|these|those|the\s+companies)\s+(?:compare|differ)\b[^?.!]*",
+        "", topic, flags=re.IGNORECASE,
+    )
+    if topic == question:
+        return question
+
+    topic = topic.strip()
+    joiner = re.compile(r"[,&]|\bvs\b\.?|\b(?:and|or|versus)\b", re.IGNORECASE)
+    token = rf"(?:{marker}|{joiner.pattern})"
+
+    def clean_run(match):
+        run = match[0]
+        if marker not in run:
+            return run
+        if match.start() == 0 or re.match(r"\s*(?:[?.!]|$)", topic[match.end():]):
+            return " "
+        trailing = joiner.findall(run.rsplit(marker, 1)[1])
+        return f" {trailing[-1]} " if trailing else " "
+
+    topic = re.sub(rf"{token}(?:\s*{token})*", clean_run, topic, flags=re.IGNORECASE)
+    topic = re.sub(
+        r"\b\w\b",
+        lambda match: " " if match[0].isalpha() and match[0] not in "aAI" else match[0],
+        topic,
+    )
+    topic = re.sub(r"\s+([,?.!])", r"\1", " ".join(topic.split()))
+    return topic if any(len(word) >= 3 and word.isalpha() for word in re.findall(r"\w+", topic)) else question
 
 
 def code_needs(question, scope_tickers, metrics):
