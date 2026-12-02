@@ -880,6 +880,7 @@ describe('lineageCsv (RN11)', () => {
       setup: {fingerprint: `${lead}setup`, parts: {}, errors: {}},
       sources: [figure, quotation].map(({rendered}) => ({
         accession: rendered.accession, sec_url: rendered.sec_url, document_sha256: `${lead}document`,
+        document_canonical_sha256: `${lead}document`,
         fetched_at: null, fetched_at_basis: null, extraction_sha256: `${lead}extraction`,
         errors: {fetched_at: 'fetch time was not recorded when this corpus was fetched'},
       })),
@@ -900,6 +901,7 @@ describe('lineageCsv (RN11)', () => {
                             'call_tool', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'question_id',
                             'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
 
+  // DELIBERATE PIN. Both source digest fields carry the same formula-guard input.
   test('every cell that begins with = + @ tab or CR, or with - before words, gets a leading apostrophe, whatever its column', () => {
     for (const lead of ['=', '+', '@', '\t', '\r', '-']) {
       const label = JSON.stringify(lead);
