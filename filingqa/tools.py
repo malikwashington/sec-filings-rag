@@ -242,13 +242,17 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
 
 
 def payload(call_id: str, tool: str, result: dict) -> bytes:
-    return canonical({
+    envelope = {
         "v": 1,
         "call_id": call_id,
         "tool": tool,
         "items": result["items"],
         "left_out": result["left_out"],
-    })
+    }
+    note = result.get("note")
+    if note:
+        envelope["note"] = note
+    return canonical(envelope)
 
 
 def handles(result: dict) -> list[str]:
