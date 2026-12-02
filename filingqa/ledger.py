@@ -111,7 +111,7 @@ class Ledger:
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
-        if reason not in ("closed", "expired"):
+        if reason not in ("closed", "expired", "after_stop"):
             raise ValueError("Late call reason must be closed or expired")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
