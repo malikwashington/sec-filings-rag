@@ -2,13 +2,21 @@
 
 import json
 import unittest
+from argparse import Namespace
+from hashlib import sha256
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from filingqa import model_steps
+from filingqa import canonical, cli, model_steps
 
 
 WORKFLOW = Path(__file__).resolve().parents[3] / "filingqa/resources/workflow.json"
+# The CLI's rubric_sha256 covers UTF-8 text only. The setup fingerprint also
+# includes workflow.json's raw bytes via code_digest. Hash each canonical rubric
+# here to isolate its text and schema from changes elsewhere in that file.
+REFUSED_ENOUGH_SHA256 = (  # the schema the provider refused
+    "c2e59c213d2c4466128adf034bd2f47f44972257f03aa9a4860da57c65bf2f58"
+)
 # Refused constructs established against the provider's API on 2026-12-02.
 REFUSED_CONSTRUCTS = {
     "keywords": {"if", "then", "else"},
@@ -77,7 +85,32 @@ class WorkflowSchemaTests(unittest.TestCase):
         self.assertIs(row["properties"]["next"]["anyOf"][1]["additionalProperties"], False)
 
     def test_rubric_versions(self):
-        self.assertEqual(set(rubrics()), {"needs-1", "judge-1", "enough-2"})
+        """DELIBERATE PIN. All three rubric names stay at version 1."""
+        self.assertEqual(set(rubrics()), {"needs-1", "judge-1", "enough-1"})
+
+    def test_rubric_text_digests(self):
+        """DELIBERATE PIN. The schema revision preserves all three prompt digests."""
+        args = Namespace(needs_model=None, judge_model=None, enough_model=None, judge_candidates=None)
+        with patch.object(cli.os, "environ", {"ANTHROPIC_API_KEY": "test-key"}):
+            _, _, setup = cli._workflow_options(args, helper_call=None)
+        self.assertEqual(setup["rubric_sha256"], {
+            "needs": "9f344354ae074cb8cd1b797ab1c5fce7c379ac2b3fa33deae654b203e39ad76d",
+            "judge": "33e7b2308b16e31897ef353db05d675e4e03fb6b7912524cc51d83de37a9f682",
+            "enough": "ef4ac2fd257efa8e7393a604044882328c1fad445bb183619794215d99b0a990",
+        })
+
+    def test_needs_and_judge_rubric_digests(self):
+        """DELIBERATE PIN. The needs and judge rubrics retain both text and schema."""
+        current = rubrics()
+        for name, digest in {
+            "needs-1": "56ab050fb6f239ccc49f04397609b6de8c7dc3a34ffc37889d2e1fa63fe45b91",
+            "judge-1": "d6d8ec48f1b2d045d8ce334237162e21dd337b5efd289ca9c6738fa154230f67",
+        }.items():
+            with self.subTest(rubric=name):
+                self.assertEqual(sha256(canonical(current[name])).hexdigest(), digest)
+
+    def test_enough_rubric_digest_changes(self):
+        self.assertNotEqual(sha256(canonical(rubrics()["enough-1"])).hexdigest(), REFUSED_ENOUGH_SHA256)
 
 
 class EnoughReplyTests(unittest.TestCase):
