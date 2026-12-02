@@ -18,7 +18,7 @@ from tests.support.s1 import ISO4217, UNIT_DECLARATIONS, XBRLI, make_corpus, mak
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 ACC = "0000063908-26-000035"
 RENDERED_KEYS = {"kind", "value", "unit", "display", "company", "metric", "rule", "places",
-                 "period_start", "period_end", "accession", "filed", "sec_url", "inputs"}
+                 "period_start", "period_end", "accession", "filed", "sec_url", "inputs", "label", "basis"}
 
 
 def canonical(value):
@@ -82,7 +82,6 @@ class ReplyRecordBackS4Tests(unittest.TestCase):
                                    self.request, response, "ok", None, [self.entry], evidence,
                                    checked, self.db, NOW)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_matched_computed_evidence_is_checked_and_rendered_with_its_inputs(self):
         evidence = receipt.served_evidence(self.response, [self.entry])
         self.assertEqual(evidence, {self.item["handle"]: self.item})
