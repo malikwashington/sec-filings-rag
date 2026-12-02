@@ -5,6 +5,7 @@ const status = byId('status');
 const ask = byId('ask');
 const askForm = ask.form;
 const question = byId('question');
+const rounds = byId('rounds');
 const questionCount = byId('question-count');
 const questionError = document.createElement('div');
 questionCount.after(questionError);
@@ -64,6 +65,7 @@ async function submit(event) {
   setSubmitting(true);
   try {
     const body = buildAskBody(readForm(), crypto.randomUUID());
+    body.rounds = Number(rounds.value);
     const accepted = await fetchJson('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

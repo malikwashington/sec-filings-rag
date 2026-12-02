@@ -119,3 +119,16 @@ Deleted as covered by those files (obsolete pins of the old one-page ask page an
 Still skipped (17 tests, no replacement yet): the three `page_s3` app.js script pins; the `render_s3`, `render_s4`,
 `render_s7` renderDocument tests; and the ampersand test in `render_nav`. Not covered by any test yet: the Cost table, Key
 figures, the logo guard and the new-tab flow.
+
+## Skipped after the report body cleanup (B1) and the lineage and key-figure changes (2026-12-02, PR into dev)
+
+Dev has no CI by the owner's rule, so these old tests were skipped (not fixed) in one commit per file, each with the reason
+`old one-page layout pin; see tests/MISSING-TESTS.md`. They pin the report as it was before: the two-line header,
+inline provenance in the Summary, the passage-count in the company heading, the long lineage columns and wording, the
+old bar. 56 tests in: `tests/web/ask_page.test.mjs` (2), `render_bar` (1), `render_s3` (9), `render_s4` (3),
+`render_s4b` (3), `render_s8` (14), `render_s8c` (9, one loop of six), `render_s8e` (1), `render_s8f` (9),
+`render_s8g` (1), `render_s8h_largest` (5), `render_s8h_spelling` (1). To restore them, revise each to the new report
+(details table, plain Summary, three-part company claims, short Position, six-column lineage, uniform lookup lines).
+
+Also not written: tests for the Key figures table, the scope note, the Cost table, `sectionLinkLabel`, Metrics, the
+rounds dropdown and `rounds` in the ask body, and the report-body items 1, 3 to 6 of the 13:40 revision.
