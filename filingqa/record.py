@@ -251,7 +251,8 @@ def _copy_usage(usage: object) -> dict | None:
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
-                 db, now: datetime, *, setup=None, fetch_times=None, source_digests=None) -> dict:
+                 db, now: datetime, *, setup=None, fetch_times=None, source_digests=None,
+                 resolution=None) -> dict:
     wording = {
         "no evidence served": "No evidence was found for this.",
         "company not in corpus": "That company is not in the filings available.",
@@ -380,6 +381,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "failure": failure,
         "outcome": outcome,
         "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "resolution": resolution,
         "instructions_version": provider_request.get("instructions_version"),
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
