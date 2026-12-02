@@ -17,6 +17,7 @@ import logging
 import os
 import socket
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import threading
@@ -1579,7 +1580,7 @@ class ThroughAskTests(unittest.TestCase):
         """Finding 8 and ruling I.15.7, end to end: the real tool server serves a figure, the provider's
         answer lists the call as its guide does (no status) or with no error key either, and the record
         still matches the call to the ledger and prints the figure."""
-        with sqlite3.connect(self.store_path) as db:
+        with closing(sqlite3.connect(self.store_path)) as db, db:
             search.build_passages(db)
         arguments = {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"}
         script = {"calls": [{"tool": "get_facts", "arguments": arguments}],
