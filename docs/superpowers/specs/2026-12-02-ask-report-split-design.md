@@ -101,3 +101,20 @@ None. `serve-page` serves any file under `web/` and records by id
 
 Element ids on the report page, the exact markup, and how the download code is shared
 (moved to the new script, or a small shared module).
+
+### Revision 2026-12-02 11:49 (Malik)
+
+"the logo should match the company logo and it should link to the top of the report. the
+title of each report should be centered and it should read: Internal Filing Brief (DEMO)"
+
+- The bar's logo is the Eliza logo (`brand.logoSvg` from `web/report/themes/eliza.json`),
+  wrapped in a link to the top of the report (`<a href="#top">`, with `id="top"` on the
+  report's first element, so it also works in the saved file).
+- The bar's title is centred in the bar and reads exactly `Internal Filing Brief (DEMO)`:
+  `brand.reportLabel` in `themes/eliza.json` becomes that string, and the bar shows the
+  label alone (no `Eliza — ` before it; the logo carries the name). Section links sit on
+  a row under the logo/title row so the title stays centred at any width.
+- `tests/web/report/render_s3.test.mjs:1515` pins `['Eliza', 'Filing Brief']` in order;
+  revise it to the new label (recorded design change).
+- Open question for Malik, not blocking: "company logo" read as Eliza's logo. If he meant
+  the logo of the company the filing is about (e.g. Alphabet), that is a different feature.
