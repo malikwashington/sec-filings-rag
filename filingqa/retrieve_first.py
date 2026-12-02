@@ -282,15 +282,20 @@ def _gather_scope(scope, needs, resolution, table):
     return sorted(tickers), "sector" if tickers else None
 
 
+def _passage_fallback(question, needs):
+    proposal = needs.get("proposed") or {}
+    phrases = proposal.get("phrases") or []
+    fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+    return (phrases[0] if phrases else fallback_query or question)[:200]
+
+
 def gather_actions(state, needs, resolution, table, bounds) -> list:
     scope = state["scope"]
     tickers, how = _gather_scope(scope, needs, resolution, table)
     tickers = list(dict.fromkeys(tickers))
     question = resolution.get("question", "")
     proposal = needs.get("proposed") or {}
-    phrases = proposal.get("phrases") or []
-    fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
-    query = (phrases[0] if phrases else fallback_query or question)[:200]
+    query = _passage_fallback(question, needs)
 
     tickers = tickers[:bounds.companies]
     scope.update(tickers=tickers, how=how)
@@ -694,10 +699,12 @@ def _need_targets(state, need, needs=None):
             if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
-def _sufficiency_by_company(state, evidence, rounds_left=0):
+def _sufficiency_by_company(state, evidence, rounds_left=0, fallback_topic=""):
     rows = []
     for need in state["needs"]["items"]:
         need_id = need["id"]
+        if need["kind"] == "passage" and not need["topic"]:
+            need = {**need, "topic": fallback_topic}
         for ticker in _need_targets(state, need):
             items = [item for item in evidence[need_id] if item["ticker"] == ticker]
             enough = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)
@@ -723,7 +730,11 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
             continue
         action, value = suggestion["action"], suggestion["value"]
         retry = None
-        if action == "search" and tickers:
+        if action == "search" and tickers and not any(
+            entry["need"] == need_id and entry["tool"] == "search_text"
+            and entry["arguments"]["query"] == value
+            for entry in evidence["actions"]
+        ):
             retry = {"need": need_id, "tool": "search_text",
                      "arguments": {"query": value, "tickers": tickers,
                                    "k": min(bounds.candidates, 20), "chars": 1200}}
@@ -750,6 +761,7 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
 
 def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, question, clock, started):
     needs = state["needs"]["items"]
+    fallback_topic = _passage_fallback(question, state["needs"])
     evidence = {need["id"]: [] for need in needs}
     evidence.update(scope=state["scope"], actions=[])
     fact_calls = []
@@ -794,7 +806,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
-            company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no)
+            company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
             rows = [row for _, row in company_rows]
             verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
@@ -831,7 +843,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
 
     code_states = {
         (row["id"], ticker): row["state"]
-        for ticker, row in _sufficiency_by_company(state, evidence, bounds.rounds - round_no)
+        for ticker, row in _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
     }
     model_states = ({row["id"]: row["state"] for row in enough["needs"]}
                     if enough["status"] == "scored" else {})
