@@ -204,6 +204,22 @@ def _resolve_sectors(table, question):
     return results
 
 
+_COUNT_WORDS = {
+    word: count
+    for count, word in enumerate(
+        "one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        "fifteen sixteen seventeen eighteen nineteen twenty".split(),
+        start=1,
+    )
+}
+_COUNT = r"[0-9]+|" + "|".join(_COUNT_WORDS)
+_RANKING = re.compile(
+    rf"\b(?:(?P<before>{_COUNT})\s+)?"
+    rf"(?:(?:largest|biggest)\b|top\b(?:[\s-]+(?P<after>{_COUNT})\b)?)",
+    re.IGNORECASE,
+)
+
+
 def resolve(table, question) -> dict:
     by_ticker = {}
     ticker_spellings = set()
@@ -267,13 +283,22 @@ def resolve(table, question) -> dict:
         if len(companies) + len(not_in_corpus) == 12:
             break
 
-    return {
+    resolution = {
         "v": 1,
         "companies": companies,
         "sectors": [] if hits else _resolve_sectors(table, question),
         "not_in_corpus": not_in_corpus,
         "table_sha256": table.sha256,
     }
+    if not hits and (ranking := _RANKING.search(question)):
+        count = ranking["before"] or ranking["after"]
+        if count is None:
+            resolution["largest"] = True
+        elif count.isdecimal():
+            resolution["largest"] = int(count)
+        else:
+            resolution["largest"] = _COUNT_WORDS[count.lower()]
+    return resolution
 
 
 def _company_item(table, company, ticker, how):
