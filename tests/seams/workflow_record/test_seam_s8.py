@@ -4,7 +4,7 @@ import json
 import sqlite3
 from contextlib import closing
 
-from filingqa import ask, retrieve_first
+from filingqa import ask
 from tests.seams.workflow_record.test_front_s8 import (
     MarketCase, NAMES, NOW, QUESTION, RATINGS, RETRY, RETRY_MARKERS, SCOPE, SECTOR, TOKEN, URL, need, state,
 )
@@ -16,16 +16,6 @@ def refs_in(record):
 
 
 class WorkflowRecordTests(MarketCase):
-    def assert_answer_blocks(self, entries, missing):
-        # Both forms are always in scope now, whatever the page asked for. The shared check
-        # still expects the old one-form line, so state the new line and hand it the old one.
-        sent = self.answer.inputs[0]
-        self.assertIn("\nForms in scope: 10-K, 10-Q.", sent["input"])
-        sent["input"] = sent["input"].replace("Forms in scope: 10-K, 10-Q.", "Forms in scope: 10-K.", 1)
-        # The fixture store has revenue and no other key figure, and each company is asked for all five.
-        key_gaps = [f"{t}: {m}" for t in NAMES for m in retrieve_first.KEY_METRICS[1:]]
-        super().assert_answer_blocks(entries, [*missing, *key_gaps])
-
     def ask_market(self):
         records = self.root / "records"
         result = ask.ask(QUESTION, SCOPE, "market", self.provider, self.path, self.ledger, records,
