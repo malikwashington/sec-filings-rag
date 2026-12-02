@@ -52,6 +52,20 @@ def _index(args) -> int:
     return 0
 
 
+def _load_company_table(args):
+    from filingqa import companies
+
+    try:
+        return companies.load(
+            store_path=args.store,
+            companies_path=args.companies,
+            aliases_path=args.company_aliases,
+        )
+    except Exception as exc:
+        print(f"company table not loaded: {exc}", file=sys.stderr)
+        return None
+
+
 def _serve_mcp(args) -> int:
     from filingqa import embed, index
 
@@ -85,7 +99,12 @@ def _serve_mcp(args) -> int:
             embedder = embed.load_embedder(args.embedder) if args.embedder is not None else None
             settings = SearchSettings(**search_options, embedder=embedder)
             app_options.update(settings=settings, index_path=args.index)
-        app = server_mcp.build_app(args.store, Ledger(args.ledger), token, **app_options)
+        table = _load_company_table(args)
+        report["companies"] = table.sha256 if table is not None else None
+        app = server_mcp.build_app(
+            args.store, Ledger(args.ledger), token,
+            companies=table, soft_stop=True, quota=True, **app_options,
+        )
         if app_options:
             report["search"] = {
                 "mode": settings.mode,
@@ -281,9 +300,11 @@ def _serve_page(args) -> int:
             from filingqa import ask, asker, ledger
 
             page_ledger = ledger.Ledger(args.ledger)
+            table = _load_company_table(args)
 
             def run(question, scope, submission_id):
                 provider, settings, adapter = _live_ask_provider(args, api_key, scope.tickers)
+                settings["companies"] = table
                 record = ask.ask(
                     question, scope, submission_id, provider, args.store, page_ledger,
                     args.records, args.mcp_url, token, settings,
@@ -568,6 +589,8 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--keep", choices=("latest", "earliest"))
     serve_mcp.add_argument("--drop-names", action="store_true", default=None)
     serve_mcp.add_argument("--read-period", action="store_true", default=None)
+    serve_mcp.add_argument("--companies", type=Path, metavar="FILE")
+    serve_mcp.add_argument("--company-aliases", type=Path, metavar="FILE")
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path)
     _add_live_options(ask)
@@ -590,6 +613,8 @@ def main(argv=None) -> int:
     serve_page.add_argument("--store", type=Path)
     serve_page.add_argument("--ledger", type=Path)
     serve_page.add_argument("--mcp-url")
+    serve_page.add_argument("--companies", type=Path, metavar="FILE")
+    serve_page.add_argument("--company-aliases", type=Path, metavar="FILE")
     _add_live_options(serve_page)
     search_command = commands.add_parser("search")
     search_command.add_argument("--store", required=True)
