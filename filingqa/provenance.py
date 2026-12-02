@@ -58,7 +58,7 @@ def server_setup(settings, index_sha256, metrics_path=None) -> dict:
     }
 
 
-def asker_parts(settings, request, store_sha256) -> dict:
+def asker_parts(settings, request, store_sha256, source_digests=None) -> dict:
     parts = {
         "ask_mode": settings.get("ask_mode"),
         "instructions_version": settings.get("instructions_version"),
@@ -72,6 +72,7 @@ def asker_parts(settings, request, store_sha256) -> dict:
         "retrieve": settings.get("retrieve"),
         "store_sha256": store_sha256,
         "code_sha256": code_digest(),
+        "source_digests_sha256": None,
     }
     errors = {}
     for part in ("ask_mode", "instructions_version"):
@@ -105,6 +106,13 @@ def asker_parts(settings, request, store_sha256) -> dict:
 
     if store_sha256 is None:
         errors["store_sha256"] = "the store could not be fingerprinted"
+
+    if source_digests is not None:
+        reason = source_digests["reason"]
+        if reason is None:
+            parts["source_digests_sha256"] = source_digests["sha256"]
+        elif reason != "no source digests file beside the store":
+            errors["source_digests_sha256"] = reason
 
     return {"parts": parts, "errors": errors}
 
