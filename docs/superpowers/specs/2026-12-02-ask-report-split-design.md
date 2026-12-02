@@ -118,3 +118,21 @@ title of each report should be centered and it should read: Internal Filing Brie
   revise it to the new label (recorded design change).
 - Open question for Malik, not blocking: "company logo" read as Eliza's logo. If he meant
   the logo of the company the filing is about (e.g. Alphabet), that is a different feature.
+
+### Revision 2026-12-02 11:57 (Malik): data lineage table headers
+
+"the table for data lineage is horrible looking, the headers are not easily legible. each
+title should cover a single line, or at least a single line per word"
+
+Cause: `reportStyles` sets `#lineage { overflow-wrap: anywhere; }`, so in the 11-column
+table (`#, Claim, Evidence, Company, Filing, Position, Value or quotation, Tool call,
+Payload digest, Store, Inputs`) at `width: 100%` the header words break mid-word.
+
+Fix, in `reportStyles` only (the table markup comes from `renderLineage`, which is under
+`renderBody` and must not change):
+- `#lineage th { white-space: nowrap; overflow-wrap: normal; word-break: normal; hyphens: none; }`
+  so every header is one line.
+- On screen, `#lineage` scrolls sideways (`overflow-x: auto`) instead of squeezing the
+  table; cells keep `overflow-wrap: anywhere` for long digests.
+- Print keeps today's small print rules, with headers allowed to wrap between words
+  (`white-space: normal; overflow-wrap: normal`) — never inside a word.
