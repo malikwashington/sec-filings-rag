@@ -250,6 +250,51 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
     return chosen_tickers
 
 
+def largest_by_revenue(state, tool, members, limit) -> dict:
+    action = {
+        "need": None,
+        "tool": "get_facts",
+        "arguments": {"tickers": members[:20], "metric": "revenue", "span": "year"},
+    }
+    sequence = _last_sequence(state)
+    _, result = standin.run_calls(tool, [action])
+    _count_tool_result(state, result)
+    if not state["rounds"]:
+        state["rounds"].append({"n": 1, "actions": [], "judged": []})
+    state["rounds"][0]["actions"].append({**action, "sequence": _call_sequence(result, sequence)})
+
+    latest = {}
+    if result["status"] == "completed":
+        for item in json.loads(result["output"])["items"]:
+            if item["kind"] != "evidence":
+                continue
+            ticker = item["ticker"]
+            period_end = item["period_end"]
+            value = item["value"]
+            rank = (period_end, Decimal(value))
+            if ticker not in latest or rank > latest[ticker][:2]:
+                latest[ticker] = (*rank, value)
+    else:
+        code = result["error"]["code"]
+        state["stop"] = {
+            "step": "candidates", "cause": "tool_error", "tool": "get_facts",
+            "sequence": sequence + 1, "calls": 1, "chars": len(result["output"] or ""),
+            "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
+        }
+
+    measured = sorted(ticker for ticker in members if ticker in latest)
+    measured.sort(key=lambda ticker: latest[ticker][1], reverse=True)
+    ranked = [
+        {"ticker": ticker, "revenue": latest[ticker][2], "period_end": latest[ticker][0]}
+        for ticker in measured
+    ]
+    ranked.extend(
+        {"ticker": ticker, "revenue": None, "period_end": None}
+        for ticker in sorted(ticker for ticker in members if ticker not in latest)
+    )
+    return {"measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:]}
+
+
 def _gather_scope(scope, needs, resolution, table):
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
@@ -1081,12 +1126,18 @@ class WorkflowProvider:
             tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
             tickers, how = _gather_scope(scope, needs, resolution, self.table)
             tickers = list(dict.fromkeys(tickers))
-            if not tickers or (how == "sector" and len(tickers) > bounds.companies):
+            oversized_sector = how == "sector" and len(tickers) > bounds.companies
+            if not tickers or oversized_sector:
                 step = "candidates"
-                phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
-                fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
-                tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
-                scope.update(tickers=tickers, how="candidate_search")
+                if oversized_sector:
+                    largest = largest_by_revenue(state, tool, tickers, bounds.companies)
+                    tickers = [row["ticker"] for row in largest["kept"]]
+                    scope.update(tickers=tickers, how="sector_largest", largest=largest, candidates=[])
+                else:
+                    phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
+                    fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+                    tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
+                    scope.update(tickers=tickers, how="candidate_search")
                 if state["stop"] is not None and budget is not None:
                     state["stop"]["limits"] = {
                         key: budget[key] for key in ("max_tool_calls", "max_result_chars")
