@@ -159,3 +159,62 @@ Every report gets a "Cost" section (`<h2>Cost</h2>`, so it gets a bar link):
 - Built as `renderCost(record)` in `web/report/render.mjs`, inserted by `renderDocument`
   after the body, so `renderBody` stays untouched. All values escaped.
 - Order: after the report page (R5) is live; demo path first.
+
+### Revision 2026-12-02 12:55 (Malik): reusable section links, metrics
+
+"the section links need to be generalized, so that they are reuseable. I also do not see
+the metrics in the report" — he chose "fixed set + tickers" and "both" (run metrics and
+financial figures).
+
+**Section links.** One exported function `sectionLinkLabel(headingText) -> string` in
+`render.mjs` maps each `<h2>` to a short fixed label; the bar uses it for every report:
+
+| h2 | label |
+|---|---|
+| Summary | Summary |
+| `<Company name> (<TICKER>) · …` (per-company section) | `<TICKER>` |
+| Across companies | Comparison |
+| Figures cited | Figures |
+| Not available, and why | Not available |
+| Not found | Not found |
+| Filings cited | Sources |
+| Data lineage | Lineage |
+| What was looked up | Lookup |
+| Cost | Cost |
+| Metrics | Metrics |
+| anything else | the heading text up to the first ` · `, max 24 characters |
+
+**Run metrics.** A "Metrics" section (`<section id="metrics"><h2>Metrics</h2>`), inserted by
+`renderDocument` right after the report's first `</header>`, as a row of figure tiles from
+fields records already carry: time taken (`workflow.seconds`, else `seconds`, as "41 s"),
+answer cost (`tokens.cost_usd`), workflow cost (`workflow.cost_usd`), model calls
+(`provider_calls` count or number), tokens in / out (`tokens.input_tokens`,
+`tokens.output_tokens`). Missing value: tile omitted; unknown cost: "unknown". Costs as
+`$0.0083` (4 decimals under $1). When `record.cost` exists (back end's next PR), the Cost
+table section also renders (Revision 12:12) and the tiles take answer/helper/total from it.
+
+**Financial figures.** Already rendered as "Figures cited" when the answer uses numbers
+(e.g. the NVIDIA revenue question); risk-factor questions have none. It gets the
+"Figures" bar link. No new work beyond that for the demo.
+
+All in `renderDocument` (post-processing the body string) and `reportStyles`; `renderBody`
+unchanged.
+
+### Revision 2026-12-02 13:00 (Malik): shorter lineage table, no broken words
+
+"the data lineage table on the report just needs #, claim, company, filing (this should
+only be a link), posistion, value/quotation. be careful about wrapping, it should only
+happen at breaks, not breaking up words or numbers"
+
+- The report's lineage table shows six columns: `#`, `Claim`, `Company`, `Filing`,
+  `Position`, `Value or quotation`. Dropped from the page: Evidence, Tool call, Payload
+  digest, Store, Inputs. The CSV download (`lineageCsv`) keeps every column, so nothing
+  is lost from the record trail.
+- The Filing cell is only the existing SEC link (`<a href="https://www.sec.gov/...">…</a>`);
+  the form, date and accession text around it go.
+- Done in `renderDocument` by rewriting the `<section id="lineage">` table string
+  (`renderLineage` / `renderBody` untouched): keep cells at indexes 0, 1, 3, 4, 5, 6.
+- Wrapping: in `#lineage`, no `overflow-wrap: anywhere`; text wraps only at spaces
+  (`overflow-wrap: normal; word-break: normal; hyphens: none`). `#`, Company, Filing and
+  Position cells `white-space: nowrap` (numbers and ranges like `4266–5466` never split).
+  Headers stay one line. The table may scroll sideways on narrow screens.
