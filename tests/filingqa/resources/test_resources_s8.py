@@ -15,7 +15,7 @@ from referencing import Registry
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import canonical
+from filingqa import canonical  # noqa: E402
 
 RESOURCES = ROOT / "filingqa" / "resources"
 OPUS = "claude-opus-5-5"
