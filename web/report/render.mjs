@@ -1243,17 +1243,27 @@ export function renderCost(record) {
   const cost = record?.cost;
   if (cost == null || typeof cost !== "object" || Array.isArray(cost)) return "";
 
-  const { answer, helpers, total_usd, mismatch } = cost;
+  const { answer, helpers, embeddings, total_usd, mismatch } = cost;
   const money = (value) => value == null ? "unknown" : `$${escape(value)}`;
-  const row = (label, model, calls, usd) => `<tr><td>${label}</td><td>${escape(model)}</td>`
-    + `<td>${escape(calls)}</td><td>${money(usd)}</td></tr>`;
+  const row = (label, model, calls, costHtml, detail = "") => `<tr><td>${label}</td><td>${escape(model)}</td>`
+    + `<td>${escape(calls)}</td><td>${costHtml}`
+    + (detail ? `<br><small style="color: var(--color-detail)">${escape(detail)}</small>` : "") + "</td></tr>";
   const answerModel = [answer?.provider, answer?.model].filter(Boolean).join(" ");
-  let rows = row("The answer", answerModel, answer?.calls, answer?.cost_usd);
+  let rows = row("The answer", answerModel, answer?.calls, money(answer?.cost_usd));
   if (helpers?.calls) {
     const models = [helpers.provider, helpers.models?.join(", ")].filter(Boolean).join(" ");
-    rows += row("Helper calls before it", models, helpers.calls, helpers.cost_usd);
+    rows += row("Helper calls before it", models, helpers.calls, money(helpers.cost_usd));
   }
-  rows += row("Total", "", (answer?.calls ?? 0) + (helpers?.calls ?? 0), total_usd);
+  if (embeddings) {
+    const provider = (embeddings.provider ?? "").replace(/^./u, letter => letter.toUpperCase());
+    const model = [provider, embeddings.model].filter(Boolean).join(" ");
+    const price = embeddings.cost_usd == null ? "price not set (not in total)" : money(embeddings.cost_usd);
+    const tokens = Number.isFinite(embeddings.tokens) ? `${embeddings.tokens} tokens` : "";
+    rows += row("Query embeddings", model, embeddings.calls, price, tokens);
+  }
+  const calls = (answer?.calls ?? 0) + (helpers?.calls ?? 0) + (embeddings?.calls ?? 0);
+  const exclusion = cost.total_excludes?.includes("embeddings") ? "excludes query embeddings" : "";
+  rows += row("Total", "", calls, money(total_usd), exclusion);
   const note = mismatch == null ? "" : `<p>The workflow reported ${money(mismatch.workflow_cost_usd)}. `
     + `The individual steps sum to ${money(mismatch.steps_sum_usd)}.</p>`;
   return "<section><h2>Cost</h2><table><thead><tr><th>Calls</th><th>Provider and model</th>"
@@ -1292,10 +1302,12 @@ function renderMetrics(record) {
   const duration = workflow?.seconds ?? seconds;
   const costs = cost == null
     ? [["Answer cost", tokens?.cost_usd], ["Workflow cost", workflow?.cost_usd]]
-    : [["Answer cost", cost.answer?.cost_usd], ["Helper cost", cost.helpers?.cost_usd], ["Total cost", cost.total_usd]];
+    : [["Answer cost", cost.answer?.cost_usd], ["Helper cost", cost.helpers?.cost_usd]];
   const metrics = [
     ["Time taken", duration == null ? undefined : `${Math.round(duration)} s`],
     ...costs.map(([label, value]) => [label, metricCost(value)]),
+    ["Embedding cost", cost?.embeddings && (cost.embeddings.cost_usd == null ? "price not set" : metricCost(cost.embeddings.cost_usd))],
+    ["Total cost", metricCost(cost?.total_usd)],
     ["Model calls", Array.isArray(provider_calls) ? provider_calls.length : provider_calls],
     ["Search rounds", searchRounds(workflow)],
     ["Tokens in", tokens?.input_tokens],
