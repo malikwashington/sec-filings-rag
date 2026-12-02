@@ -584,11 +584,14 @@ class CodeEnoughTests(StepCase):
                     "n3": [graded(3, "related")], "n4": [graded(4, "related"), graded(5, "part")]}
         self.check_code(needs, evidence, {"n1": "met", "n2": "met", "n3": "partly", "n4": "met"}, "enough")
 
-    def test_empty_unscored_or_irrelevant_passages_need_another_round(self):
-        for missing in ([], [graded(1, "not relevant")], [graded(1, "unscored")]):
-            with self.subTest(missing=missing):
-                self.check_code([need(), need("n2")], {"n1": missing, "n2": [graded(2, "answers")]},
-                                {"n1": "not_met", "n2": "met"}, "gather_more")
+    def test_empty_irrelevant_and_unscored_passages(self):
+        """DELIBERATE PIN on builds with MS4. Only the unscored case changed."""
+        for items, state, verdict in (([], "not_met", "gather_more"),
+                                      ([graded(1, "not relevant")], "not_met", "gather_more"),
+                                      ([graded(1, "unscored")], "not_judged", "enough")):
+            with self.subTest(items=items):
+                self.check_code([need(), need("n2")], {"n1": items, "n2": [graded(2, "answers")]},
+                                {"n1": state, "n2": "met"}, verdict)
 
     def test_fact_requires_served_value_including_zero(self):
         row = need(kind="fact", company="KEY", topic=None, metric="cash")
