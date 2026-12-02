@@ -106,7 +106,8 @@ class AskSettingsTests(CommandCase):
 
                 # Invoke the callback given to the page's asker synchronously.
                 with patch.object(asker, "Asker", side_effect=lambda run, **kw: run), \
-                        patch.object(server_http, "build_app", autospec=True) as build, patch("uvicorn.run"):
+                        patch.object(server_http, "build_app", autospec=True) as build, \
+                        patch("filingqa.standin.run_calls", return_value=[]), patch("uvicorn.run"):
                     status, _, stderr = self.invoke(command, "--port", "8000", *common, *options)
                 self.assertEqual((status, stderr), (0, "company table not loaded: unable to open database file\n"))
                 page = inspect.signature(server_http.build_app).bind(*build.call_args.args, **build.call_args.kwargs)
