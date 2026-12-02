@@ -1,4 +1,4 @@
-"""MS9: code derives ENOUGH verdicts, weak-company states, and refetch actions."""
+"""MS11: code derives ENOUGH verdicts, weak-company states, and refetch actions."""
 import unittest
 
 from filingqa import model_steps
