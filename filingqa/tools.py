@@ -3,6 +3,7 @@ import sqlite3
 from time import monotonic
 from dataclasses import dataclass
 from datetime import date
+from inspect import signature
 from pathlib import Path
 
 from . import canonical, facts, search
@@ -153,22 +154,44 @@ def _resolve_tickers(table, inputs):
 
 
 class _QueryEmbedder:
-    def __init__(self, embedder, text=None):
+    def __init__(self, embedder, spent=None):
+        self._spent = spent
         self.name = embedder.name
         self.dims = embedder.dims
+        self.usage = {"calls": 0, "tokens": 0}
         self._embedder = embedder
-        self._text = text
+        self.cache = False
+        self.text = None
         self._cached_text = None
         self._cached_vectors = None
 
     def embed(self, texts, kind):
         text, = texts
-        if self._text is not None:
-            text = self._text
-        if text != self._cached_text:
-            self._cached_vectors = self._embedder.embed([text], kind)
+        if self.text is not None:
+            text = self.text
+        if self.cache and text == self._cached_text:
+            return self._cached_vectors
+
+        embed = self._embedder.embed
+        calls = self.usage["calls"]
+        start = monotonic()
+        try:
+            try:
+                signature(embed).bind([text], kind, usage=self.usage)
+            except TypeError:
+                vectors = embed([text], kind)
+            else:
+                vectors = embed([text], kind, usage=self.usage)
+        finally:
+            if self._spent is not None:
+                self._spent[0] += monotonic() - start
+        if self.usage["calls"] == calls:
+            self.usage["calls"] += 1
+            self.usage["tokens"] = None
+        if self.cache:
             self._cached_text = text
-        return self._cached_vectors
+            self._cached_vectors = vectors
+        return vectors
 
 
 class _TimedEmbedder:
@@ -197,12 +220,11 @@ def _quota_search(db, query, tickers, forms, requested_k, options):
     limit = max(2, 10 // count) if split else (8 if count == 1 else 10)
     k = limit if requested_k is None else min(requested_k, limit)
     embedder = options.get("embedder")
-    if embedder is not None and options.get("mode") in ("vector", "hybrid"):
-        text = None
+    if isinstance(embedder, _QueryEmbedder):
+        embedder.cache = True
         if split and options.get("drop_names"):
             # Company-specific name filtering still applies to the lexical search.
-            text = search._without_name_words(query, search.name_words(db, tickers))
-        options = {**options, "embedder": _QueryEmbedder(embedder, text)}
+            embedder.text = search._without_name_words(query, search.name_words(db, tickers))
     groups = ([ticker] for ticker in tickers) if split else (tickers,)
     return [
         item
@@ -234,6 +256,7 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         embed_spent = [0.0]
         db.set_progress_handler(lambda: monotonic() - embed_spent[0] >= deadline, 1000)
         notes = []
+        query_embedder = None
         if companies is None:
             tickers = validated["tickers"]
             placeholders = ", ".join("?" for _ in tickers)
@@ -282,6 +305,9 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                 }
                 if settings.embedder is not None:
                     options["embedder"] = _TimedEmbedder(settings.embedder, embed_spent)
+                if settings.mode in ("vector", "hybrid") and callable(getattr(settings.embedder, "embed", None)):
+                    query_embedder = _QueryEmbedder(settings.embedder, embed_spent)
+                    options["embedder"] = query_embedder
             if companies is not None:
                 options["snippet_chars"] = validated["chars"]
             if quota:
@@ -307,6 +333,13 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
         if notes:
             result["note"] = notes
         if len(payload(call_id, tool, result).decode("utf-8")) <= max_chars:
+            if query_embedder is not None and query_embedder.usage["calls"]:
+                name = query_embedder.name
+                result["embedding"] = {
+                    "provider": "voyage" if name.startswith("voyage") else "openai",
+                    "model": name,
+                    **query_embedder.usage,
+                }
             return result
         if not kept:
             raise ToolError("too_small", too_small)

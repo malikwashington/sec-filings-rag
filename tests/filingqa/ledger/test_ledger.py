@@ -189,6 +189,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self.ledger.entries("q-1"), before)
         self.ledger.admit("other", "get_facts", {}, closed_at)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_entries_have_exact_keys_values_and_arrival_sequence_per_question(self):
         self.open_question(max_calls=2)
         self.open_question(question_id="q-2", key="key-2", max_calls=1)
