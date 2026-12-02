@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hmac import compare_digest
 from pathlib import Path
 from threading import Lock
+from types import SimpleNamespace
 
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -264,4 +265,5 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         await send({"type": "http.response.start", "status": status, "headers": []})
         await send({"type": "http.response.body", "body": b""})
 
+    app.state = SimpleNamespace(search_index=search_index if index_path is not None else None)
     return app
