@@ -15,17 +15,11 @@ def refs_in(record):
             for p in block["parts"] if "ref" in p]
 
 
-class WorkflowRecordTests(MarketCase):
-    def assert_answer_blocks(self, entries, missing):
-        # Both forms are always in scope now, whatever the page asked for. The shared check
-        # still expects the old one-form line, so state the new line and hand it the old one.
-        sent = self.answer.inputs[0]
-        self.assertIn("\nForms in scope: 10-K, 10-Q.", sent["input"])
-        sent["input"] = sent["input"].replace("Forms in scope: 10-K, 10-Q.", "Forms in scope: 10-K.", 1)
-        # The fixture store has revenue and no other key figure. Key figures are background
-        # lookups, so the ones it lacks are never in the missing list.
-        super().assert_answer_blocks(entries, missing)
+# The fixture store has revenue and no other key figure. Key figures are background lookups,
+# so the ones it lacks are never in the answer's missing list.
 
+
+class WorkflowRecordTests(MarketCase):
     def ask_market(self):
         records = self.root / "records"
         result = ask.ask(QUESTION, SCOPE, "market", self.provider, self.path, self.ledger, records,

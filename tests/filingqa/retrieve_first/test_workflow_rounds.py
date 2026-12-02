@@ -141,24 +141,24 @@ class RoundsBudgetTests(s8c.WorkflowCase):
         question = "Compare " + ", ".join(s8.NAMES[t] for t in given) + "."
         return rf.workflow_budget(self.table, question, list(given), rf.Bounds(**bounds))
 
-    def test_three_rounds_one_company_thirteen_calls(self):
+    def test_three_rounds_one_company_eighteen_calls(self):
         """DELIBERATE PIN. workflow_budget already scales with the configured rounds."""
         result = self.budget(["ZX"], rounds=3)
         self.assertEqual((result["companies"], result["max_tool_calls"], result["max_result_chars"]),
                          (1, 18, 18 * 32000))
 
-    def test_three_rounds_three_companies_thirty_nine_calls(self):
+    def test_three_rounds_three_companies_fifty_four_calls(self):
         """DELIBERATE PIN. workflow_budget already scales with the configured rounds."""
         result = self.budget(s8.TICKERS[:3], rounds=3)
         self.assertEqual((result["companies"], result["max_tool_calls"], result["max_result_chars"]),
                          (3, 54, 54 * 32000))
 
-    def test_default_bounds_give_thirteen_and_thirty_nine(self):
+    def test_default_bounds_give_eighteen_and_fifty_four(self):
         """Follows WJ4: the default bounds are the three-round ones."""
         self.assertEqual(self.budget(["ZX"])["max_tool_calls"], 18)
         self.assertEqual(self.budget(s8.TICKERS[:3])["max_tool_calls"], 54)
 
-    def test_two_rounds_keep_the_old_budget(self):
+    def test_two_rounds_give_fourteen_and_forty_two(self):
         """DELIBERATE PIN. The budget still scales with the configured rounds."""
         self.assertEqual(self.budget(["ZX"], rounds=2)["max_tool_calls"], 14)
         self.assertEqual(self.budget(s8.TICKERS[:3], rounds=2)["max_tool_calls"], 42)
