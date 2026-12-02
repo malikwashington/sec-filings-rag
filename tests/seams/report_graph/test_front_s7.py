@@ -76,16 +76,16 @@ def fixture_record():
         "admitted": "2026-11-30T19:00:04Z", "recorded": "2026-11-30T19:00:05Z",
     })
     sources = []
-    for accession, digest, extraction in (
-        (QUOTE_ACC, "d2" * 32, "bb" * 32),
-        (CALC_ACC, "d3" * 32, "cc" * 32),
-        (FACT_ACC, "d1" * 32, "aa" * 32),
+    for accession, served, canonical, extraction in (
+        (QUOTE_ACC, "d2" * 32, "c2" * 32, "bb" * 32),
+        (CALC_ACC, "d3" * 32, "c3" * 32, "cc" * 32),
+        (FACT_ACC, "d1" * 32, "c1" * 32, "aa" * 32),
     ):
         sources.append({
             "accession": accession,
             "sec_url": next(part["rendered"]["sec_url"] for block in data["sections"][0]["blocks"]
                             for part in block["parts"] if part.get("rendered", {}).get("accession") == accession),
-            "document_sha256": digest, "extraction_sha256": extraction,
+            "document_sha256": served, "document_canonical_sha256": canonical, "extraction_sha256": extraction,
             "fetched_at": None, "fetched_at_basis": None,
             "errors": {"fetched_at": "fetch time was not recorded when this corpus was fetched"},
         })
@@ -126,8 +126,8 @@ def incomplete_provenance_record():
     sources = record["provenance"]["sources"]
     sources[:] = [source for source in sources if source["accession"] != QUOTE_ACC]
     calc = next(source for source in sources if source["accession"] == CALC_ACC)
-    calc["document_sha256"] = None
-    calc["errors"]["document_sha256"] = "not in the store"
+    calc["document_canonical_sha256"] = None
+    calc["errors"]["document_canonical_sha256"] = "not in the source digests file"
     return record
 
 
@@ -161,7 +161,7 @@ class ReportGraphFrontS7Tests(unittest.TestCase):
         sources = {source["accession"]: source for source in record["provenance"]["sources"]}
         for row, call in zip((fact, calc), record["ledger"], strict=True):
             self.assertEqual(row["payload_sha256"], call["payload_sha256"])
-            self.assertEqual(row["document_sha256"], sources[row["accession"]]["document_sha256"])
+            self.assertEqual(row["document_sha256"], sources[row["accession"]]["document_canonical_sha256"])
 
     def test_null_source_fields_and_absent_source_have_different_csv_cells(self):
         """DELIBERATE PIN: S6 C7 distinguishes a present null from a missing source."""
