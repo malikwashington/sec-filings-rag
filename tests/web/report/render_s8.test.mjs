@@ -13,7 +13,8 @@ const names = { NVDA: 'Nvidia <North> & "Co"', AMD: 'Advanced Micro Devices', RF
   INTC: 'Intel', FSLR: 'First Solar', MPWR: 'Monolithic Power Systems' };
 const emptyFinding = 'Nothing in the filings searched answered this.';
 const missed = 'No evidence was found for this.';
-const unscored = "judged: no (the judge's reply could not be read)";
+const unscored = "judged: no (the judge's reply could not be read)"; // Legacy non-workflow exclusion.
+const unjudged = '3 passages gathered, relevance not judged';
 
 function market(tickers, how = 'resolved') {
   const record = structuredClone(fixture);
@@ -348,17 +349,26 @@ describe('RN36 workflow passage counts', () => {
     assert.equal(suffix(html, 'AMD'), '3 passages gathered, 2 judged relevant');
   });
 
-  test('all batches unscored replaces only that company’s numbers with the fixed wording', () => {
-    const record = roundsRecord();
-    for (const round of record.workflow.rounds) for (const batch of round.judged) {
-      if (batch.ticker === 'AMD') {
-        batch.status = 'unscored';
-        for (const item of batch.grades) item.grade = 'unscored';
+  // DELIBERATE PIN on builds with RN37. The later batch distinguishes "any" from "every".
+  test('all-unscored headings give the reason for that company', () => {
+    for (const [secondModel, secondReason, wording] of [
+      ['none', 'bounds', "the judge's cost or time bound was reached"],
+      ['none', null, 'no judge was configured'],
+      ['stand-in', 'invalid judge ranking', "the judge's reply could not be read"],
+    ]) {
+      const record = roundsRecord();
+      for (const round of record.workflow.rounds) for (const batch of round.judged) {
+        if (batch.ticker === 'AMD') {
+          batch.status = 'unscored';
+          batch.model = round.n === 1 ? 'none' : secondModel;
+          batch.reason = round.n === 1 ? null : secondReason;
+          for (const item of batch.grades) item.grade = 'unscored';
+        }
       }
+      const html = renderBody(record);
+      assert.equal(suffix(html, 'AMD'), unjudged + ' (' + wording + ')');
+      assert.equal(suffix(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
     }
-    const html = renderBody(record);
-    assert.equal(suffix(html, 'AMD'), unscored);
-    assert.equal(suffix(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
   });
 
   test('a fact-only workflow with no judge batch reports zero passages and zero relevant', () => {
