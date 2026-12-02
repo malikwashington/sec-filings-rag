@@ -52,7 +52,10 @@ class ServerSetupRoundTripTests(SetupCase):
         self.assertEqual((result["status"], result["outcome"]), ("ok", "answered"))
         self.assertEqual([(c["matched"], c["arguments"]["k"]) for c in result["ledger"]],
                          [(True, 1), (False, 3) if unmatched else (True, 2)])
-        self.assertEqual(self.reader.server_setups(result["question_id"]), [note, None if unmatched else note])
+        # A served vector search notes its setup again with what its query embedding used.
+        served = ({**note, "embedding": {"provider": "openai", "model": "fake-64", "calls": 1, "tokens": None}}
+                  if index_path is not None else note)
+        self.assertEqual(self.reader.server_setups(result["question_id"]), [served, None if unmatched else served])
         request, = provider.requests
         sent_schema = request["text"]["format"]["schema"]
         self.assertEqual(sent_schema, schema)
@@ -82,7 +85,6 @@ class ServerSetupRoundTripTests(SetupCase):
     def test_keyword_setup_and_fingerprint(self):
         self.check_round_trip()
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_indexed_setup_and_fingerprint(self):
         fake = embed.FakeEmbedder(64)
         path = self.root / "index.bin"

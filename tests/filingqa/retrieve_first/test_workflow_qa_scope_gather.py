@@ -51,11 +51,16 @@ class WorkflowGatherScopeTests(scripted.WorkflowCase):
         self.entries = self.ledger.entries(qid)
         return state
 
+    @staticmethod
+    def planned(state):
+        """The needs the model planned; the key-figure needs added for every in-scope
+        company (`standard`) are left out."""
+        return [need for need in state["needs"]["items"] if not need.get("standard")]
+
     def hits(self, tool):
         return [item for entry in self.entries if entry["tool"] == tool
                 for item in json.loads(entry["payload"]).get("items", []) if item["kind"] == "evidence"]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_disjoint_selection_keeps_all_named_needs_and_searches(self):
         state = self.gather(QUESTION, ["MSFT"], "10-K", NAMED)
         scope = state["scope"]
@@ -65,11 +70,10 @@ class WorkflowGatherScopeTests(scripted.WorkflowCase):
         self.assertEqual(scope["forms"], FORMS)
         self.assertEqual(self.prompt["forms"], FORMS)
         self.assertEqual(self.prompt["resolution"]["companies"], [companies.lookup(self.table, t) for t in NAMED])
-        self.assertCountEqual([n["company"] for n in state["needs"]["items"]], NAMED)
+        self.assertCountEqual([n["company"] for n in self.planned(state)], NAMED)
         self.assertEqual({(r["ticker"], r["form"]) for r in self.hits("search_text")},
                          {(ticker, form) for ticker in NAMED for form in FORMS})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_overlap_includes_additions_in_the_model_resolution(self):
         tickers = [*NAMED, "MSFT"]
         state = self.gather(QUESTION, ["MSFT", "JPM"], "10-Q", tickers)
@@ -77,7 +81,7 @@ class WorkflowGatherScopeTests(scripted.WorkflowCase):
         self.assertEqual(state["scope"]["how"], "given")
         self.assertEqual(state["scope"].get("set_aside"), [])
         self.assertEqual(self.prompt["resolution"]["companies"], [companies.lookup(self.table, t) for t in tickers])
-        self.assertCountEqual([n["company"] for n in state["needs"]["items"]], tickers)
+        self.assertCountEqual([n["company"] for n in self.planned(state)], tickers)
         self.assertEqual({r["ticker"] for r in self.hits("search_text")}, set(tickers))
 
     def test_given_only(self):
@@ -103,22 +107,20 @@ class WorkflowGatherScopeTests(scripted.WorkflowCase):
         self.assertEqual(self.prompt["forms"], FORMS)
         self.assertEqual((state["scope"]["tickers"], state["scope"]["how"]), (NAMED, "resolved"))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_bare_form_does_not_restrict_the_need_or_forwarded_evidence(self):
         for form in FORMS:
             with self.subTest(form=form):
                 state = self.gather(f"What supply risks does Apple discuss in its {form}?", ["AAPL"], form, ["AAPL"])
                 self.assertEqual(state["scope"]["forms"], FORMS)
-                need, = state["needs"]["items"]
+                need, = self.planned(state)
                 self.assertIsNone(need.get("restriction"))
                 self.assertEqual({r["form"] for r in self.hits("select_evidence")}, set(FORMS))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_latest_annual_keeps_only_the_latest_annual_evidence(self):
         """DELIBERATE PIN. A latest annual request still filters the evidence for that need."""
         state = self.gather("What supply risks does Apple discuss in its latest annual report?",
                             ["AAPL"], "10-K, 10-Q", ["AAPL"])
-        need, = state["needs"]["items"]
+        need, = self.planned(state)
         self.assertEqual(need.get("restriction"), {"form": "10-K", "which": "latest"})
         self.assertEqual({r["form"] for r in self.hits("search_text")}, set(FORMS))
         self.assertEqual({(r["form"], r["filed"]) for r in self.hits("select_evidence")},
