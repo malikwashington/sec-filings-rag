@@ -1187,8 +1187,8 @@ export function renderDocument(record, theme, graph) {
     if (cells[4].startsWith("<td>")) {
       const links = cells[4].match(/<a href="https:\/\/www\.sec\.gov\/[^"<>]*">[^<]*<\/a>/g) ?? [];
       cells[4] = `<td>${links.join(" ")}</td>`;
-      // The renderer escapes angle brackets in text and attributes. Keep tags and entities intact.
-      cells[5] = cells[5].replace(/<[^>]*>|&(?:#\d+|#x[\da-fA-F]+|\w+);|(\b\d+(?:[.,]\d+)*(?:[–—-]\d+(?:[.,]\d+)*)*\b)/g,
+      // Skip tags and entities. Wrap standalone numbers, leaving label fragments like alert(1) intact.
+      cells[5] = cells[5].replace(/<[^>]*>|&(?:#\d+|#[xX][\da-fA-F]+|\w+);|(?<=^|[\s>])(\d+(?:[.,]\d+)*(?:[–—-]\d+(?:[.,]\d+)*)*)(?=$|[\s,<])/g,
         (match, number) => number ? `<span class="nw">${number}</span>` : match);
     }
     return openingTag + [0, 1, 3, 4, 5, 6].map(index => cells[index]).join("") + "</tr>";
