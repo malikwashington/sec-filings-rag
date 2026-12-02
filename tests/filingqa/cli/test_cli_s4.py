@@ -112,7 +112,7 @@ class LiveInstructions:
                 self.assertEqual(len(self.sent), 1)
                 expected = ENTRIES[version]["text"].replace("{metrics}", ", ".join(metrics))
                 self.assertEqual(self.sent[0]["instructions"],
-                                 expected.replace("{max_tool_calls}", str(12 if budget is None else budget)))
+                                 expected.replace("{max_tool_calls}", str(8 if budget is None else budget)))
                 self.assertNotIn("instructions_version", self.sent[0])
 
     def test_both_modes_prefer_their_s4_entry(self):

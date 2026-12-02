@@ -292,8 +292,8 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     options["companies"] = companies
                     if tool == "search_text":
                         options["max_items"] = 20
-                if quota:
-                    options["quota"] = quota
+                if quota and tool in ("search_text", "get_facts"):
+                    options["quota"] = ledger.quota_of(key)
                 try:
                     if tool == "select_evidence" and companies is not None:
                         result = _select_evidence(ledger, key, arguments, call_id, allowance)
@@ -372,7 +372,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             if not bearer_token or not compare_digest(authorization, expected_authorization):
                 status = 401
             else:
-                state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
+                key = key.decode("latin-1")
+                state = ledger.key_state(key, clock()) if key else "unknown"
+                if soft_stop and state == "spent" and not ledger.spent(ledger.question_of(key)):
+                    state = "live"
                 if state == "spent" and scope["method"] == "POST":
                     request, message = await _inspect_post(receive)
                     if request.get("method") != "tools/list":

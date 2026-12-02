@@ -20,6 +20,39 @@ _JSON_TYPES = {
     "number": (int, float),
 }
 
+_UNSUPPORTED_SCHEMA_KEYWORDS = {
+    "oneOf", "allOf", "not", "$ref", "$defs", "prefixItems", "if", "then", "else",
+}
+
+
+def _validate_schema(schema):
+    if isinstance(schema, bool):
+        return
+    for keyword in schema:
+        if keyword in _UNSUPPORTED_SCHEMA_KEYWORDS:
+            raise ValueError(f"Unsupported schema keyword: {keyword}")
+    for keyword in ("properties", "patternProperties", "dependentSchemas", "definitions"):
+        for subschema in schema.get(keyword, {}).values():
+            _validate_schema(subschema)
+    for keyword in (
+        "additionalProperties", "contains", "propertyNames", "additionalItems",
+        "unevaluatedProperties", "unevaluatedItems",
+    ):
+        if keyword in schema:
+            _validate_schema(schema[keyword])
+    if "items" in schema:
+        items = schema["items"]
+        if isinstance(items, list):
+            for subschema in items:
+                _validate_schema(subschema)
+        else:
+            _validate_schema(items)
+    for dependency in schema.get("dependencies", {}).values():
+        if isinstance(dependency, (dict, bool)):
+            _validate_schema(dependency)
+    for subschema in schema.get("anyOf", ()):
+        _validate_schema(subschema)
+
 
 def _matches_shape(value, schema):
     if isinstance(schema, bool):
@@ -32,6 +65,8 @@ def _matches_shape(value, schema):
     if "const" in schema and value != schema["const"]:
         return False
     if "enum" in schema and value not in schema["enum"]:
+        return False
+    if "anyOf" in schema and not any(_matches_shape(value, branch) for branch in schema["anyOf"]):
         return False
     if isinstance(value, dict):
         properties = schema.get("properties", {})
@@ -90,6 +125,7 @@ def call(
     model, system, user, schema, *, api_key, effort="low", max_tokens=2000,
     timeout=60.0, price=None, transport=post_json, clock=time.monotonic,
 ) -> dict:
+    _validate_schema(schema)
     if not api_key:
         raise ValueError("An Anthropic API key is required")
 

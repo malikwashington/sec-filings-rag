@@ -176,8 +176,30 @@ def _workflow_options(args, helper_call):
     return helpers, options, {"mode": "workflow", **options, "rubric_sha256": digests}
 
 
-def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
+def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow=None):
     from filingqa import openai_provider
+
+    limits = {
+        "max_tool_calls": 8 if args.max_tool_calls is None else args.max_tool_calls,
+        "max_result_chars": 48000 if args.max_result_chars is None else args.max_result_chars,
+    }
+    if args.mode == "workflow":
+        from filingqa import companies, retrieve_first
+
+        helpers, options, retrieve = workflow
+        per_call = 32000
+        bounds = retrieve_first.Bounds(**options["bounds"])
+        budget_table = table
+        if not hasattr(table, "companies"):
+            budget_table = companies.Table(
+                companies=(), stored=frozenset(), sha256="",
+                aliases={"names": {}, "ticker_words": (), "common_words": (), "sectors": {}},
+            )
+        derived = retrieve_first.workflow_budget(budget_table, question, tickers, bounds, per_call=per_call)
+        for name in limits:
+            typed = getattr(args, name)
+            limits[name] = derived[name] if typed is None else min(typed, derived[name])
+        budget = {**limits, "per_call": per_call, "derived": derived}
 
     resources = Path(__file__).with_name("resources")
     prices = json.loads((resources / "prices.json").read_text(encoding="utf-8"))
@@ -193,19 +215,20 @@ def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
     else:
         version = f"s3-{suffix}"
     prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
-    prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
+    prompt = prompt.replace("{max_tool_calls}", str(limits["max_tool_calls"]))
     settings = {
         "instructions": prompt,
         "instructions_version": version,
         "reply_schema": openai_provider.live_reply_schema(),
         "model": args.model,
-        "max_tool_calls": args.max_tool_calls,
-        "max_result_chars": args.max_result_chars,
+        **limits,
         "key_ttl_seconds": 300,
         "scope_in_input": True,
         "fingerprint": store.cached_fingerprint,
     }
     extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+    if args.mode == "loop":
+        extra["max_tool_calls"] = limits["max_tool_calls"] + 4
     if not args.no_output_cap:
         extra["max_output_tokens"] = 8000
     settings.update(ask_mode=args.mode, provider_extra=extra.copy(), retrieve=None)
@@ -217,16 +240,35 @@ def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
     if args.mode == "retrieve":
         from filingqa import retrieve_first
 
-        retrieve = {"max_calls": min(8, args.max_tool_calls), "all_words": args.all_words}
+        retrieve = {"max_calls": min(8, limits["max_tool_calls"]), "all_words": args.all_words}
         settings["retrieve"] = retrieve
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
     elif args.mode == "workflow":
-        from filingqa import retrieve_first
-
-        helpers, options, retrieve = workflow
-        settings.update(per_call=32000, retrieve=retrieve)
-        provider = retrieve_first.WorkflowProvider(adapter, table, helpers, options)
+        settings.update(per_call=per_call, retrieve=retrieve, budget=budget, quota=False)
+        provider = retrieve_first.WorkflowProvider(adapter, table, helpers, {**options, "budget": budget})
     return provider, settings, adapter
+
+
+def _workflow_error(detail: str | None, api_key: str) -> str | None:
+    if not detail:
+        return detail
+    detail = detail.replace(api_key, "[key]")[:300]
+    detail = re.sub(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", " ", detail)
+    return detail.encode("utf-8", errors="replace").decode("utf-8")
+
+
+def _log_workflow_stop(record: dict) -> None:
+    if record["status"] != "ok":
+        return
+    stop = (record.get("workflow") or {}).get("stop")
+    if isinstance(stop, dict):
+        limits = stop["limits"]
+        print(
+            f"workflow stopped at {stop['step']}: {stop['cause']} "
+            f"({stop['calls']} of {limits['max_tool_calls']} calls, "
+            f"{stop['chars']} of {limits['max_result_chars']} characters)",
+            file=sys.stderr,
+        )
 
 
 def _ask(args, *, helper_call=None) -> int:
@@ -262,13 +304,13 @@ def _ask(args, *, helper_call=None) -> int:
             table = _load_company_table(args)
             workflow = _workflow_options(args, helper_call)
             provider, settings, adapter = _live_ask_provider(
-                args, api_key, tickers, table=table, workflow=workflow,
+                args, api_key, args.question, tickers, table=table, workflow=workflow,
             )
             settings["companies"] = table
         elif live:
             from filingqa import companies
 
-            provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
+            provider, settings, adapter = _live_ask_provider(args, api_key, args.question, tickers)
             try:
                 table = companies.load(
                     store_path=args.store,
@@ -309,9 +351,18 @@ def _ask(args, *, helper_call=None) -> int:
         )
         if result["status"] != "ok":
             failure = result.get("failure") or result["status"]
-            detail = adapter.last_error if live and failure == "provider_error" else None
+            if args.mode == "workflow" and result["status"] == "failed":
+                detail = getattr(provider, "last_error", None)
+                if detail is None and not hasattr(provider, "last_error"):
+                    detail = adapter.last_error if failure == "provider_error" else None
+                else:
+                    detail = _workflow_error(detail, api_key)
+            else:
+                detail = adapter.last_error if live and failure == "provider_error" else None
             print(f"{failure}: {detail}" if detail else failure, file=sys.stderr)
             return 1
+        if args.mode == "workflow":
+            _log_workflow_stop(result)
         question_id = result["question_id"]
         report = {
             "question_id": question_id,
@@ -361,13 +412,18 @@ def _serve_page(args, *, helper_call=None) -> int:
 
             def run(question, scope, submission_id):
                 provider, settings, adapter = _live_ask_provider(
-                    args, api_key, scope.tickers, table=table, workflow=workflow,
+                    args, api_key, question, scope.tickers, table=table, workflow=workflow,
                 )
                 settings["companies"] = table
                 record = ask.ask(
                     question, scope, submission_id, provider, args.store, page_ledger,
                     args.records, args.mcp_url, token, settings,
                 )
+                if args.mode == "workflow":
+                    _log_workflow_stop(record)
+                    detail = getattr(provider, "last_error", None)
+                    if detail is not None or hasattr(provider, "last_error"):
+                        return record, _workflow_error(detail, api_key)
                 return record, adapter.last_error
 
             app_options.update(
@@ -615,8 +671,8 @@ def _add_live_options(parser):
     parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
-    parser.add_argument("--max-tool-calls", type=int, default=12)
-    parser.add_argument("--max-result-chars", type=int, default=40000)
+    parser.add_argument("--max-tool-calls", type=int)
+    parser.add_argument("--max-result-chars", type=int)
     parser.add_argument("--no-output-cap", action="store_true")
     parser.add_argument("--all-words", action="store_true")
 

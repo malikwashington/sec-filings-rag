@@ -334,7 +334,8 @@ class MarketBodyTests(unittest.TestCase):
                 titles = [name for name, _, _ in headings(render(json.dumps(data).encode()))]
                 self.assertEqual([t for t in titles if "(NVDA)" in t], [heading("NVDA", 10, relevant)])
                 self.assertEqual([t for t in titles if "(GOOGL)" in t],
-                                 ["Alphabet Inc. (GOOGL) · judged: no (the judge's reply could not be read)"])
+                                 ["Alphabet Inc. (GOOGL) · 1 passages gathered, relevance not judged "
+                                  "(the judge's reply could not be read)"])
 
     def test_resolved_scope_in_header(self):
         data = handwritten()

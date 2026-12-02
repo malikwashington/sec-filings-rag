@@ -1,11 +1,17 @@
+import re
 from datetime import date
 
 from . import canonical, companies
 from .anthropic_client import _matches_shape
-from .search import query_words, read_period
+from .search import read_period
 
 
 _JUDGE_GRADES = ("answers", "part", "related")
+REFETCH_BELOW = 2
+_REFETCH_EXCLUDED = frozenset(
+    "they them these those say says said describe describes describing "
+    "face faces facing latest annual report".split()
+)
 
 
 def _judge_grades(value, count):
@@ -88,7 +94,55 @@ def _metric_kind(definition):
     return "calculated" if definition["kind"] == "calculated" else "fact"
 
 
-def code_needs(question, scope_tickers, metrics):
+def topic_text(question, phrases) -> str:
+    phrases = sorted(phrases, key=len, reverse=True)
+    # A word-character marker prevents later names from matching across a removed span.
+    marker = "_"
+    while marker in question or any(marker in phrase for phrase in phrases):
+        marker += "_"
+
+    topic = question
+    for phrase in phrases:
+        parts = phrase.split()
+        if parts:
+            name = r"\W+".join(map(re.escape, parts))
+            topic = re.sub(
+                rf"(?<!\w){name}(?!\w)(?:['’]s\b|')?",
+                f" {marker} ", topic, flags=re.IGNORECASE,
+            )
+
+    topic = re.sub(
+        r",?\s*(?:and\s+)?how\s+(?:do|does)\s+"
+        r"(?:they|it|these|those|the\s+companies)\s+(?:compare|differ)\b[^?.!]*",
+        "", topic, flags=re.IGNORECASE,
+    )
+    if topic == question:
+        return question
+
+    topic = topic.strip()
+    joiner = re.compile(r"[,&]|\bvs\b\.?|\b(?:and|or|versus)\b", re.IGNORECASE)
+    token = rf"(?:{marker}|{joiner.pattern})"
+
+    def clean_run(match):
+        run = match[0]
+        if marker not in run:
+            return run
+        if match.start() == 0 or re.match(r"\s*(?:[?.!]|$)", topic[match.end():]):
+            return " "
+        trailing = joiner.findall(run.rsplit(marker, 1)[1])
+        return f" {trailing[-1]} " if trailing else " "
+
+    topic = re.sub(rf"{token}(?:\s*{token})*", clean_run, topic, flags=re.IGNORECASE)
+    topic = re.sub(
+        r"\b\w\b",
+        lambda match: " " if match[0].isalpha() and match[0] not in "aAI" else match[0],
+        topic,
+    )
+    topic = re.sub(r"\s+([,?.!])", r"\1", " ".join(topic.split()))
+    return topic if any(len(word) >= 3 and word.isalpha() for word in re.findall(r"\w+", topic)) else question
+
+
+def code_needs(question, scope_tickers, metrics, resolution=None):
     # The workflow imports this module and owns the shared metric matcher.
     from .retrieve_first import _mentioned_metrics
 
@@ -97,13 +151,16 @@ def code_needs(question, scope_tickers, metrics):
     table = companies.load()
     mentioned = _mentioned_metrics(question.replace("_", " "), metrics)
     period = read_period(question)
-    words = query_words(question)
+    tickers = dict.fromkeys(scope_tickers)
+    phrases = list(tickers)
+    for company in table.companies:
+        if any(ticker in tickers for ticker in company["tickers"]):
+            phrases.extend(company["names"])
+    if resolution is not None:
+        phrases.extend(match["text"] for match in resolution["companies"] if match["ticker"] in tickers)
+    topic = topic_text(question, phrases)
     items = []
-    for ticker in dict.fromkeys(scope_tickers):
-        name = companies.lookup(table, ticker).get("name", "")
-        excluded = set(query_words(name)) | set(query_words(ticker))
-        remaining = [word for word in words if word not in excluded]
-        topic = " ".join(remaining) if remaining != words else question
+    for ticker in tickers:
         items.append({
             "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
             "topic": topic, "metric": None, "period": period,
@@ -231,6 +288,15 @@ def needs(client_call, model, question, resolution, metrics, labels, forms, rubr
             else:
                 unknown.append(metric)
         items = _needs_items(value["needs"], scope, metrics, table, dropped, unknown)
+        q = read_period(question)
+        if q is not None:
+            for item in items:
+                period = item["period"]
+                if period is None:
+                    item["period"] = q
+                elif not period.removeprefix("FY").startswith(q.removeprefix("FY")):
+                    dropped.append({"field": "needs.period", "value": period, "kept": q})
+                    item["period"] = q
     else:
         items = code_needs(question, scope, metrics)
 
@@ -335,21 +401,42 @@ def enough(client_call, model, question, needs, evidence_by_need, round_no, roun
     }
 
 
-def code_enough(needs, evidence_by_need):
+def refetch_query(topic) -> str:
+    from .retrieve_first import _STOP_WORDS
+
+    excluded = _STOP_WORDS | _REFETCH_EXCLUDED
+    words = []
+    for word in re.findall(r"\w+", topic):
+        if len(word) >= 3 and word.isalpha() and word.lower() not in excluded:
+            words.append(word.lower())
+            if len(words) == 6:
+                break
+    return " ".join(words) if len(words) >= 2 else topic
+
+
+def code_enough(needs, evidence_by_need, rounds_left=0):
     rows = []
     for need in needs:
         need_id = need["id"]
         items = evidence_by_need.get(need_id, ())
         state = "not_met"
+        next_action = None
         if need["kind"] == "passage":
-            grades = {item.get("grade") for item in items}
-            if grades.intersection(("answers", "part")):
+            grades = [item.get("grade") for item in items]
+            strong = sum(grade in ("answers", "part") for grade in grades)
+            if rounds_left >= 1 and grades and "unscored" not in grades and strong < REFETCH_BELOW:
+                topic = need["topic"]
+                if topic:
+                    next_action = {"action": "search", "value": refetch_query(topic)}
+            elif strong:
                 state = "met"
             elif "related" in grades:
                 state = "partly"
+            elif "unscored" in grades:
+                state = "not_judged"
         elif any(item.get("value") is not None for item in items):
             state = "met"
-        rows.append({"id": need_id, "state": state, "next": None})
+        rows.append({"id": need_id, "state": state, "next": next_action})
 
     verdict = "enough" if all(row["state"] != "not_met" for row in rows) else "gather_more"
     return {

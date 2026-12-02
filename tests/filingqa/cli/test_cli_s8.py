@@ -25,7 +25,9 @@ OPENAI_KEY = "sk-offline-answer-fixture"
 ANTHROPIC_KEY = "sk-ant-offline-helper-fixture"
 OPUS = "claude-opus-5-5"
 STEPS = ("needs", "judge", "enough")
-BOUNDS = {"companies": 8, "per_company": 6, "rounds": 2, "seconds": 60, "cost_usd": "0.75"}
+# DELIBERATE PIN on builds with WJ2. Both workflow settings carry these bounds.
+BOUNDS = {"companies": 8, "per_company": 6, "rounds": 2, "seconds": 60, "cost_usd": "0.75",
+          "needs_per_company": 4, "candidate_searches": 3}
 QUESTION = "Which companies discussed shipping costs?"
 RECORD = {"question_id": "q-fixture", "status": "ok", "outcome": "answered", "failure": None}
 

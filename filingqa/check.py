@@ -144,11 +144,21 @@ def _has_literal_quote(claim: dict) -> bool:
         for index, character in enumerate(text):
             if character in '"“”‘':
                 return True
-            if character in "'’" and not (
+            if character not in "'’":
+                continue
+            between_letters = (
                 0 < index < len(text) - 1
                 and text[index - 1].isalpha()
                 and text[index + 1].isalpha()
-            ):
+            )
+            plural_possessive = (
+                2 <= index < len(text) - 2
+                and text[index - 2].isalpha()
+                and text[index - 1] == "s"
+                and text[index + 1] == " "
+                and text[index + 2].isalpha()
+            )
+            if not (between_letters or plural_possessive):
                 return True
     return False
 

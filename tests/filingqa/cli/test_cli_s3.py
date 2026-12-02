@@ -324,7 +324,7 @@ class LiveTestCase(CommandTestCase):
             (openai_provider, "post_json", refuse_connection),
         )
 
-    def assert_settings(self, settings, version, max_tool_calls=12, max_result_chars=40000):
+    def assert_settings(self, settings, version, max_tool_calls=8, max_result_chars=48000):
         self.assertEqual(settings["instructions_version"], version)
         self.assertEqual(settings["instructions"], instructions(version, max_tool_calls))
         self.assertNotIn("{metrics}", settings["instructions"])
@@ -339,9 +339,11 @@ class LiveTestCase(CommandTestCase):
         self.assertIs(settings["fingerprint"], store.cached_fingerprint)
         self.assert_no_secret(repr(settings))
 
-    def assert_extra(self, extra, capped=True):
+    def assert_extra(self, extra, capped=True, loop=True):
         """Sequential calls, medium reasoning effort (I.13.5) and, unless dropped, the cap."""
         expected = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+        if loop:
+            expected["max_tool_calls"] = 12
         if capped:
             expected["max_output_tokens"] = 8000
         self.assertEqual(extra, expected)
@@ -472,7 +474,7 @@ class AskLiveTests(AskTestCase):
         fake = self.fake_ask()
         invoke(self.arguments(), BOTH)
         self.assert_settings(fake.calls[0]["settings"], "s8-1")
-        self.assertIn("at most 12 tool calls", fake.calls[0]["settings"]["instructions"])
+        self.assertIn("at most 8 tool calls", fake.calls[0]["settings"]["instructions"])
 
     def test_the_settings_of_retrieve_mode(self):
         fake = self.fake_ask()
@@ -491,7 +493,7 @@ class AskLiveTests(AskTestCase):
         self.assertEqual(list(wrapper.given["metrics"]), metric_names())
         self.assertIs(wrapper.given["all_words"], False)
         self.assert_adapter(self.recorders.providers[0])
-        self.assert_extra(self.recorders.providers[0].given["extra"], capped=True)
+        self.assert_extra(self.recorders.providers[0].given["extra"], capped=True, loop=False)
 
     def test_all_words_reaches_the_retrieving_provider(self):
         self.fake_ask()
@@ -825,7 +827,7 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual(record["submission_id"], SUBMISSION)
         self.assertEqual(record["scope"], {"tickers": ["NVDA"], "forms": ["10-K"]})
         self.assertEqual(record["instructions_version"], "s8-1")
-        self.assertEqual(record["settings"], {"max_tool_calls": 12, "max_result_chars": 40000})
+        self.assertEqual(record["settings"], {"max_tool_calls": 8, "max_result_chars": 48000})
         self.assertEqual(record["tokens"], USAGE)
         self.assertEqual(record["provider_calls"], 1)
         self.assertEqual(record["store_sha256"], store.fingerprint(self.store_path))
@@ -835,7 +837,7 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.recorders.requests), 1)
         sent = self.recorders.requests[0]
-        self.assertEqual(sent["instructions"], instructions("s8-1", 12))
+        self.assertEqual(sent["instructions"], instructions("s8-1", 8))
         self.assertEqual(sent["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
         self.assertEqual(sent["text"]["format"]["schema"], strict_schema())
         self.assertIs(sent["store"], False)
@@ -848,7 +850,7 @@ class AskThroughTheRealAskTests(AskTestCase):
         self.assertEqual((code, stderr), (0, ""))
         record = json.loads(Path(json.loads(stdout)["record"]).read_text(encoding="utf-8"))
         self.assertEqual(record["instructions_version"], "s8-1r")
-        self.assertEqual(self.recorders.requests[0]["instructions"], instructions("s8-1r", 12))
+        self.assertEqual(self.recorders.requests[0]["instructions"], instructions("s8-1r", 8))
 
     def test_the_store_is_fingerprinted_through_the_cache(self):
         seen = []
@@ -1597,7 +1599,7 @@ class AskThroughTheRealAdapterTests(RealAdapter, AskArguments, CommandTestCase):
         self.assertEqual(body["max_output_tokens"], 8000)
         self.assertEqual(body["reasoning"], {"effort": "medium"})
         self.assertIs(body["store"], False)
-        self.assertEqual(body["instructions"], instructions("s8-1", 12))
+        self.assertEqual(body["instructions"], instructions("s8-1", 8))
         self.assertEqual(body["input"], QUESTION + "\n\nCompanies in scope: NVDA.\nForms in scope: 10-K.")
         self.assertEqual(body["text"]["format"]["schema"], strict_schema())
         self.assertNotIn(API_KEY, canonical_text(body))

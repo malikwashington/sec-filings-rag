@@ -46,6 +46,8 @@ class Bounds:
     cost_usd: str = _DEFAULTS["bounds"]["cost_usd"]
     seconds: int = _DEFAULTS["bounds"]["seconds"]
     needs_calls: int = 1
+    needs_per_company: int = _DEFAULTS["bounds"]["needs_per_company"]
+    candidate_searches: int = _DEFAULTS["bounds"]["candidate_searches"]
 
     @property
     def passages(self) -> int:
@@ -58,6 +60,34 @@ class Bounds:
     @property
     def enough_calls(self) -> int:
         return self.rounds
+
+
+def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> dict:
+    candidate_searches = 0
+    if scope_tickers:
+        company_count = len(scope_tickers)
+    else:
+        resolution = companies.resolve(table, question)
+        if resolution["companies"]:
+            company_count = len(resolution["companies"])
+        elif resolution["sectors"]:
+            company_count = len({
+                ticker for sector in resolution["sectors"] for ticker in sector["tickers"]
+            })
+            if company_count > bounds.companies:
+                candidate_searches = bounds.candidate_searches
+        else:
+            company_count = bounds.companies
+            candidate_searches = bounds.candidate_searches
+
+    company_count = min(company_count, bounds.companies)
+    max_tool_calls = candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    return {
+        "companies": company_count,
+        "candidate_searches": candidate_searches,
+        "max_tool_calls": max_tool_calls,
+        "max_result_chars": max_tool_calls * per_call,
+    }
 
 
 def new_state(question, scope_tickers, forms):
@@ -77,6 +107,8 @@ def new_state(question, scope_tickers, forms):
                 "per_company": bounds.per_company,
                 "cost_usd": bounds.cost_usd,
                 "seconds": bounds.seconds,
+                "needs_per_company": bounds.needs_per_company,
+                "candidate_searches": bounds.candidate_searches,
             },
         },
         "needs": {"status": "code", "items": [], "dropped": [], "proposed": None, "usage": None},
@@ -88,6 +120,7 @@ def new_state(question, scope_tickers, forms):
         },
         "rounds": [],
         "stopped": None,
+        "stop": None,
         "selected": [],
         "unmet": [],
         "cost_usd": "0",
@@ -131,9 +164,93 @@ def candidate_scope(payload_items, limit=8) -> list:
     return ranked[:limit]
 
 
+def candidate_search(state, tool, members, phrases, query, bounds) -> list:
+    sector_members = set(members)
+    remaining = sorted(sector_members)
+    sector = bool(remaining)
+    queries = phrases or [query]
+    if sector:
+        queries = [queries[0]] * bounds.candidate_searches
+
+    rows = {}
+    sequence = _last_sequence(state)
+    calls = chars = 0
+    cause = "no_companies"
+    detail = "No company matched the question."
+    stopped_sequence = sequence
+    for pass_number, phrase in enumerate(queries[:bounds.candidate_searches], 1):
+        if not phrase or (sector and (not remaining or len(rows) >= bounds.companies)):
+            break
+        arguments = {"query": phrase[:200], "k": 20, "chars": 300}
+        if sector:
+            arguments["tickers"] = remaining[:20]
+        action = {"need": None, "tool": "search_text", "arguments": arguments}
+        _, result = standin.run_calls(tool, [action])
+        calls += 1
+        chars += len(result["output"] or "")
+        stopped_sequence = sequence + 1
+        admitted = _call_sequence(result, sequence)
+        if admitted is not None:
+            sequence = admitted
+        if not state["rounds"]:
+            state["rounds"].append({"n": 1, "actions": [], "judged": []})
+        state["rounds"][0]["actions"].append({**action, "sequence": admitted})
+        if result["status"] != "completed":
+            code = result["error"]["code"]
+            cause = "tool_error"
+            detail = f"The candidate search failed: {code}."
+            break
+
+        payload = json.loads(result["output"])
+        items = payload["items"]
+        if not items and "No more searches: answer now from what you have." in (payload.get("note") or ()):
+            cause = "server_stop"
+            detail = "The tool server stopped serving this question."
+            break
+        hits = candidate_scope(items, None)
+        if sector:
+            hits = [row for row in hits if row["ticker"] in arguments["tickers"]]
+            if not hits:
+                break
+        for hit in hits:
+            ticker = hit["ticker"]
+            row = rows.setdefault(ticker, {
+                "ticker": ticker,
+                "hits": 0,
+                "best_rank": (pass_number - 1) * 20 + hit["best_rank"],
+                "pass": pass_number,
+            })
+            row["hits"] += hit["hits"]
+        if sector:
+            remaining = [ticker for ticker in remaining if ticker not in rows]
+
+    ranked = sorted(rows.values(), key=lambda row: (
+        row["pass"] if sector else 0, -row["hits"], row["best_rank"], row["ticker"],
+    ))
+    chosen = ranked[:bounds.companies]
+    chosen_tickers = [row["ticker"] for row in chosen]
+    state["scope"]["candidates"] = chosen + [
+        {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
+        for ticker in sorted(sector_members.difference(chosen_tickers))
+    ]
+    if "_tool_usage" in state:
+        state["_tool_usage"].update(calls=calls, chars=chars)
+    if cause != "no_companies" or not chosen:
+        state["stop"] = {
+            "step": "candidates",
+            "cause": cause,
+            "tool": "search_text" if calls else None,
+            "sequence": stopped_sequence,
+            "calls": calls,
+            "chars": chars,
+            "limits": {},
+            "detail": detail,
+            "answer_sent": False,
+        }
+    return chosen_tickers
+
+
 def _gather_scope(scope, needs, resolution, table):
-    if scope["how"] == "candidate_search":
-        return [row["ticker"] for row in scope["candidates"]], "candidate_search"
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
     hint = needs.get("scope_hint")
@@ -165,38 +282,54 @@ def _gather_scope(scope, needs, resolution, table):
     return sorted(tickers), "sector" if tickers else None
 
 
-def gather_actions(state, needs, resolution, table, bounds) -> list:
-    """Plan retrieval using the question carried with the resolution.
-
-    After a candidate action, the caller stores candidate_scope(items, None)
-    in scope.candidates and calls again to plan the per-company retrieval.
-    """
-    scope = state["scope"]
-    tickers, how = _gather_scope(scope, needs, resolution, table)
-    tickers = list(dict.fromkeys(tickers))
-    limit = min(bounds.companies, 8)
-    question = resolution.get("question", "")
+def _passage_fallback(question, needs):
     proposal = needs.get("proposed") or {}
     phrases = proposal.get("phrases") or []
     fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
-    query = (phrases[0] if phrases else fallback_query or question)[:200]
+    return (phrases[0] if phrases else fallback_query or question)[:200]
 
-    if how != "candidate_search" and (not tickers or (how == "sector" and len(tickers) > 8)):
-        scope.update(tickers=[], how="candidate_search", candidates=[])
-        if not query:
-            return []
-        arguments = {"query": query, "k": 40 if tickers else 50, "chars": 300}
-        if tickers:
-            arguments["tickers"] = tickers
-        return [{"need": None, "tool": "search_text", "arguments": arguments}]
 
-    tickers = tickers[:limit]
+def gather_actions(state, needs, resolution, table, bounds) -> list:
+    scope = state["scope"]
+    tickers, how = _gather_scope(scope, needs, resolution, table)
+    tickers = list(dict.fromkeys(tickers))
+    question = resolution.get("question", "")
+    proposal = needs.get("proposed") or {}
+    query = _passage_fallback(question, needs)
+
+    tickers = tickers[:bounds.companies]
     scope.update(tickers=tickers, how=how)
+    if needs.get("status") == "scored":
+        company_phrases = list(tickers)
+        for company in table.companies:
+            if any(ticker in tickers for ticker in company["tickers"]):
+                company_phrases.extend(company["names"])
+        company_phrases.extend(
+            match["text"] for match in resolution["companies"] if match["ticker"] in tickers
+        )
+        for need in needs["items"]:
+            if need["kind"] == "passage" and need["topic"]:
+                need["topic"] = model_steps.topic_text(need["topic"], company_phrases)
     default_period = resolution.get("period") or read_period(question) or proposal.get("period")
     actions = []
+    counts = Counter()
+    retained = []
     for need in needs["items"]:
-        company = need["company"]
-        targets = tickers if company == "each" else [company] if company in tickers else []
+        targets = _need_targets(state, need, needs)
+        allowed = []
+        for ticker in targets:
+            if counts[ticker] >= bounds.needs_per_company:
+                needs.setdefault("dropped", []).append({
+                    "need": need["id"],
+                    "company": ticker,
+                    "reason": f"bound: {bounds.needs_per_company} needs per company",
+                })
+            else:
+                counts[ticker] += 1
+                allowed.append(ticker)
+        if targets and not allowed:
+            continue
+        retained.append(need)
         if need["kind"] == "passage":
             topic = need["topic"] or query
             if not topic:
@@ -216,8 +349,9 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
                     pass
         actions.extend(
             {"need": need["id"], "tool": tool, "arguments": {**arguments, "tickers": [ticker]}}
-            for ticker in targets
+            for ticker in allowed
         )
+    needs["items"] = retained
     return actions
 
 
@@ -233,34 +367,111 @@ def _call_sequence(result, previous):
     return previous + 1
 
 
+def _record_stop(state, step, cause, tool, sequence, detail):
+    if state["stop"] is None:
+        budget = state["settings"].get("budget", {})
+        state["stop"] = {
+            "step": step, "cause": cause, "tool": tool, "sequence": sequence,
+            **state.get("_tool_usage", {"calls": 0, "chars": 0}),
+            "limits": {
+                key: budget[key]
+                for key in ("max_tool_calls", "max_result_chars")
+                if key in budget
+            },
+            "detail": detail, "answer_sent": False,
+        }
+
+
+def _count_tool_result(state, result):
+    usage = state.setdefault("_tool_usage", {"calls": 0, "chars": 0})
+    usage["calls"] += 1
+    usage["chars"] += len(result["output"] or "")
+
+
+def _result_stop(tool, result, payload):
+    if payload is None:
+        code = result["error"]["code"]
+        if code not in {"budget_spent", "refused"}:
+            return "tool_error", f"{tool} failed: {code}."
+    elif payload["items"] or "No more searches: answer now from what you have." not in (payload.get("note") or ()):
+        return None
+    return "server_stop", "The tool server stopped serving this question."
+
+
+def _judge_stop(state, bounds, sequence, expired):
+    if expired:
+        _record_stop(state, "judge", "seconds", None, sequence,
+                     f"The {bounds.seconds}-second bound was reached.")
+    else:
+        _record_stop(state, "judge", "cost_usd", None, sequence,
+                     f"The judge's cost bound (${bounds.cost_usd}) was reached.")
+    state["stopped"] = "bounds"
+
+
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
     topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
     limit = min(bounds.candidates, 20)
+    graded = set()
+    if round_state["n"] == 2:
+        graded = {
+            (batch["ticker"], grade["handle"])
+            for batch in state["rounds"][0]["judged"]
+            for grade in batch["grades"]
+            if grade["grade"] != "unscored"
+        }
     admitted = Counter()
     for batch in round_state["judged"]:
         admitted[batch["ticker"]] += len(batch["grades"])
 
     batches = []
     for action in actions:
+        name = action["tool"]
+        budget = state["settings"].get("budget")
+        if budget is not None:
+            selected = {row["ticker"] for row in state["selected"]}
+            reserved = len(set(state["scope"]["tickers"]) - selected)
+            usage = state.setdefault("_tool_usage", {"calls": 0, "chars": 0})
+            slots, chars = budget["max_tool_calls"], budget["max_result_chars"]
+            if usage["calls"] + 1 + reserved > slots:
+                cause = "max_tool_calls"
+                detail = f"The tool-call budget ({slots}) leaves no slot for this call and one selection per company."
+            elif usage["chars"] + budget.get("per_call", 32_000) + reserved * 10_000 > chars:
+                cause = "max_result_chars"
+                detail = f"The character budget ({chars}) leaves no room for this call and one selection per company."
+            else:
+                cause = None
+            if cause is not None:
+                _record_stop(state, "gather", cause, name, sequence + 1, detail)
+                state["stopped"] = "bounds"
+                break
         _, result = standin.run_calls(tool, [action])
-        completed = result["status"] == "completed"
+        _count_tool_result(state, result)
+        next_sequence = sequence + 1
         admitted_sequence = _call_sequence(result, sequence)
         if admitted_sequence is not None:
             sequence = admitted_sequence
         round_state["actions"].append({**action, "sequence": admitted_sequence})
-        if fact_calls is not None and action["tool"] == "get_facts":
+        payload = json.loads(result["output"]) if result["status"] == "completed" else None
+        stop = _result_stop(name, result, payload)
+        if stop is not None:
+            _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
+            if stop[0] == "tool_error" and result["error"]["code"] != "search_error":
+                continue
+            state["_gather_stopped"] = True
+            break
+        if fact_calls is not None and name == "get_facts":
             fact_calls.append((action, result))
-        if not completed or action["tool"] != "search_text" or action["need"] is None:
+        if name != "search_text" or action["need"] is None:
             continue
 
         by_ticker = {}
-        for passage in json.loads(result["output"])["items"]:
+        for passage in payload["items"]:
             if passage["kind"] != "evidence":
                 continue
             ticker = passage["ticker"]
-            if admitted[ticker] < limit:
+            if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
                 by_ticker.setdefault(ticker, []).append(passage)
                 admitted[ticker] += 1
         evidence = state.get("_passages")
@@ -302,6 +513,8 @@ def run_round(state, actions, tool, judge_call, bounds):
         rounds.append({"n": len(rounds) + 1, "actions": [], "judged": []})
     round_state = rounds[-1]
     batches = _gather_batches(state, round_state, actions, tool, bounds)
+    if "_set_step" in state:
+        state["_set_step"]("judge")
     model = state["settings"]["judge_model"]
     rubric = state["settings"]["rubrics"]["judge"]
     numbers = Counter(batch["ticker"] for batch in round_state["judged"])
@@ -334,7 +547,7 @@ def run_round(state, actions, tool, judge_call, bounds):
             if expired or cost + estimate > ceiling:
                 collect()
                 round_state["judged"].append({**row, **_unscored_batch(passages, "bounds")})
-                state["stopped"] = "bounds"
+                _judge_stop(state, bounds, sequence, expired)
             elif model == "none":
                 round_state["judged"].append({**row, **_unscored_batch(passages, None)})
             else:
@@ -443,35 +656,17 @@ _SCOPE_SUFFIX = re.compile(
 _GRADE_ORDER = {"answers": 0, "part": 1, "related": 2, "unscored": 3}
 
 
-def _code_needs(question, period, tickers, table):
-    metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
-    mentioned = _mentioned_metrics(question, metrics)
-    words = query_words(question)
-    items = []
-    for ticker in tickers:
-        name = companies.lookup(table, ticker).get("name", "")
-        excluded = set(query_words(name)) | {ticker.lower()}
-        remaining = [word for word in words if word not in excluded]
-        topic = " ".join(remaining) if remaining != words else question
-        items.append({
-            "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
-            "topic": topic, "metric": None, "period": period,
-        })
-        for metric in mentioned:
-            kind = "calculated" if metrics[metric]["kind"] == "calculated" else "fact"
-            items.append({
-                "id": f"n{len(items) + 1}", "kind": kind, "company": ticker,
-                "topic": None, "metric": metric, "period": period,
-            })
-    return items
-
-
-def _round_evidence(round_state, passages, fact_calls):
+def _round_evidence(round_state, passages, fact_calls, include_rejected=False):
     need_by_sequence = {row["sequence"]: row["need"] for row in round_state["actions"]}
     for batch in round_state["judged"]:
         need_id = need_by_sequence[batch["sequence"]]
         for grade in batch["grades"]:
-            if grade["grade"] in {"answers", "part", "related"}:
+            # The code rule distinguishes rejected passages from an empty search.
+            if grade["grade"] in {"answers", "part", "related"} or (
+                include_rejected and grade["grade"] == "not relevant"
+            ) or (
+                grade["grade"] == "unscored" and grade["handle"] in batch["forward"]
+            ):
                 item = passages[batch["sequence"]][grade["handle"]]
                 yield need_id, {**item, "grade": grade["grade"], "text": item["text"][:300]}
     for action, result in fact_calls:
@@ -496,43 +691,59 @@ def _enough_estimate(model, question, needs, evidence, round_no, rounds_left, ru
     return chars * Decimal(price) / 3_500_000
 
 
-def _need_targets(state, need):
+def _need_targets(state, need, needs=None):
     tickers = state["scope"]["tickers"]
-    if need["company"] == "each":
-        return tickers
-    return [need["company"]] if need["company"] in tickers else []
+    needs = state["needs"] if needs is None else needs
+    dropped = {row["company"] for row in needs.get("dropped", ()) if row.get("need") == need["id"]}
+    return [ticker for ticker in tickers
+            if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
-def _code_enough(state, evidence):
+def _sufficiency_by_company(state, evidence, rounds_left=0, fallback_topic=""):
     rows = []
     for need in state["needs"]["items"]:
         need_id = need["id"]
+        if need["kind"] == "passage" and not need["topic"]:
+            need = {**need, "topic": fallback_topic}
         for ticker in _need_targets(state, need):
             items = [item for item in evidence[need_id] if item["ticker"] == ticker]
-            row, = model_steps.code_enough([need], {need_id: items})["needs"]
-            rows.append((ticker, row))
+            enough = model_steps.code_enough([need], {need_id: items}, rounds_left=rounds_left)
+            rows.extend((ticker, row) for row in enough["needs"])
     return rows
 
 
-def _retry_actions(state, enough, evidence, bounds):
+def _retry_actions(state, enough, evidence, bounds, company_rows=None):
     needs = {need["id"]: need for need in state["needs"]["items"]}
     retries = {}
-    for row in enough["needs"]:
+    rows = ((None, row) for row in enough["needs"]) if company_rows is None else company_rows
+    for ticker, row in rows:
         suggestion = row["next"]
         need_id = row["id"]
         if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
-        tickers = _need_targets(state, need)
+        tickers = _need_targets(state, need) if ticker is None else [ticker]
+        key = (need_id, ticker)
+        if key in retries:
+            row["next"] = None
+            enough["dropped"].append(row.copy())
+            continue
         action, value = suggestion["action"], suggestion["value"]
-        previous = [entry for entry in evidence["actions"] if entry["need"] == need_id]
         retry = None
-        if action == "search" and tickers:
+        if action == "search" and tickers and not any(
+            entry["need"] == need_id and entry["tool"] == "search_text"
+            and entry["arguments"]["query"] == value
+            for entry in evidence["actions"]
+        ):
             retry = {"need": need_id, "tool": "search_text",
                      "arguments": {"query": value, "tickers": tickers,
                                    "k": min(bounds.candidates, 20), "chars": 1200}}
         elif action == "other_period" and tickers and need["kind"] in {"fact", "calculated"}:
-            prior = next((entry["arguments"] for entry in previous if entry["tool"] == "get_facts"), None)
+            prior = next((
+                entry["arguments"] for entry in evidence["actions"]
+                if entry["need"] == need_id and entry["tool"] == "get_facts"
+                and (ticker is None or ticker in entry["arguments"]["tickers"])
+            ), None)
             try:
                 period_end = date.fromisoformat(value).isoformat()
             except ValueError:
@@ -540,16 +751,17 @@ def _retry_actions(state, enough, evidence, bounds):
             if prior and period_end == value and value != prior.get("period_end"):
                 retry = {"need": need_id, "tool": "get_facts",
                          "arguments": {**prior, "tickers": tickers, "period_end": value}}
-        if retry is None or need_id in retries:
+        if retry is None:
             enough["dropped"].append(row.copy())
             row["next"] = None
         else:
-            retries[need_id] = retry
+            retries[key] = retry
     return list(retries.values())
 
 
 def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, question, clock, started):
     needs = state["needs"]["items"]
+    fallback_topic = _passage_fallback(question, state["needs"])
     evidence = {need["id"]: [] for need in needs}
     evidence.update(scope=state["scope"], actions=[])
     fact_calls = []
@@ -557,44 +769,58 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     seen = set()
     limit = min(bounds.rounds, 2)
     model = state["settings"]["enough_model"]
+    use_model = bool(model and model != "none")
     rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
+    set_step = state["_set_step"]
     while True:
+        set_step("gather")
         first_fact = len(fact_calls)
         state["seconds"] = clock() - started
         run_round(state, actions, tool, judge_call, bounds)
         round_state = state["rounds"][-1]
         evidence["actions"].extend(round_state["actions"])
         new_handles = set()
-        for need_id, item in _round_evidence(round_state, state["_passages"], fact_calls[first_fact:]):
+        for need_id, item in _round_evidence(
+            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=not use_model,
+        ):
             evidence[need_id].append(item)
             if item.get("handle"):
                 new_handles.add(item["handle"])
 
+        set_step("enough")
         round_no = round_state["n"]
         rounds_left = max(0, limit - round_no)
         estimate = (_enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric)
-                    if model and model != "none" else 0)
+                    if use_model else 0)
         cost = Decimal(state["cost_usd"])
         ceiling = Decimal(bounds.cost_usd)
-        if state["stopped"] == "bounds" or clock() - started >= bounds.seconds or cost + estimate > ceiling:
-            state["stopped"] = "bounds"
+        expired = clock() - started >= bounds.seconds
+        if expired or cost + estimate > ceiling:
+            _judge_stop(state, bounds, _last_sequence(state), expired)
+        company_rows = None
+        if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
-        elif model and model != "none":
+        elif use_model and not state.get("_gather_stopped"):
             enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
-            rows = [row for _, row in _code_enough(state, evidence)]
+            company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
+            rows = [row for _, row in company_rows]
             verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
         round_state["enough"] = enough
+        set_step("loop")
         verdict = enough["verdict"]
         if state["stopped"] == "bounds":
             break
         if verdict in {"enough", "cannot_answer"}:
             state["stopped"] = verdict
+            break
+        if state.get("_gather_stopped"):
+            state["stopped"] = "cannot_answer"
             break
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
@@ -602,16 +828,23 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if not new_handles - seen:
             state["stopped"] = "nothing_new"
             break
-        if not rounds_left or clock() - started >= bounds.seconds or cost >= ceiling:
+        expired = clock() - started >= bounds.seconds
+        if expired or cost >= ceiling:
+            _judge_stop(state, bounds, _last_sequence(state), expired)
+            break
+        if not rounds_left:
             state["stopped"] = "bounds"
             break
-        actions = _retry_actions(state, enough, evidence, bounds)
+        actions = _retry_actions(state, enough, evidence, bounds, company_rows)
         if not actions:
             state["stopped"] = "nothing_new"
             break
         seen.update(new_handles)
 
-    code_states = {(row["id"], ticker): row["state"] for ticker, row in _code_enough(state, evidence)}
+    code_states = {
+        (row["id"], ticker): row["state"]
+        for ticker, row in _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
+    }
     model_states = ({row["id"]: row["state"] for row in enough["needs"]}
                     if enough["status"] == "scored" else {})
     state["unmet"] = [
@@ -620,6 +853,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if model_states.get(need["id"], code_states[need["id"], ticker]) == "not_met"
     ]
     del state["_fact_calls"], state["_passages"], state["_clock"]
+    state.pop("_gather_stopped", None)
     return fact_calls
 
 
@@ -632,13 +866,26 @@ def _select_calls(state, tool, bounds):
             ranked.extend((_GRADE_ORDER[grades[handle]], handle) for handle in batch["forward"])
 
     results = []
+    previous = _last_sequence(state)
     for ticker in state["scope"]["tickers"]:
         ranked = sorted(forwarded.get(ticker, ()), key=lambda row: row[0])
         handles = list(dict.fromkeys(handle for _, handle in ranked))[:min(bounds.per_company, 6)]
         if handles:
             action = {"tool": "select_evidence", "arguments": {"handles": handles}}
             _, result = standin.run_calls(tool, [action])
-            sequence = _call_sequence(result, _last_sequence(state))
+            _count_tool_result(state, result)
+            sequence = _call_sequence(result, previous)
+            next_sequence = previous + 1
+            if sequence is not None:
+                previous = sequence
+            payload = json.loads(result["output"]) if result["status"] == "completed" else None
+            stop = _result_stop(action["tool"], result, payload)
+            if stop is not None:
+                _record_stop(state, "select", stop[0], action["tool"], next_sequence, stop[1])
+                if stop[0] == "server_stop":
+                    break
+                results.append((ticker, result))
+                continue
             state["selected"].append({"ticker": ticker, "sequence": sequence, "handles": handles})
             results.append((ticker, result))
     return results
@@ -650,115 +897,152 @@ class WorkflowProvider:
         self.table = table
         self.helpers = helpers
         self.settings = settings
+        self._last_error = None
 
     @property
     def last_error(self):
-        return self.inner.last_error
+        return self._last_error if self._last_error is not None else self.inner.last_error
 
     @property
     def calls(self):
         return self.inner.calls
 
     def create_response(self, request):
-        clock = self.settings.get("clock", time.monotonic)
-        started = clock()
-        given_input = request["input"]
-        suffix = _SCOPE_SUFFIX.search(given_input)
-        question = given_input[:suffix.start()] if suffix else given_input
-        given, forms = [], []
-        if suffix:
-            scope_line, forms_line = suffix.groups()
-            if not scope_line.startswith("every company in the corpus") and not scope_line.endswith(
-                "(chosen by the workflow from the question)"
-            ):
-                given = scope_line.split(", ") if scope_line else []
-            forms = forms_line.split(", ") if forms_line else []
+        self._last_error = None
+        step = "resolve"
 
-        state = new_state(question, given, forms)
-        settings = state["settings"]
-        bounds = self.settings.get("bounds", {})
-        if not isinstance(bounds, Bounds):
-            bounds = replace(Bounds(), **bounds)
-        bounds = replace(bounds, candidates=self.settings.get("candidates", bounds.candidates))
-        settings["bounds"].update({name: getattr(bounds, name) for name in settings["bounds"]})
-        settings["candidates"] = bounds.candidates
-        for name in ("needs_model", "judge_model", "enough_model"):
-            settings[name] = self.settings.get(name, settings[name])
+        def set_step(name):
+            nonlocal step
+            step = name
 
-        resolution = companies.resolve(self.table, question)
-        period = read_period(question)
-        resolution.update(question=question, period=period)
-        needs = state["needs"]
-        scope = state["scope"]
-        needs_model = settings["needs_model"]
-        if needs_model and needs_model != "none":
-            model_resolution = resolution
-            if given:
-                model_resolution = {
-                    **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
-                }
+        try:
+            clock = self.settings.get("clock", time.monotonic)
+            started = clock()
+            given_input = request["input"]
+            suffix = _SCOPE_SUFFIX.search(given_input)
+            question = given_input[:suffix.start()] if suffix else given_input
+            given, forms = [], []
+            if suffix:
+                scope_line, forms_line = suffix.groups()
+                if not scope_line.startswith("every company in the corpus") and not scope_line.endswith(
+                    "(chosen by the workflow from the question)"
+                ):
+                    given = scope_line.split(", ") if scope_line else []
+                forms = forms_line.split(", ") if forms_line else []
+
+            state = new_state(question, given, forms)
+            settings = state["settings"]
+            bounds = self.settings.get("bounds", {})
+            if not isinstance(bounds, Bounds):
+                bounds = replace(Bounds(), **bounds)
+            bounds = replace(bounds, candidates=self.settings.get("candidates", bounds.candidates))
+            settings["bounds"].update({name: getattr(bounds, name) for name in settings["bounds"]})
+            settings["candidates"] = bounds.candidates
+            budget = self.settings.get("budget")
+            if budget is not None:
+                settings["budget"] = dict(budget)
+            state["_tool_usage"] = {"calls": 0, "chars": 0}
+            for name in ("needs_model", "judge_model", "enough_model"):
+                settings[name] = self.settings.get(name, settings[name])
+
+            resolution = companies.resolve(self.table, question)
+            period = read_period(question)
+            resolution.update(question=question, period=period)
+            needs = state["needs"]
+            scope = state["scope"]
+            step = "needs"
+            needs_model = settings["needs_model"]
             metrics = load_metrics(files(__package__).joinpath("resources", "metrics.json"))
-            labels = sorted({company["sub_industry"] for company in self.table.companies
-                             if company["sub_industry"]})
-            rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
-            needs.update(model_steps.needs(
-                self.helpers, needs_model, question, model_resolution, metrics, labels, forms, rubric, self.table,
-            ))
-            state["cost_usd"] = needs["cost_usd"] or "0"
-        if needs["status"] != "scored":
-            tickers, _ = _gather_scope(scope, needs, resolution, self.table)
-            tickers = list(dict.fromkeys(tickers))[:min(bounds.companies, 8)]
-            needs["items"] = _code_needs(question, period, tickers, self.table)
-        actions = gather_actions(state, needs, resolution, self.table, bounds)
-        tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
-        if actions and actions[0]["need"] is None:
-            action = actions[0]
-            _, result = standin.run_calls(tool, [action])
-            sequence = _call_sequence(result, _last_sequence(state))
-            state["rounds"].append({"n": 1, "actions": [{**action, "sequence": sequence}], "judged": []})
-            items = json.loads(result["output"])["items"] if result["status"] == "completed" else []
-            scope["candidates"] = candidate_scope(items, None)
+            if needs_model and needs_model != "none":
+                model_resolution = resolution
+                if given:
+                    model_resolution = {
+                        **resolution, "companies": [companies.lookup(self.table, ticker) for ticker in given],
+                    }
+                labels = sorted({company["sub_industry"] for company in self.table.companies
+                                 if company["sub_industry"]})
+                rubric = _WORKFLOW["rubrics"][settings["rubrics"]["needs"]]
+                needs.update(model_steps.needs(
+                    self.helpers, needs_model, question, model_resolution, metrics, labels, forms, rubric, self.table,
+                ))
+                state["cost_usd"] = needs["cost_usd"] or "0"
+            tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
+            tickers, how = _gather_scope(scope, needs, resolution, self.table)
+            tickers = list(dict.fromkeys(tickers))
+            if not tickers or (how == "sector" and len(tickers) > bounds.companies):
+                step = "candidates"
+                phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
+                fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+                tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
+                scope.update(tickers=tickers, how="candidate_search")
+                if state["stop"] is not None and budget is not None:
+                    state["stop"]["limits"] = {
+                        key: budget[key] for key in ("max_tool_calls", "max_result_chars")
+                    }
+                if not tickers:
+                    del state["_tool_usage"]
+                    state["stopped"] = "no_companies"
+                    state["seconds"] = clock() - started
+                    reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
+                    message = {"type": "message", "content": [{"type": "output_text", "text": reply}]}
+                    return {"output": [message], "usage": None, "workflow": state}
+            step = "needs"
             if needs["status"] != "scored":
-                tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
-                needs["items"] = _code_needs(question, period, tickers, self.table)
+                needs["items"] = model_steps.code_needs(
+                    question, tickers[:bounds.companies], metrics, resolution=resolution,
+                )
+            step = "gather"
             actions = gather_actions(state, needs, resolution, self.table, bounds)
 
-        def judge_call(ticker, topic, passages):
-            company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
-            rubric = _WORKFLOW["rubrics"][settings["rubrics"]["judge"]]
-            return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
+            def judge_call(ticker, topic, passages):
+                company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
+                rubric = _WORKFLOW["rubrics"][settings["rubrics"]["judge"]]
+                return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
 
-        fact_calls = _run_workflow_rounds(
-            state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
-        )
-        evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
-        evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
-        names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
-        if suffix and not given:
-            chosen = ", ".join(f"{ticker} ({name})" for ticker, name in names.items())
-            chosen = f"{chosen} (chosen by the workflow from the question)" if chosen else "every company in the corpus"
-            given_input = f"{question}\n\nCompanies in scope: {chosen}.\nForms in scope: {', '.join(forms)}."
-        blocks = [given_input]
-        for ticker, name in names.items():
-            calls = [result for owners, result in evidence if ticker in owners and result["status"] == "completed"]
+            state["_set_step"] = set_step
+            fact_calls = _run_workflow_rounds(
+                state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
+            )
+            del state["_set_step"]
+            step = "select"
+            evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
+            del state["_tool_usage"]
+            evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
+            step = "answer"
+            names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
+            if suffix and not given:
+                chosen = ", ".join(f"{ticker} ({name})" for ticker, name in names.items())
+                chosen = f"{chosen} (chosen by the workflow from the question)" if chosen else "every company in the corpus"
+                given_input = f"{question}\n\nCompanies in scope: {chosen}.\nForms in scope: {', '.join(forms)}."
+            blocks = [given_input]
+            for ticker, name in names.items():
+                calls = [result for owners, result in evidence if ticker in owners and result["status"] == "completed"]
+                blocks.append("\n".join([
+                    f"Evidence for {name} ({ticker}):",
+                    *(f"call {number}: {item['name']} {item['arguments']}\n{item['output']}"
+                      for number, item in enumerate(calls, 1)),
+                ]))
+            missing = [f"{row['ticker']}: {row['topic'] or row['metric']}" for row in state["unmet"]]
             blocks.append("\n".join([
-                f"Evidence for {name} ({ticker}):",
-                *(f"call {number}: {item['name']} {item['arguments']}\n{item['output']}"
-                  for number, item in enumerate(calls, 1)),
+                "Not found in the filings searched (say so; do not fill these):", *(missing or ["(none)"]),
             ]))
-        missing = [f"{row['ticker']}: {row['topic'] or row['metric']}" for row in state["unmet"]]
-        blocks.append("\n".join([
-            "Not found in the filings searched (say so; do not fill these):", *(missing or ["(none)"]),
-        ]))
 
-        inner_request = request.copy()
-        del inner_request["tools"]
-        inner_request["input"] = "\n\n".join(blocks)
-        state["seconds"] = clock() - started
-        response = self.inner.create_response(inner_request)
-        messages = [
-            item for item in response["output"]
-            if isinstance(item, dict) and item.get("type") == "message"
-        ]
-        return {"output": [*(result for _, result in evidence), *messages],
-                "usage": response.get("usage"), "workflow": state}
+            inner_request = request.copy()
+            del inner_request["tools"]
+            inner_request["input"] = "\n\n".join(blocks)
+            state["seconds"] = clock() - started
+            if state["stop"] is not None:
+                state["stop"]["answer_sent"] = True
+            step = None  # The answering provider reports its own transport errors.
+            response = self.inner.create_response(inner_request)
+            step = "answer"
+            messages = [
+                item for item in response["output"]
+                if isinstance(item, dict) and item.get("type") == "message"
+            ]
+            return {"output": [*(result for _, result in evidence), *messages],
+                    "usage": response.get("usage"), "workflow": state}
+        except Exception as error:
+            if step is not None:
+                self._last_error = f"workflow {step}: {type(error).__name__}: {error}"[:300]
+            raise

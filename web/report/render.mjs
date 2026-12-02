@@ -138,8 +138,10 @@ function renderLookup(record) {
 function renderNotFound(record) {
   return record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
-      const { reason, subject, wording, need } = entry;
-      const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
+      const { reason, subject, wording, need, cited } = entry;
+      const message = cited !== true && Object.hasOwn(notFoundWordings, reason)
+        ? notFoundWordings[reason]
+        : (wording ?? reason);
       return `<li>${escape(subject)}: ${escape(message)}${need == null ? "" : ` ${escape(need)}`}</li>`;
     }).join("")}</ul></section>`
     : "";
@@ -331,6 +333,8 @@ export function lineageRows(record) {
 
     const form = scopeLabel(record.scope.forms);
     const scopeCompany = scopeLabel(record.scope.tickers);
+    const askMode = record.settings?.ask_mode;
+    const useQuotationCompany = record.workflow != null || askMode === "workflow" || askMode === "loop";
     const companies = Object.create(null);
     for (const { rendered } of cited) {
       if (rendered.kind === "fact") companies[rendered.accession] ??= rendered.company;
@@ -367,6 +371,9 @@ export function lineageRows(record) {
       const figure = isFact || isCalc ? rendered : {};
       const fact = isFact ? rendered : {};
       const quote = rendered.kind === "text" ? rendered : {};
+      const quoteCompany = useQuotationCompany && typeof quote.company === "string" && quote.company !== ""
+        ? quote.company
+        : companies[rendered.accession] ?? scopeCompany;
       const handle = start !== null && end !== null
         ? ref.replace(/@[^@]*$/, `@${start}-${end}`)
         : ref;
@@ -380,7 +387,7 @@ export function lineageRows(record) {
         claim,
         handle,
         kind: isCalc ? "computed figure" : isFact ? "tagged fact" : "text",
-        company: isFact || isCalc ? figure.company ?? "" : companies[rendered.accession] ?? scopeCompany,
+        company: isFact || isCalc ? figure.company ?? "" : quoteCompany,
         form,
         filed: rendered.filed ?? "",
         accession: rendered.accession ?? "",
@@ -597,7 +604,7 @@ function passageHeadingSuffix(workflow, ledger, ticker) {
   const batches = [];
   for (const { actions, judged } of workflow.rounds ?? []) {
     for (const { need, tool, arguments: args, sequence } of actions) {
-      if (need === null || tool !== "search_text" || args.tickers.length !== 1
+      if (need === null || tool !== "search_text" || args?.tickers?.length !== 1
         || args.tickers[0] !== ticker || sequence === null) continue;
       const call = ledger.find((entry) => entry.sequence === sequence);
       gathered += call?.handles.length ?? 0;
@@ -610,7 +617,13 @@ function passageHeadingSuffix(workflow, ledger, ticker) {
   }
 
   if (batches.length && batches.every(({ status }) => status === "unscored")) {
-    return " · judged: no (the judge's reply could not be read)";
+    let reason = "the judge's reply could not be read";
+    if (batches.some((batch) => batch.reason === "bounds")) {
+      reason = "the judge's cost or time bound was reached";
+    } else if (batches.every(({ model }) => model === "none")) {
+      reason = "no judge was configured";
+    }
+    return ` · ${gathered} passages gathered, relevance not judged (${escape(reason)})`;
   }
   return ` · ${gathered} passages gathered, ${relevant} judged relevant`;
 }
@@ -727,6 +740,80 @@ function reportCompanyScope(record) {
   return { companies: chosen };
 }
 
+function renderWorkflowStop(stop) {
+  if (stop === null || typeof stop !== "object" || Array.isArray(stop)) return "";
+  const ending = stop.answer_sent === false
+    ? "No answering request was made."
+    : "The answer uses what was gathered before the stop.";
+  return `<p class="workflow-stop">The workflow stopped early, at ${escape(stop.step)}: ${escape(stop.detail)} ${ending}</p>`;
+}
+
+const workflowVerdicts = {
+  enough: "enough evidence",
+  gather_more: "more evidence needed",
+  cannot_answer: "the question cannot be answered from these filings",
+};
+
+const workflowNeedStates = {
+  partly: "partly covered",
+  not_met: "not covered",
+  not_judged: "not judged",
+};
+
+function workflowNextWords(next) {
+  switch (next?.action) {
+    case "search": return `asked to search again for "${next.value}"`;
+    case "other_period": return `asked to try the period ${next.value}`;
+    case "other_form": return `asked to try the form ${next.value}`;
+    case "give_up": return next.value ? `asked to give up (${next.value})` : "asked to give up";
+    default: return "no further action asked for";
+  }
+}
+
+function renderWorkflowRound({ n, actions, enough }, items) {
+  const { verdict, status, reason, needs } = enough;
+  const words = Object.hasOwn(workflowVerdicts, verdict) ? workflowVerdicts[verdict]
+    : `no verdict (the sufficiency step ${status}${reason ? `: ${reason}` : ""})`;
+  const tickers = (actions ?? []).flatMap(({ arguments: args }) => args?.tickers ?? [])
+    .filter((ticker, index, all) => all.indexOf(ticker) === index);
+  const rows = (needs ?? []).filter(({ state }) => Object.hasOwn(workflowNeedStates, state))
+    .map(({ id, state, next }) => {
+      const item = items.find((need) => need.id === id);
+      const label = item ? [item.company, item.topic ?? item.metric].filter((part) => part).join(" ") : id;
+      return `<li>${escape(`${label}: ${workflowNeedStates[state]}; ${workflowNextWords(next)}.`)}</li>`;
+    }).join("");
+  const searched = tickers.length ? tickers.join(", ") : "nothing";
+  return `<li>${escape(`Round ${n}: ${words}. Searched: ${searched}.`)}${rows ? `<ul>${rows}</ul>` : ""}</li>`;
+}
+
+const workflowStoppedReasons = {
+  nothing_new: "another search found nothing new",
+  enough_unscored: "the sufficiency step gave no usable reply",
+  cannot_answer: "the sufficiency step judged that the question cannot be answered from these filings",
+  no_companies: "no companies were found to search",
+};
+
+function renderWorkflowStopped(workflow) {
+  const { stop, stopped } = workflow;
+  if (stop || !stopped || stopped === "enough") return "";
+  let words = `The workflow stopped (${stopped}).`;
+  if (stopped === "bounds") {
+    const limit = workflow.settings?.bounds?.rounds;
+    words = `The workflow stopped because the ${limit == null ? "round limit" : `limit of ${limit} rounds`} was reached.`;
+  } else if (Object.hasOwn(workflowStoppedReasons, stopped)) {
+    words = `The workflow stopped because ${workflowStoppedReasons[stopped]}.`;
+  }
+  return `<p class="workflow-stopped">${escape(words)}</p>`;
+}
+
+function renderWorkflowRounds(workflow) {
+  const rounds = (workflow?.rounds ?? []).filter(({ enough }) => enough != null);
+  if (!rounds.length) return "";
+  const items = workflow.needs?.items ?? [];
+  const rows = rounds.map((round) => renderWorkflowRound(round, items)).join("");
+  return `<section class="workflow-rounds"><ul>${rows}</ul></section>` + renderWorkflowStopped(workflow);
+}
+
 export function renderBody(record) {
   const legacy = renderReport(record);
   if (legacy.startsWith('<p class="error">')) return legacy;
@@ -742,9 +829,11 @@ export function renderBody(record) {
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
       + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
+    const workflowStop = renderWorkflowStop(record.workflow?.stop);
+    const workflowRounds = renderWorkflowRounds(record.workflow);
     const lookup = renderLookup(record);
     if (failed) {
-      return `<article class="report">${header}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      return `<article class="report">${header}${workflowStop}${workflowRounds}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
     }
 
     const count = record.rejected.length;
@@ -752,7 +841,7 @@ export function renderBody(record) {
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
-    return `<article class="report">${header}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+    return `<article class="report">${header}${workflowStop}${workflowRounds}${answer}${renderFigures(record)}${renderUnavailable(record)}`
       + `${renderNotFound(record)}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;
