@@ -329,3 +329,25 @@ def find(table, text, limit=8) -> list:
         _company_item(table, companies[hit["ticker"], hit["name"]], hit["ticker"], "nearest")
         for hit in result["nearest"][:limit]
     ]
+
+
+def spelling_names(table, resolution) -> dict:
+    known = {
+        word
+        for alias in table.aliases["names"]
+        for word in re.findall(r"[a-z]{6,}", normalise(alias))
+    }
+    words_by_ticker = {}
+    for company in table.companies:
+        words = {
+            word
+            for name in (company["name"], *company["names"], *company["former_names"])
+            for word in re.findall(r"[a-z]{6,}", normalise(name))
+        }
+        known.update(words)
+        for ticker in company["tickers"]:
+            words_by_ticker.setdefault(ticker, words)
+
+    resolved_tickers = {item["ticker"] for item in (resolution or {}).get("companies", ())}
+    scope = {ticker: sorted(words_by_ticker[ticker]) for ticker in sorted(resolved_tickers & words_by_ticker.keys())}
+    return {"scope": scope, "known": sorted(known)}
