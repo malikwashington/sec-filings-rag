@@ -410,7 +410,7 @@ export function lineageRows(record) {
           return `${role} ${metric} ${detail}`;
         }).join("; ") : "",
         question_id: record.question_id ?? "",
-        document_sha256: source ? source.document_sha256 ?? "" : unrecorded,
+        document_sha256: source ? source.document_canonical_sha256 ?? "" : unrecorded,
         fetched_at: source ? source.fetched_at ?? "" : unrecorded,
         extraction_sha256: source ? source.extraction_sha256 ?? "" : unrecorded,
         setup_fingerprint: setupFingerprint,
