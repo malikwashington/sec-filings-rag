@@ -55,7 +55,7 @@ sleep 3
 
 What you should see:
 
-- `load` prints a JSON report that ends with the store's SHA-256: 2 filings, 519 passages, 2,142 facts and 16 conflicts. It refuses any folder without a passing checker run in `audit/`, so the pins and the run log are copied first.
+- `load` prints a JSON report that includes the store's SHA-256: 2 filings, 519 passages, 2,142 facts and 16 conflicts. It refuses any folder without a passing checker run in `audit/`, so the pins and the run log are copied first.
 - `search` prints three passages from the fiscal 2025 10-K, each with its handle (`S-<accession>/<block>@<start>-<end>`).
 - `ask` prints `{"outcome":"partial",...,"status":"ok"}`. The third claim typed "216 billion dollars", so the check rejected it. The first claim shows revenue of 215,938 million USD, taken from the store with its printed label and location.
 - http://127.0.0.1:8792/ shows the report: the question, the kept claims, "Figures cited", and "Filings cited" with sec.gov links. It also shows the data lineage table and buttons to download the report, the lineage CSV and the lineage graph. On this small store the lineage section says the filings cannot be checked by digest, because the fixture has no source-digest file.
@@ -75,7 +75,7 @@ export FILINGQA_TOKEN=$(openssl rand -hex 24)
   --mode vector --collapse near --drop-names --read-period --ledger run/ledger.sqlite --port 8765
 ```
 
-The tool server listens on 127.0.0.1 only. It prints one JSON line with its search settings and the index fingerprint, and answers 401 to any request without the token. The first start takes about 10 to 20 seconds while it fingerprints the store.
+The tool server listens on 127.0.0.1 unless `--host` says otherwise. It prints one JSON line with its search settings and the index fingerprint, and answers 401 to any request without the token. The first start takes about 10 to 20 seconds while it fingerprints the store.
 
 Ask a question from a second shell that has the same keys and token:
 
