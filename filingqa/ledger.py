@@ -467,7 +467,10 @@ class Ledger:
             if entry["handles"] is not None:
                 entry["handles"] = json.loads(entry["handles"])
             if entry["server_setup"] is not None:
-                entry["server_setup"] = json.loads(entry["server_setup"])
+                try:
+                    entry["server_setup"] = json.loads(entry["server_setup"])
+                except (ValueError, TypeError, RecursionError):
+                    entry["server_setup"] = None
         return entries
 
     def reserve_submission(self, submission_id: str, question: str, scope: Scope,
