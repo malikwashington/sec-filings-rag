@@ -64,6 +64,7 @@ class Bounds:
 
 def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> dict:
     candidate_searches = 0
+    sizing_calls = 0
     if scope_tickers:
         company_count = len(scope_tickers)
     else:
@@ -76,12 +77,13 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             })
             if company_count > bounds.companies:
                 candidate_searches = bounds.candidate_searches
+                sizing_calls = company_count
         else:
             company_count = bounds.companies
             candidate_searches = bounds.candidate_searches
 
     company_count = min(company_count, bounds.companies)
-    max_tool_calls = candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    max_tool_calls = sizing_calls + candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
     return {
         "companies": company_count,
         "candidate_searches": candidate_searches,
@@ -251,48 +253,82 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
 
 
 def largest_by_revenue(state, tool, members, limit) -> dict:
-    action = {
-        "need": None,
-        "tool": "get_facts",
-        "arguments": {"tickers": members[:20], "metric": "revenue", "span": "year"},
-    }
+    actions = [
+        {"need": None, "tool": "get_facts",
+         "arguments": {"tickers": [ticker], "metric": "revenue", "span": "year"}}
+        for ticker in members
+    ]
     sequence = _last_sequence(state)
-    _, result = standin.run_calls(tool, [action])
-    _count_tool_result(state, result)
-    if not state["rounds"]:
-        state["rounds"].append({"n": 1, "actions": [], "judged": []})
-    state["rounds"][0]["actions"].append({**action, "sequence": _call_sequence(result, sequence)})
-
     latest = {}
-    if result["status"] == "completed":
-        for item in json.loads(result["output"])["items"]:
-            if item["kind"] != "evidence":
-                continue
-            ticker = item["ticker"]
-            period_end = item["period_end"]
-            value = item["value"]
-            rank = (period_end, Decimal(value))
-            if ticker not in latest or rank > latest[ticker][:2]:
-                latest[ticker] = (*rank, value)
+    missing = {}
+    failed = False
+    if actions:
+        _, *results = standin.run_calls(tool, actions)
+        if not state["rounds"]:
+            state["rounds"].append({"n": 1, "actions": [], "judged": []})
     else:
-        code = result["error"]["code"]
-        state["stop"] = {
-            "step": "candidates", "cause": "tool_error", "tool": "get_facts",
-            "sequence": sequence + 1, "calls": 1, "chars": len(result["output"] or ""),
-            "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
-        }
+        results = []
 
-    measured = sorted(ticker for ticker in members if ticker in latest)
+    for ticker, action, result in zip(members, actions, results, strict=True):
+        _count_tool_result(state, result)
+        call_sequence = _call_sequence(result, sequence)
+        state["rounds"][0]["actions"].append({**action, "sequence": call_sequence})
+        next_sequence = sequence + 1
+        if call_sequence is not None:
+            sequence = call_sequence
+
+        if result["status"] != "completed":
+            missing[ticker] = "tool_error"
+            if not failed:
+                code = result["error"]["code"]
+                state["stop"] = {
+                    "step": "candidates", "cause": "tool_error", "tool": "get_facts",
+                    "sequence": next_sequence, "calls": 1, "chars": len(result["output"] or ""),
+                    "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
+                }
+                failed = True
+            continue
+
+        payload = json.loads(result["output"])
+        stop = _result_stop(action["tool"], result, payload)
+        if stop is not None:
+            cause, detail = stop
+            _record_stop(state, "candidates", cause, action["tool"], call_sequence, detail)
+        if payload["left_out"] is not None:
+            missing[ticker] = "truncated"
+            continue
+        evidence = (
+            (item["period_end"], Decimal(item["value"]), item["value"])
+            for item in payload["items"] if item["kind"] == "evidence"
+        )
+        best = max(evidence, key=lambda row: row[:2], default=None)
+        if best is None:
+            missing[ticker] = "no_value"
+        else:
+            latest[ticker] = best
+
+    if latest:
+        newest = date.fromisoformat(max(row[0] for row in latest.values()))
+        if newest.year > 2:
+            day = 28 if (newest.month, newest.day) == (2, 29) else newest.day
+            cutoff = newest.replace(year=newest.year - 2, day=day).isoformat()
+            for ticker in latest.copy():
+                if latest[ticker][0] < cutoff:
+                    missing[ticker] = "stale"
+                    del latest[ticker]
+
+    measured = sorted(latest)
     measured.sort(key=lambda ticker: latest[ticker][1], reverse=True)
     ranked = [
         {"ticker": ticker, "revenue": latest[ticker][2], "period_end": latest[ticker][0]}
         for ticker in measured
     ]
-    ranked.extend(
-        {"ticker": ticker, "revenue": None, "period_end": None}
-        for ticker in sorted(ticker for ticker in members if ticker not in latest)
-    )
-    return {"measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:]}
+    missing_tickers = sorted(missing)
+    ranked.extend({"ticker": ticker, "revenue": None, "period_end": None} for ticker in missing_tickers)
+    return {
+        "measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:],
+        "missing": [{"ticker": ticker, "why": missing[ticker]} for ticker in missing_tickers],
+    }
 
 
 def _gather_scope(scope, needs, resolution, table):
@@ -859,6 +895,35 @@ def _sufficiency_by_company(state, evidence, rounds_left=0, fallback_topic=""):
     return rows
 
 
+def _apply_rejected_passage_sufficiency(state, enough, evidence, rounds_left):
+    if enough["status"] != "scored":
+        return set()
+    passages = {need["id"]: need for need in state["needs"]["items"] if need["kind"] == "passage"}
+    overridden = set()
+    for row in enough["needs"]:
+        need_id = row["id"]
+        need = passages.get(need_id)
+        if need is None:
+            continue
+        for ticker in _need_targets(state, need):
+            grades = [item.get("grade") for item in evidence[need_id] if item["ticker"] == ticker]
+            if grades and all(grade == "not relevant" for grade in grades):
+                break
+        else:
+            continue
+        if row["state"] == "met":
+            overridden.add(need_id)
+        row["state"] = "not_met"
+        if rounds_left and row["next"] is None and need["topic"] is not None:
+            query = model_steps.refetch_query(need["topic"])
+            if not model_steps._already_searched(query, need_id, evidence):
+                row["next"] = {"action": "search", "value": query}
+    if enough["verdict"] == "enough" and overridden:
+        enough["verdict"] = "gather_more"
+        enough["overridden"] = enough["verdict"] != enough["model_verdict"]
+    return overridden
+
+
 def _retry_actions(state, enough, evidence, bounds, company_rows=None):
     needs = {need["id"]: need for need in state["needs"]["items"]}
     retries = {}
@@ -922,6 +987,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     fact_calls = []
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
     seen = set()
+    retried_rejected_need = False
     limit = min(bounds.rounds, 2)
     model = state["settings"]["enough_model"]
     use_model = bool(model and model != "none")
@@ -936,28 +1002,35 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         evidence["actions"].extend(round_state["actions"])
         new_handles = set()
         for need_id, item in _round_evidence(
-            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=not use_model,
+            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=True,
         ):
             evidence[need_id].append(item)
-            if item.get("handle"):
+            if item.get("handle") and (not use_model or item.get("grade") != "not relevant"):
                 new_handles.add(item["handle"])
 
         set_step("enough")
         round_no = round_state["n"]
         rounds_left = max(0, limit - round_no)
-        estimate = (_enough_estimate(model, question, needs, evidence, round_no, rounds_left, rubric)
-                    if use_model else 0)
+        estimate = 0
+        if use_model:
+            model_evidence = {**evidence, **{
+                need["id"]: [item for item in evidence[need["id"]] if item.get("grade") != "not relevant"]
+                for need in needs
+            }}
+            estimate = _enough_estimate(model, question, needs, model_evidence, round_no, rounds_left, rubric)
         cost = Decimal(state["cost_usd"])
         ceiling = Decimal(bounds.cost_usd)
         expired = clock() - started >= bounds.seconds
         if expired or cost + estimate > ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
         company_rows = None
+        rejected_needs = set()
         if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
         elif use_model and not state.get("_gather_stopped"):
-            enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
+            enough = model_steps.enough(helpers, model, question, needs, model_evidence, round_no, rounds_left, rubric)
+            rejected_needs = _apply_rejected_passage_sufficiency(state, enough, evidence, rounds_left)
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
         else:
@@ -982,6 +1055,9 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
             break
+        if retried_rejected_need and not new_handles - seen:
+            state["stopped"] = "nothing_new"
+            break
         expired = clock() - started >= bounds.seconds
         if expired or cost >= ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
@@ -989,11 +1065,14 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if not rounds_left:
             state["stopped"] = "bounds"
             break
-        if not new_handles - seen:
+        if not new_handles - seen and not rejected_needs:
             state["stopped"] = "nothing_new"
             break
         actions = _retry_actions(state, enough, evidence, bounds, company_rows)
-        if not actions:
+        retried_rejected_need = any(
+            action["need"] in rejected_needs and action["tool"] == "search_text" for action in actions
+        )
+        if not actions or (not new_handles - seen and not retried_rejected_need):
             state["stopped"] = "nothing_new"
             break
         seen.update(new_handles)
@@ -1089,6 +1168,8 @@ class WorkflowProvider:
 
             state = new_state(question, given, forms)
             settings = state["settings"]
+            if "helpers" in self.settings:
+                settings["helpers"] = self.settings["helpers"].copy()
             bounds = self.settings.get("bounds", {})
             if not isinstance(bounds, Bounds):
                 bounds = replace(Bounds(), **bounds)

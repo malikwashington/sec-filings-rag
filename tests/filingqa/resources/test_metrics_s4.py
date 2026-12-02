@@ -252,6 +252,7 @@ MEANING = {
                 r"\bshare based (payment|plans)\b",
                 r"\bnon ?cash compensation\b",
                 r"^(total )?compensation (expense|cost)s?$",
+                r"\b(stock|share|equity) incentive plans?\b",
             ],
             "reject": [
                 r"\b(tax benefit|unrecognized|after tax|excluding|capitalized$)\b",

@@ -189,6 +189,31 @@ _STATEMENT_TITLES = {
     "cash_flow": re.compile(r"\bstatements? of cash flows?$", re.I),
 }
 _TRAILING_UNIT_NOTE = re.compile(r"\s*\([^()]{0,58}\)$")
+_CAPTION_QUALIFIER = re.compile(r"\b(?:reconciliation|supplemental)\b", re.I)
+_PERIOD_CAPTION_SUBJECT = re.compile(r"\b(?:segment information|selected figures)\b", re.I)
+_CAPTION_DATE = (
+    r"(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+    r" [0-9]{1,2}|[0-9]+(?:-[0-9]{2}-[0-9]{2})?)"
+)
+_TRAILING_PERIOD = re.compile(
+    r" for the (?:fiscal )?(?:years?|quarters?|periods?|(?:three|six|nine|twelve|[0-9]+) months)"
+    rf" ended {_CAPTION_DATE}(?:(?:, (?:and )?| and | ){_CAPTION_DATE})*,?$",
+    re.I,
+)
+
+
+def _caption_title(caption, *, prose=False):
+    if _CAPTION_QUALIFIER.search(caption):
+        return ""
+    without_note = _TRAILING_UNIT_NOTE.sub("", caption.rstrip())
+    title = " ".join(without_note.split())
+    period = _TRAILING_PERIOD.search(title)
+    if period:
+        prefix = title[:period.start()]
+        if _PERIOD_CAPTION_SUBJECT.search(prefix):
+            return ""
+        return prefix
+    return title if prose else " ".join(caption.split())
 
 
 def statements_of(db, accession, block) -> set:
@@ -217,7 +242,7 @@ def statements_of(db, accession, block) -> set:
         (accession, block - 3, block - 1),
     ).fetchone()
     if prose is not None:
-        captions.append(_TRAILING_UNIT_NOTE.sub("", prose[0].rstrip()))
+        captions.append(_caption_title(prose[0], prose=True))
 
     rows = {}
     for row, text in db.execute(
@@ -227,10 +252,10 @@ def statements_of(db, accession, block) -> set:
         (accession, block),
     ):
         rows.setdefault(row, []).append(text)
-    captions.extend(" ".join(cells) for cells in rows.values())
+    captions.extend(_caption_title(" ".join(cells)) for cells in rows.values())
     statements.update(
         statement for statement, title in _STATEMENT_TITLES.items()
-        if any(title.search(" ".join(caption.split())) for caption in captions)
+        if any(title.search(caption) for caption in captions)
     )
     return statements
 

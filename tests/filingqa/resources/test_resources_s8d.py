@@ -1,6 +1,7 @@
 """WJ3 covers the shipped workflow schemas and the enough step's reply handling."""
 
 import json
+import tempfile
 import unittest
 from argparse import Namespace
 from hashlib import sha256
@@ -90,8 +91,9 @@ class WorkflowSchemaTests(unittest.TestCase):
 
     def test_rubric_text_digests(self):
         """DELIBERATE PIN. The schema revision preserves all three prompt digests."""
-        args = Namespace(needs_model=None, judge_model=None, enough_model=None, judge_candidates=None)
-        with patch.object(cli.os, "environ", {"ANTHROPIC_API_KEY": "test-key"}):
+        with tempfile.TemporaryDirectory() as records, patch.object(cli.os, "environ", {"ANTHROPIC_API_KEY": "test-key"}):
+            args = Namespace(needs_model=None, judge_model=None, enough_model=None, judge_candidates=None,
+                             no_helpers=False, helper_daily_limit="20", records=Path(records))
             _, _, setup = cli._workflow_options(args, helper_call=None)
         self.assertEqual(setup["rubric_sha256"], {
             "needs": "9f344354ae074cb8cd1b797ab1c5fce7c379ac2b3fa33deae654b203e39ad76d",

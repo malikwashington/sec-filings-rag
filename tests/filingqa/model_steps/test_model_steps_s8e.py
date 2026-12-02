@@ -129,7 +129,6 @@ class NeedsPeriodTests(s8.StepCase):
         question = "How did KeyCorp's sales and capex change in fiscal 2024?"
         with mock.patch.object(self.api.companies, "load", return_value=self.table):
             expected = self.api.code_needs(question, ["KEY"], s8.METRICS)
-            self.assertTrue(expected)
             for status, reason in (("unscored", "invalid JSON"), ("failed", "HTTP 503")):
                 with self.subTest(status=status):
                     client = s8.Client(status=status, reason=reason)
@@ -138,8 +137,11 @@ class NeedsPeriodTests(s8.StepCase):
                     self.check_call(client, "needs")
                     self.check_result(result, "items dropped proposed unknown_metrics scope_hint", status)
                     self.assertEqual(result["items"], expected)
-                    self.assertEqual([item["period"] for item in result["items"]],
-                                     [read_period(question)] * len(expected))
+                    self.assertCountEqual([(item["kind"], item["metric"], item["period"])
+                                           for item in result["items"]], [
+                        ("passage", None, "FY2024"), ("fact", "revenue", "FY2024"),
+                        ("fact", "capex", "FY2024"),
+                    ])
                     self.assertEqual(result["dropped"], [])
 
 

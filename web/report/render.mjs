@@ -10,6 +10,20 @@ export function escape(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => entities[character]);
 }
 
+function renderClaimNotes(findings) {
+  if (!Array.isArray(findings)) return "";
+
+  let notes = "";
+  for (const finding of findings) {
+    if (finding === null || typeof finding !== "object" || Array.isArray(finding)) continue;
+    const { kind, word, expected, ticker } = finding;
+    if (kind !== "name_spelling" || typeof word !== "string"
+      || typeof expected !== "string" || typeof ticker !== "string") continue;
+    notes += `<p class="claim-note">Spelling: "${escape(word)}" should read "${escape(expected)}".</p>`;
+  }
+  return notes;
+}
+
 export function renderFact(rendered) {
   const { display, scale, unit, company, metric, label, period_start, period_end, sec_url, location } = rendered;
   const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
@@ -103,7 +117,7 @@ function renderRecord(record) {
 
   const outcome = `<p>Outcome: ${escape(record.outcome)}</p>`;
   const sections = record.sections.map(({ kind, blocks }) => {
-    const claims = blocks.map(({ parts }) => {
+    const claims = blocks.map(({ parts, findings }) => {
       const content = parts.map(({ text, rendered }) => {
         if (text !== undefined) {
           return escape(text);
@@ -111,7 +125,7 @@ function renderRecord(record) {
         if (rendered.kind === "calc") return renderCalc(rendered);
         return rendered.kind === "fact" ? renderFact(rendered) : renderText(rendered);
       }).join("");
-      return `<p>${content}</p>`;
+      return `<p>${content}</p>${renderClaimNotes(findings)}`;
     }).join("");
     return `<section><h2>${sectionHeadings[kind]}</h2>${claims}</section>`;
   }).join("");
@@ -643,7 +657,7 @@ function renderAnswer(record, cited) {
   const across = [];
   let next = 0;
   const sections = record.sections.map(({ kind, blocks }) => {
-    const claims = blocks.map(({ parts }) => {
+    const claims = blocks.map(({ parts, findings }) => {
       let content = "";
       let paragraph = "";
       const claimCompanies = [];
@@ -668,7 +682,7 @@ function renderAnswer(record, cited) {
         }
       }
       if (paragraph) content += `<p>${paragraph}</p>`;
-      const claim = `<div class="claim">${content}</div>`;
+      const claim = `<div class="claim">${content}${renderClaimNotes(findings)}</div>`;
       if (grouped && kind !== "summary") {
         const group = kind !== "comparison" && claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
         group.push(claim);
@@ -738,10 +752,14 @@ function reportCompanyScope(record) {
     };
   }
   if (how === "sector_largest") {
-    const { kept, dropped, of } = scope.largest;
+    const { kept, dropped, of, missing } = scope.largest;
     const largest = kept.map(({ ticker }) => ticker).join(", ");
+    const sector = sectors.length ? labels : (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
+    const ranking = Array.isArray(missing) && missing.length
+      ? `, ranked by latest annual revenue; no revenue found for: ${missing.map(({ ticker }) => ticker).join(", ")}`
+      : " by latest annual revenue";
     return {
-      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${labels} by latest annual revenue)`,
+      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${sector}${ranking})`,
       notice: dropped.length ? `Not included: ${dropped.map(({ ticker }) => ticker).join(", ")}.` : "",
     };
   }
@@ -839,12 +857,20 @@ function renderWorkflowStopped(workflow) {
   return `<p class="workflow-stopped">${escape(words)}</p>`;
 }
 
-function renderWorkflowRounds(workflow) {
+function renderWorkflow(workflow) {
   const rounds = (workflow?.rounds ?? []).filter(({ enough }) => enough != null);
-  if (!rounds.length) return "";
+  const note = workflow?.settings?.helpers?.note;
+  const helpers = typeof note === "string" && note.length
+    ? `<p class="workflow-helpers">${escape(note)}</p>`
+    : "";
+  const stop = workflow?.stop;
+  const beforeRounds = stop ? helpers + renderWorkflowStop(stop) : "";
+  const afterRounds = stop ? "" : helpers;
+  if (!rounds.length) return beforeRounds + afterRounds;
   const items = workflow.needs?.items ?? [];
   const rows = rounds.map((round) => renderWorkflowRound(round, items)).join("");
-  return `<section class="workflow-rounds"><ul>${rows}</ul></section>` + renderWorkflowStopped(workflow);
+  return `${beforeRounds}<section class="workflow-rounds"><ul>${rows}</ul></section>`
+    + afterRounds + renderWorkflowStopped(workflow);
 }
 
 export function renderBody(record) {
@@ -862,11 +888,10 @@ export function renderBody(record) {
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
       + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
-    const workflowStop = renderWorkflowStop(record.workflow?.stop);
-    const workflowRounds = renderWorkflowRounds(record.workflow);
+    const workflow = renderWorkflow(record.workflow);
     const lookup = renderLookup(record);
     if (failed) {
-      return `<article class="report">${header}${workflowStop}${workflowRounds}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      return `<article class="report">${header}${workflow}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
     }
 
     const count = record.rejected.length;
@@ -874,7 +899,7 @@ export function renderBody(record) {
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
-    return `<article class="report">${header}${workflowStop}${workflowRounds}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+    return `<article class="report">${header}${workflow}${answer}${renderFigures(record)}${renderUnavailable(record)}`
       + `${renderNotFound(record)}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;

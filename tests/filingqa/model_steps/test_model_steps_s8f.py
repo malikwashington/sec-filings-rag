@@ -34,16 +34,19 @@ class EnoughCase(unittest.TestCase):
 
 class DerivedVerdictTests(EnoughCase):
     def test_model_enough_with_a_partly_row_becomes_gather_more(self):
+        """DELIBERATE PIN. A partly covered row matters in either position."""
         retry = s8.action("search", "Data Center demand outlook")
         needs = [s8.need(), s8.need("n2", topic=TOPIC)]
         rows = [s8.verdict_row("n1", "met"), s8.verdict_row("n2", "partly", retry)]
-        result = self.run_enough(rows, needs=needs, evidence={
-            "n2": [passage(1, "answers"), passage(2, "part")],
-        })
-        self.assertEqual(result["needs"], rows)
-        self.assertEqual(result["verdict"], "gather_more")
-        self.assertEqual(result["model_verdict"], "enough")
-        self.assertIs(result["overridden"], True)
+        for ordered, ordered_needs in ((rows, needs), (rows[::-1], needs[::-1])):
+            with self.subTest(first=ordered[0]["id"]):
+                result = self.run_enough(ordered, needs=ordered_needs, evidence={
+                    "n2": [passage(1, "answers"), passage(2, "part")],
+                })
+                self.assertEqual(result["needs"], ordered)
+                self.assertEqual(result["verdict"], "gather_more")
+                self.assertEqual(result["model_verdict"], "enough")
+                self.assertIs(result["overridden"], True)
 
     def test_all_rows_met_is_enough_and_not_overridden(self):
         proposed = s8.action("search", "another outlook")
@@ -77,6 +80,7 @@ class DerivedVerdictTests(EnoughCase):
         self.assertIs(result["overridden"], True)
 
     def test_model_cannot_answer_stands_unchanged(self):
+        """DELIBERATE PIN. The terminal verdict also stands on an all-met final round."""
         retry = s8.action("search", "Data Center demand outlook")
         result = self.run_enough([s8.verdict_row("n1", "partly", retry)], verdict="cannot_answer",
                                  evidence={"n1": [passage(1, "answers"), passage(2, "part")]})
@@ -85,6 +89,12 @@ class DerivedVerdictTests(EnoughCase):
         self.assertIn("model_verdict", result)
         self.assertEqual(result["model_verdict"], "cannot_answer")
         self.assertIs(result["overridden"], False)
+
+        met = s8.verdict_row("n1", "met")
+        final = self.run_enough([met], verdict="cannot_answer", rounds_left=0)
+        self.assertEqual(final["needs"], [met])
+        self.assertEqual((final["verdict"], final["model_verdict"]), ("cannot_answer", "cannot_answer"))
+        self.assertIs(final["overridden"], False)
 
     def test_unscored_reply_has_no_model_verdict_and_is_not_overridden(self):
         clients = [
@@ -106,10 +116,12 @@ class DerivedVerdictTests(EnoughCase):
 
 class WeakCompanyTests(EnoughCase):
     def test_zero_one_and_two_strong_items_straddle_the_refetch_threshold(self):
+        """DELIBERATE PIN. Two different passages can have the same strong grade."""
         cases = [
             ([passage(1, "related")], "not_met", s8.action("search", REFETCH), "gather_more"),
             ([passage(1, "part")], "not_met", s8.action("search", REFETCH), "gather_more"),
             ([passage(1, "answers"), passage(2, "part")], "met", None, "enough"),
+            ([passage(1, "part"), passage(2, "part")], "met", None, "enough"),
         ]
         for items, state, next_action, verdict in cases:
             with self.subTest(strong=sum(item["grade"] in ("answers", "part") for item in items)):
@@ -143,15 +155,19 @@ class WeakCompanyTests(EnoughCase):
                 self.assertEqual(result["verdict"], verdict)
 
     def test_each_company_need_is_not_met_when_one_of_two_companies_is_weak(self):
+        """DELIBERATE PIN. A weak company can appear anywhere in scope."""
         needs = [s8.need(company="each", topic=TOPIC)]
         evidence = {
             "scope": {"tickers": ["KEY", "RF"], "forms": list(s8.FORMS)},
             "n1": [passage(1, "part"), passage(2, "answers", "RF"), passage(3, "part", "RF"),
                    passage(4, "unscored", "RF")],
         }
-        result = self.run_enough([s8.verdict_row("n1", "met")], needs=needs, evidence=evidence)
-        self.assertEqual(result["needs"], [s8.verdict_row("n1", "not_met", s8.action("search", REFETCH))])
-        self.assertEqual(result["verdict"], "gather_more")
+        for tickers in (["KEY", "RF"], ["RF", "KEY"]):
+            with self.subTest(tickers=tickers):
+                evidence["scope"]["tickers"] = tickers
+                result = self.run_enough([s8.verdict_row("n1", "met")], needs=needs, evidence=evidence)
+                self.assertEqual(result["needs"], [s8.verdict_row("n1", "not_met", s8.action("search", REFETCH))])
+                self.assertEqual(result["verdict"], "gather_more")
 
     def test_each_company_only_checks_tickers_in_scope(self):
         """DELIBERATE PIN. Evidence about an out-of-scope ticker cannot downgrade the row."""
@@ -174,12 +190,20 @@ class WeakCompanyTests(EnoughCase):
 
 class RefetchActionTests(EnoughCase):
     def test_partly_row_without_a_valid_next_gets_the_code_refetch_query(self):
+        """DELIBERATE PIN. The generated search follows the topic of the need."""
         invalid = s8.verdict_row("n1", "partly", s8.action("search", "x"))
         result = self.run_enough([invalid], verdict="gather_more", evidence={
             "n1": [passage(1, "answers"), passage(2, "part")],
         })
         self.assertEqual(result["needs"], [s8.verdict_row("n1", "partly", s8.action("search", REFETCH))])
         self.assertEqual(result["dropped"], [invalid])
+
+        needs = [s8.need(company="KEY", topic="What are the primary risk factors facing?")]
+        other = self.run_enough([invalid], needs=needs,
+                                evidence={"n1": [passage(1, "answers"), passage(2, "part")]})
+        self.assertEqual(other["needs"], [
+            s8.verdict_row("n1", "partly", s8.action("search", "primary risk factors")),
+        ])
 
     def test_valid_model_next_is_kept_verbatim(self):
         """DELIBERATE PIN. Keep a valid model search."""

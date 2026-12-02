@@ -70,6 +70,7 @@ class NeedsRestrictionTests(NeedsCase):
                 self.assertEqual(result["dropped"], [])
 
     def test_even_a_single_need_has_its_own_copy_of_the_read_restriction(self):
+        """DELIBERATE PIN. Scored and generated needs own independent restrictions."""
         from filingqa import search
 
         parsed = {"form": "10-Q", "which": "latest"}
@@ -83,6 +84,8 @@ class NeedsRestrictionTests(NeedsCase):
             item, = items
             self.assertEqual(item.get("restriction"), parsed)
             self.assertIsNot(item["restriction"], parsed)
+        scored["items"][0]["restriction"]["form"] = "changed"
+        self.assertEqual(code[0]["restriction"]["form"], "10-Q")
 
     def test_unreadable_model_period_keeps_existing_drops_and_question_restriction(self):
         phrase = "latest annual report"

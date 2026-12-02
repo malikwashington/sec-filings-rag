@@ -56,45 +56,53 @@ function companies(record) {
   return decoded(companyHtml(record));
 }
 
-function notices(record) {
-  return [...headerHtml(record).matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
-    .map(match => match[1]).filter(html => decoded(html).startsWith('Not included:'));
+function headerText(record) {
+  return headerHtml(record).replace(/<!--[\s\S]*?-->|<\/?[a-z][^>]*>/gi, '');
 }
 
-function notice(record, prefix = 'Not included:') {
-  const found = [...headerHtml(record).matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
-    .map(match => match[1]).filter(html => decoded(html).startsWith(prefix));
-  assert.equal(found.length, 1, 'one scope notice');
-  return found[0];
+function assertNotice(record, expected = '', prefix = 'Not included:') {
+  const visible = decoded(headerText(record)).replace(/\s+/g, ' ');
+  assert.equal(visible.split(prefix).length - 1, expected ? 1 : 0, 'scope notice count');
+  if (expected) assert.ok(visible.includes(expected), expected);
+}
+
+function assertEscapedDelimiters(html) {
+  assert.doesNotMatch(html.replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, ''), /[<&"]/);
 }
 
 function assertEscapedText(html, expected) {
-  assert.doesNotMatch(html.replace(/&(?:[a-z]+|#\d+|#x[\da-f]+);/gi, ''), /[<&"]/);
+  assertEscapedDelimiters(html);
   assert.equal(decoded(html), expected);
 }
 
 describe('RN43 largest-by-revenue company scope', () => {
+  // DELIBERATE PIN. The saved largest selection supplies counts and names.
   test('eight kept of thirteen names the kept companies and every dropped company', () => {
     const kept = ['PFE', 'LLY', 'MRK', 'AZN', 'NVO', 'SNY', 'VRTX', 'REGN'];
     const dropped = ['JNJ', 'BMY', 'ABBV', 'AMGN', 'GILD'];
     const record = largestRecord(kept, dropped);
+    record.workflow.scope.tickers = ['OTHER'];
+    record.resolution.sectors[0].tickers = ['OTHER', 'ANOTHER'];
     assert.equal(companies(record),
       `${kept.join(', ')} (the 8 largest of 13 companies in Pharmaceuticals by latest annual revenue)`);
-    assert.equal(decoded(notice(record)), `Not included: ${dropped.join(', ')}.`);
+    assertNotice(record, `Not included: ${dropped.join(', ')}.`);
   });
 
   test('eight kept of nine has a one-ticker notice', () => {
     const kept = ['PFE', 'LLY', 'MRK', 'AZN', 'NVO', 'SNY', 'VRTX', 'REGN'];
     const record = largestRecord(kept, ['JNJ']);
+    record.workflow.scope.largest.missing = [{ ticker: 'JNJ', why: 'no_value' }];
     assert.equal(companies(record),
-      `${kept.join(', ')} (the 8 largest of 9 companies in Pharmaceuticals by latest annual revenue)`);
-    assert.equal(decoded(notice(record)), 'Not included: JNJ.');
+      `${kept.join(', ')} (the 8 largest of 9 companies in Pharmaceuticals, ranked by latest annual revenue; no revenue found for: JNJ)`);
+    assertNotice(record, 'Not included: JNJ.');
   });
 
   test('one kept company uses the designed singular selection form', () => {
     const record = largestRecord(['PFE'], ['JNJ'], ['Pharmaceuticals'], 2);
+    record.resolution.sectors = [];
+    record.workflow.needs = { proposed: { sectors: ['Pharmaceuticals'] } };
     assert.equal(companies(record), 'PFE (the 1 largest of 2 companies in Pharmaceuticals by latest annual revenue)');
-    assert.equal(decoded(notice(record)), 'Not included: JNJ.');
+    assertNotice(record, 'Not included: JNJ.');
   });
 
   test('an empty dropped list has no notice', () => {
@@ -102,7 +110,7 @@ describe('RN43 largest-by-revenue company scope', () => {
     const record = largestRecord(kept, [], ['Pharmaceuticals', 'Biotechnology'], 8);
     assert.equal(companies(record),
       `${kept.join(', ')} (the 8 largest of 8 companies in Pharmaceuticals, Biotechnology by latest annual revenue)`);
-    assert.deepEqual(notices(record), []);
+    assertNotice(record);
   });
 
   test('escapes hostile sector labels and kept and dropped tickers', () => {
@@ -111,21 +119,22 @@ describe('RN43 largest-by-revenue company scope', () => {
     const record = largestRecord([chosen], [dropped], [label]);
     assertEscapedText(companyHtml(record),
       `${chosen} (the 1 largest of 2 companies in ${label} by latest annual revenue)`);
-    assertEscapedText(notice(record), `Not included: ${dropped}.`);
+    assertNotice(record, `Not included: ${dropped}.`);
+    assertEscapedDelimiters(headerText(record));
   });
 
   // DELIBERATE PIN
   test('resolved scope keeps the named-company wording', () => {
     const record = market(['NVDA', 'AMD'], 'resolved');
     assert.equal(companies(record), 'NVDA, AMD (named in the question)');
-    assert.deepEqual(notices(record), []);
+    assertNotice(record);
   });
 
   // DELIBERATE PIN
   test('proposed scope keeps the needs-step wording', () => {
     const record = market(['NVDA', 'AMD'], 'proposed');
     assert.equal(companies(record), 'NVDA, AMD (proposed by the needs step)');
-    assert.deepEqual(notices(record), []);
+    assertNotice(record);
   });
 
   // DELIBERATE PIN
@@ -133,7 +142,7 @@ describe('RN43 largest-by-revenue company scope', () => {
     const record = market(['KEY', 'RF'], 'sector');
     record.resolution.sectors = [{ label: 'Regional Banks', text: 'regional banks', tickers: ['KEY', 'RF'] }];
     assert.equal(companies(record), 'KEY, RF (sector Regional Banks)');
-    assert.deepEqual(notices(record), []);
+    assertNotice(record);
   });
 
   // DELIBERATE PIN
@@ -143,7 +152,6 @@ describe('RN43 largest-by-revenue company scope', () => {
     record.resolution.sectors = [{ label: 'Semiconductors', text: 'semiconductors', tickers: members }];
     assert.equal(companies(record),
       'NVDA, AMD, MCHP (the 3 companies with most matches of 5 in Semiconductors)');
-    assert.equal(decoded(notice(record, '2 more companies')),
-      '2 more companies in this sector were not searched: MU, INTC.');
+    assertNotice(record, '2 more companies in this sector were not searched: MU, INTC.', '2 more companies');
   });
 });
