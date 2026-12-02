@@ -82,7 +82,8 @@ class WorkflowFilingTests(unittest.TestCase):
         self.ask.side_effect = during_ask
         if page:
             with patch.object(asker, "Asker", side_effect=lambda run, **kwargs: run), \
-                 patch.object(server_http, "build_app", autospec=True) as app, patch("uvicorn.run"):
+                 patch.object(server_http, "build_app", autospec=True) as app, \
+                 patch("filingqa.standin.run_calls", return_value=[]), patch("uvicorn.run"):
                 self.invoke(["serve-page", *self.live, "--port", "8080", "--mode", "workflow"])
                 app.call_args.kwargs["asker"](QUESTION, Scope((), ("10-K", "10-Q")), "submission")
         else:
@@ -105,7 +106,7 @@ class WorkflowFilingTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in settings.items() if k != "filings"}, {
             "needs_model": "claude-opus-5-5", "judge_model": "claude-opus-5-5",
             "enough_model": "claude-opus-5-5", "candidates": 7,
-            "helpers": {"on": True, "reason": "key", "daily_limit_usd": "20", "note": None},
+            "helpers": {"on": True, "reason": "key", "daily_limit_usd": None, "note": None},
             "bounds": {"candidate_searches": 3, "companies": 8, "cost_usd": "0.75",
                        "needs_per_company": 4, "per_company": 6, "rounds": 2, "seconds": 60},
             "budget": {"max_tool_calls": 4, "max_result_chars": 12345, "per_call": 32000,
