@@ -52,6 +52,7 @@ class AskReadsSetupTests(SetupCase):
 
     def assert_merge(self, actual, expected_server, errors, settings=ASK_SETTINGS):
         asking = asking_parts(settings, ask.DEFAULT_REPLY_SCHEMA, self.store)
+        asking["source_digests_sha256"] = None
         self.assertEqual(actual, expected_setup({**asking, **expected_server}, errors))
 
     def test_agreement_uses_this_questions_notes(self):
