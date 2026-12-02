@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from . import check, provenance, receipt, record, store
+from . import check, provenance, receipt, record, source_digest, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -142,6 +142,7 @@ def ask(
 
     question_id = None
     store_sha256 = None
+    source_digests = None
     request = None
     asker = None
     question_setup = None
@@ -159,7 +160,7 @@ def ask(
 
     def read_asker_parts(request):
         try:
-            return provenance.asker_parts(settings, request, store_sha256)
+            return provenance.asker_parts(settings, request, store_sha256, source_digests=source_digests)
         except Exception:
             return None
 
@@ -187,7 +188,7 @@ def ask(
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
             provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
-            setup=question_setup, fetch_times=None,
+            setup=question_setup, fetch_times=None, source_digests=source_digests,
         )
 
     def rebuild_after_persistence_error():
@@ -237,6 +238,14 @@ def ask(
             store_sha256 = fingerprint_store()
         except OSError:
             pass
+        try:
+            source_digests = source_digest.read_digests(store_path, store_sha256)
+        except Exception:
+            source_digests = {
+                "sha256": None,
+                "filings": None,
+                "reason": "the source digests file could not be read",
+            }
 
         question_id = "q-" + secrets.token_hex(6)
         key = secrets.token_hex(32)
