@@ -347,6 +347,8 @@ def code_enough(needs, evidence_by_need):
                 state = "met"
             elif "related" in grades:
                 state = "partly"
+            elif "unscored" in grades:
+                state = "not_judged"
         elif any(item.get("value") is not None for item in items):
             state = "met"
         rows.append({"id": need_id, "state": state, "next": None})
