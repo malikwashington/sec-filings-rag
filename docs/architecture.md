@@ -15,7 +15,7 @@ One rule decides most of the layout: the model never types a figure, a quotation
 | Extract | `scripts/extract_filing.py` | Turns a filing's main page into prose blocks, tables (every row and cell in page order, with spans) and tagged XBRL figures with their contexts and units |
 | Check | `scripts/check_extraction.py`, `scripts/page_truth.py` | Reads each page again with an independent reader that shares no code with the extractor, and compares the two by the digest of one canonical form. The accepted readings are pinned in `audit/page_readings.jsonl` |
 | Store | `filingqa load` (`filingqa/store.py`) | One SQLite file, opened read-only: tables `filing`, `block`, `row`, `cell`, `figure`, `unit`, `fact`, `fact_figure`, `passage`, `passage_fts` (FTS5 keyword index), `company`, `meta`. 4,507 filings of 228 companies, 13 GB |
-| Vector index | `filingqa index` (`filingqa/index.py`, `embed.py`) | A binary file, not SQLite: `voyage-4-large` vectors (1,024 dimensions, 16-bit floats) for 919,557 prose passages, 1.9 GB, each stored with its `passage_id` and accession and no text. The header records the fingerprint of the store it was built from |
+| Vector index | `filingqa index` (`filingqa/index.py`, `embed.py`) | A binary file, not SQLite: Voyage `voyage-4-large` vectors, made through the Voyage API (1,024 dimensions, 16-bit floats) for 919,557 prose passages, 1.9 GB, each stored with its `passage_id` and accession and no text. The header records the fingerprint of the store it was built from |
 | Company table | `filingqa/resources/companies.json` (built by `scripts/build_companies.py`), `company_aliases.json` (kept by hand) | Names, former names, share classes, ticker forms and sector labels, so a question can name "Google" or "major pharmaceutical companies" and get tickers |
 | Metrics layer | `filingqa/resources/metrics.json`, `facts.py`, `calc.py`, `meaning.py` | 12 metrics read from tagged figures: `revenue`, `net_income`, `operating_income`, `operating_cash_flow`, `capex`, `income_tax`, `depreciation_amortization`, `interest_expense`, `stock_compensation`, `cash`, `total_assets`, `equity`. 5 computed by code from them, in exact decimals and from one filing: `ebitda` (operating income + D&A), `ebitda_margin` ((operating income + D&A) / revenue), `operating_margin` (operating income / revenue), `free_cash_flow` (operating cash flow - capex), `revenue_growth` ((this year - prior year) / prior year). Each tagged metric is a list of candidate tags with a choosing rule, plus a label rule the printed row label must pass |
 | Tool server | `filingqa serve-mcp` (`server_mcp.py`, `tools.py`) | MCP over HTTP. Every call needs the bearer token and a per-question key. `search_text(query, tickers?, k?, chars?)` returns `S-` passage excerpts; `get_facts(tickers, metric, span, period_end?)` returns `F-` reported or `C-` computed figures, or a status saying why there is none; `select_evidence(handles)` returns exact copies of `S-` items already served to this question, read back from the ledger |
@@ -34,7 +34,7 @@ flowchart TB
     fetch --> extract[extract_filing.py]
     extract -->|extraction JSON| check[check_extraction.py<br/>independent page reader]
     check -->|a passed run only| store[(store.sqlite<br/>passages, cells, facts)]
-    store -->|passage text| index[(vector index<br/>voyage-4-large)]
+    store -->|passage text| index[(vector index<br/>Voyage voyage-4-large)]
   end
 
   subgraph serve["2. Serve evidence"]
@@ -51,8 +51,8 @@ flowchart TB
   subgraph answer["3. Answer one question"]
     q[question] --> wf[workflow, run by code<br/>resolve, needs, gather, judge,<br/>enough, loop, select]
     companies[company table] -->|tickers| wf
-    wf <-->|candidates / grades, verdicts| helper{{helper model<br/>Claude Opus 5.5}}
-    wf -->|question + selected evidence| model{{answering model<br/>one request, gpt-6.2-sol}}
+    wf <-->|candidates / grades, verdicts| helper{{helper model<br/>Anthropic Claude Opus 5.5}}
+    wf -->|question + selected evidence| model{{answering model<br/>OpenAI gpt-6.2-sol, one request}}
     model -->|reply: prose + handles| checks[answer checks]
     checks -->|claims kept and rejected| record[(record JSON)]
     record --> page[report page<br/>citations, sec.gov links, lineage]
@@ -120,7 +120,7 @@ D-numbers refer to the project's decision log, which is kept outside this reposi
 
 The two do different jobs, and neither can do the other's.
 
-The index finds passages by meaning. For each of 919,557 prose passages it holds a `voyage-4-large` vector and the pair `[passage_id, accession]`, nothing else. `index.nearest()` takes the question's vector and the accessions in scope and returns passage ids by dot product. It cannot serve anything: it has no text, no figures and no tables.
+The index finds passages by meaning. For each of 919,557 prose passages it holds a `voyage-4-large` vector and the pair `[passage_id, accession]`, nothing else. At search time the query is embedded with Voyage `voyage-4-large` too, and `index.nearest()` takes that vector and the accessions in scope and returns passage ids by dot product. It cannot serve anything: it has no text, no figures and no tables.
 
 The store holds everything that is served, checked or cited. `search_text` reads each hit back from `passage`, `block` and `filing` for its text, ticker, form and filing date; it folds repeats with `passage.text_key`, prefers the period the question names through `filing.period_end`, and drops the company's own name words, read from `company`, from the query. `get_facts` reads only the store (`fact` joined to `filing`); the label check reads the printed row label from `cell` and `block`; the record fills every quotation, figure and label from the store. Tables are not in the index at all: passages are cut from prose blocks only, so a table figure reaches an answer only as a fact.
 
