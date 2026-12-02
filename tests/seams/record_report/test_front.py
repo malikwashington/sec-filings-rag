@@ -99,10 +99,18 @@ class RecordReportFrontTests(unittest.TestCase):
                 "ok", None, entries, evidence, checked, db, now,
             )
             expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
+            expected["cost"] = {
+                "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
+                "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
+                "total_usd": None, "mismatch": None,
+            }
+            # CK10 records the full figure on newly checked records.
+            expected["rejected"][0]["matched"] = ["215.9 billion"]
             for row in expected["ledger"]:   # RD10 (F107.1): the fixture was made before it
                 row["index_sha256"] = None
             self.assertEqual(set(actual), set(expected) | {"resolution", "workflow", "provenance"})
             assert_key_structure(self, {key: actual[key] for key in expected}, expected)
+            self.assertEqual(actual["rejected"][0]["matched"], expected["rejected"][0]["matched"])
             self.assertEqual(set(actual["provenance"]), {"v", "setup", "sources"})
             self.assertEqual([entry["reason"] for entry in actual["rejected"]],
                              [entry["reason"] for entry in expected["rejected"]])
