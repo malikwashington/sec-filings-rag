@@ -244,7 +244,7 @@ def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow
         settings["retrieve"] = retrieve
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
     elif args.mode == "workflow":
-        settings.update(per_call=per_call, retrieve=retrieve, budget=budget)
+        settings.update(per_call=per_call, retrieve=retrieve, budget=budget, quota=False)
         provider = retrieve_first.WorkflowProvider(adapter, table, helpers, {**options, "budget": budget})
     return provider, settings, adapter
 
