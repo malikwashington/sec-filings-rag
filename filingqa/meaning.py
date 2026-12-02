@@ -197,18 +197,20 @@ _CAPTION_DATE = (
 )
 _TRAILING_PERIOD = re.compile(
     r" for the (?:fiscal )?(?:years?|quarters?|periods?|(?:three|six|nine|twelve|[0-9]+) months)"
-    rf" ended {_CAPTION_DATE}(?:(?:, (?:and )?| and | ){_CAPTION_DATE})*$",
+    rf" ended {_CAPTION_DATE}(?:(?:, (?:and )?| and | ){_CAPTION_DATE})*,?$",
     re.I,
 )
 
 
 def _caption_title(caption, *, prose=False):
+    if _CAPTION_QUALIFIER.search(caption):
+        return ""
     without_note = _TRAILING_UNIT_NOTE.sub("", caption.rstrip())
     title = " ".join(without_note.split())
     period = _TRAILING_PERIOD.search(title)
     if period:
         prefix = title[:period.start()]
-        if _CAPTION_QUALIFIER.search(caption) or _PERIOD_CAPTION_SUBJECT.search(prefix):
+        if _PERIOD_CAPTION_SUBJECT.search(prefix):
             return ""
         return prefix
     return title if prose else " ".join(caption.split())
