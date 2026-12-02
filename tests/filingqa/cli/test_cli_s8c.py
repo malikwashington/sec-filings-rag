@@ -223,8 +223,8 @@ class WorkflowBudgetTests(CommandCase):
         for flags, expected in [
             (["--max-tool-calls", "8"], (8, 576000)),
             (["--max-result-chars", "287999"], (18, 287999)),
-            (["--max-tool-calls", "10", "--max-result-chars", "287999"], (10, 287999)),
-            (["--max-tool-calls", "8", "--max-result-chars", "288001"], (8, 288001)),
+            (["--max-tool-calls", "19", "--max-result-chars", "287999"], (18, 287999)),
+            (["--max-tool-calls", "8", "--max-result-chars", "576001"], (8, 576000)),
         ]:
             for command in ("ask", "serve-page"):
                 with self.subTest(command=command, flags=flags):
