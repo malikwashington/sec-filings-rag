@@ -1,4 +1,4 @@
-"""RF22: bound an oversized sector by latest annual revenue, not search hits."""
+"""RF28: bound an oversized sector by latest annual revenue, not search hits."""
 import copy
 import inspect
 import json
