@@ -66,7 +66,7 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
     candidate_searches = 0
     sizing_calls = 0
     if scope_tickers:
-        company_count = len(scope_tickers)
+        company_count = len(companies.effective_scope(companies.resolve(table, question), scope_tickers))
     else:
         resolution = companies.resolve(table, question)
         if resolution["companies"]:
