@@ -1,6 +1,6 @@
 # Architecture
 
-This describes the `dev` branch as of commit `153226f`. The same picture as a slide-sized graphic is [`architecture.svg`](architecture.svg). Every SQLite table with its columns is drawn in [`data-schemas.svg`](data-schemas.svg), and every JSON shape that crosses a boundary in [`json-schemas.svg`](json-schemas.svg); the sections [Tables](#tables) and [JSON schemas](#json-schemas) below hold the same lists as text.
+This describes the `dev` branch as of commit `5a6c84d`. The same picture as a slide-sized graphic is [`architecture.svg`](architecture.svg). Every SQLite table with its columns is drawn in [`data-schemas.svg`](data-schemas.svg), and every JSON shape that crosses a boundary in [`json-schemas.svg`](json-schemas.svg); the sections [Tables](#tables) and [JSON schemas](#json-schemas) below hold the same lists as text.
 
 One rule decides most of the layout: the model never types a figure, a quotation or a label that reaches the reader. Code fetches every piece of evidence, keeps a ledger of what it served, and checks the model's reply against that ledger before anything is shown. The model chooses what to look at and writes the connecting prose. Code does everything else.
 
@@ -102,7 +102,7 @@ How the helper model takes part in one question (`retrieve_first.py`, `model_ste
 | Step | When | Goes in | Comes back | What code does with it |
 |---|---|---|---|---|
 | needs | Once, after resolve | The question, the resolved companies and sectors, the metric names, the forms | Needs: per company a topic, a metric or a computed metric, and a period; plus metrics it does not know | Checks companies against the company table and metrics against `metrics.json`; drops the rest; an unknown metric becomes an "unavailable" row |
-| judge | In each gather round, once per company | The question, the topic and up to 20 candidate passages of that company | A grade per passage (answers, part, related) and whether none answers | Drops passages not graded; ranks the rest for select |
+| judge | In each gather round, once per company | The question, the topic and up to 20 candidate passages of that company; from round 2 on, passages already graded in an earlier round keep their grade and are not sent again | A grade per passage (answers, part, related) and whether none answers | Drops passages not graded; ranks the rest for select |
 | enough | After each gather round | The needs, with the evidence gathered for each so far, and the rounds left | Per need: met, partly or not met, and one next action (search, other period, other form, give up) | Runs only valid next actions; derives the round's verdict from the per-need states and keeps the model's verdict beside it |
 
 The loop is gather, judge, enough, then either another round (at most 3 by default; `filingqa ask --rounds N` or `rounds` in the `/api/ask` request sets 1 to 5 for one question) or select. It stops early on a bound: 8 companies, 20 candidates a company, $5.00 of helper spend or 90 seconds for the question. If gathering made no `search_text` and no `get_facts` call, no answer is asked for (stop `no_search`).
