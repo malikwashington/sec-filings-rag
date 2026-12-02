@@ -39,16 +39,35 @@ def _read_resource(path: Path) -> tuple[dict, bytes]:
     return data, raw
 
 
+def _tickers(companies) -> set:
+    return {ticker for company in companies for ticker in company["tickers"]}
+
+
 def load(store_path=None, companies_path=None, aliases_path=None) -> Table:
     companies_path = _RESOURCES / "companies.json" if companies_path is None else Path(companies_path)
     aliases_path = _RESOURCES / "company_aliases.json" if aliases_path is None else Path(aliases_path)
     catalog, companies_raw = _read_resource(companies_path)
     aliases, aliases_raw = _read_resource(aliases_path)
     companies = tuple(catalog["companies"])
-    tickers = {ticker for company in companies for ticker in company["tickers"]}
-    for target in aliases["names"].values():
-        if not isinstance(target, str) or target not in tickers:
-            raise ValueError(f"{aliases_path}: alias target {target!r} is not a catalog ticker")
+    tickers = _tickers(companies)
+    # A table built for part of the catalog lacks some alias targets. Such an alias is
+    # dropped when the full table in resources holds its target; a target in neither
+    # table is a typo and still refused.
+    full_path = _RESOURCES / "companies.json"
+    partial = companies_path.resolve() != full_path.resolve()
+    full_tickers = None
+    names = {}
+    for alias, target in aliases["names"].items():
+        if isinstance(target, str) and target in tickers:
+            names[alias] = target
+            continue
+        if partial and isinstance(target, str):
+            if full_tickers is None:
+                full_tickers = _tickers(_read_resource(full_path)[0]["companies"])
+            if target in full_tickers:
+                continue
+        raise ValueError(f"{aliases_path}: alias target {target!r} is not a catalog ticker")
+    aliases = {**aliases, "names": names}
 
     stored = frozenset()
     if store_path is not None:
