@@ -2,9 +2,8 @@ name: one file per commit
 
 # A pull request cannot be filtered by its head branch here, so the job's own condition does it.
 on:
-  push:
-    branches: ["build/**"]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
