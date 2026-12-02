@@ -231,6 +231,8 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
         {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
         for ticker in remaining
     ]
+    if "_tool_usage" in state:
+        state["_tool_usage"].update(calls=calls, chars=chars)
     if cause != "no_companies" or not chosen:
         state["stop"] = {
             "step": "candidates",
@@ -358,6 +360,47 @@ def _call_sequence(result, previous):
     return previous + 1
 
 
+def _record_stop(state, step, cause, tool, sequence, detail):
+    if state["stop"] is None:
+        budget = state["settings"].get("budget", {})
+        state["stop"] = {
+            "step": step, "cause": cause, "tool": tool, "sequence": sequence,
+            **state.get("_tool_usage", {"calls": 0, "chars": 0}),
+            "limits": {
+                key: budget[key]
+                for key in ("max_tool_calls", "max_result_chars")
+                if key in budget
+            },
+            "detail": detail, "answer_sent": False,
+        }
+
+
+def _count_tool_result(state, result):
+    usage = state.setdefault("_tool_usage", {"calls": 0, "chars": 0})
+    usage["calls"] += 1
+    usage["chars"] += len(result["output"] or "")
+
+
+def _result_stop(tool, result, payload):
+    if payload is None:
+        code = result["error"]["code"]
+        if code not in {"budget_spent", "refused"}:
+            return "tool_error", f"{tool} failed: {code}."
+    elif payload["items"] or "No more searches: answer now from what you have." not in (payload.get("note") or ()):
+        return None
+    return "server_stop", "The tool server stopped serving this question."
+
+
+def _judge_stop(state, bounds, sequence, expired):
+    if expired:
+        _record_stop(state, "judge", "seconds", None, sequence,
+                     f"The {bounds.seconds}-second bound was reached.")
+    else:
+        _record_stop(state, "judge", "cost_usd", None, sequence,
+                     f"The judge's cost bound (${bounds.cost_usd}) was reached.")
+    state["stopped"] = "bounds"
+
+
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
@@ -369,19 +412,45 @@ def _gather_batches(state, round_state, actions, tool, bounds):
 
     batches = []
     for action in actions:
+        name = action["tool"]
+        budget = state["settings"].get("budget")
+        if budget is not None:
+            selected = {row["ticker"] for row in state["selected"]}
+            reserved = len(set(state["scope"]["tickers"]) - selected)
+            usage = state["_tool_usage"]
+            slots, chars = budget["max_tool_calls"], budget["max_result_chars"]
+            if usage["calls"] + 1 + reserved > slots:
+                cause = "max_tool_calls"
+                detail = f"The tool-call budget ({slots}) leaves no slot for this call and one selection per company."
+            elif usage["chars"] + budget["per_call"] + reserved * 10_000 > chars:
+                cause = "max_result_chars"
+                detail = f"The character budget ({chars}) leaves no room for this call and one selection per company."
+            else:
+                cause = None
+            if cause is not None:
+                _record_stop(state, "gather", cause, name, sequence + 1, detail)
+                state["stopped"] = "bounds"
+                break
         _, result = standin.run_calls(tool, [action])
-        completed = result["status"] == "completed"
+        _count_tool_result(state, result)
+        next_sequence = sequence + 1
         admitted_sequence = _call_sequence(result, sequence)
         if admitted_sequence is not None:
             sequence = admitted_sequence
         round_state["actions"].append({**action, "sequence": admitted_sequence})
-        if fact_calls is not None and action["tool"] == "get_facts":
+        payload = json.loads(result["output"]) if result["status"] == "completed" else None
+        stop = _result_stop(name, result, payload)
+        if stop is not None:
+            _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
+            state["_gather_stopped"] = True
+            break
+        if fact_calls is not None and name == "get_facts":
             fact_calls.append((action, result))
-        if not completed or action["tool"] != "search_text" or action["need"] is None:
+        if name != "search_text" or action["need"] is None:
             continue
 
         by_ticker = {}
-        for passage in json.loads(result["output"])["items"]:
+        for passage in payload["items"]:
             if passage["kind"] != "evidence":
                 continue
             ticker = passage["ticker"]
@@ -459,7 +528,7 @@ def run_round(state, actions, tool, judge_call, bounds):
             if expired or cost + estimate > ceiling:
                 collect()
                 round_state["judged"].append({**row, **_unscored_batch(passages, "bounds")})
-                state["stopped"] = "bounds"
+                _judge_stop(state, bounds, sequence, expired)
             elif model == "none":
                 round_state["judged"].append({**row, **_unscored_batch(passages, None)})
             else:
@@ -681,11 +750,13 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
                     if model and model != "none" else 0)
         cost = Decimal(state["cost_usd"])
         ceiling = Decimal(bounds.cost_usd)
-        if state["stopped"] == "bounds" or clock() - started >= bounds.seconds or cost + estimate > ceiling:
-            state["stopped"] = "bounds"
+        expired = clock() - started >= bounds.seconds
+        if expired or cost + estimate > ceiling:
+            _judge_stop(state, bounds, _last_sequence(state), expired)
+        if state["stopped"] == "bounds":
             enough = {"status": "unscored", "needs": [], "verdict": None, "dropped": [],
                       "usage": None, "cost_usd": None, "reason": "bounds"}
-        elif model and model != "none":
+        elif model and model != "none" and not state.get("_gather_stopped"):
             enough = model_steps.enough(helpers, model, question, needs, evidence, round_no, rounds_left, rubric)
             cost += Decimal(enough["cost_usd"] or "0")
             state["cost_usd"] = format(cost, "f")
@@ -701,13 +772,20 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if verdict in {"enough", "cannot_answer"}:
             state["stopped"] = verdict
             break
+        if state.get("_gather_stopped"):
+            state["stopped"] = "cannot_answer"
+            break
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
             break
         if not new_handles - seen:
             state["stopped"] = "nothing_new"
             break
-        if not rounds_left or clock() - started >= bounds.seconds or cost >= ceiling:
+        expired = clock() - started >= bounds.seconds
+        if expired or cost >= ceiling:
+            _judge_stop(state, bounds, _last_sequence(state), expired)
+            break
+        if not rounds_left:
             state["stopped"] = "bounds"
             break
         actions = _retry_actions(state, enough, evidence, bounds)
@@ -725,6 +803,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if model_states.get(need["id"], code_states[need["id"], ticker]) == "not_met"
     ]
     del state["_fact_calls"], state["_passages"], state["_clock"]
+    state.pop("_gather_stopped", None)
     return fact_calls
 
 
@@ -737,13 +816,26 @@ def _select_calls(state, tool, bounds):
             ranked.extend((_GRADE_ORDER[grades[handle]], handle) for handle in batch["forward"])
 
     results = []
+    previous = _last_sequence(state)
     for ticker in state["scope"]["tickers"]:
         ranked = sorted(forwarded.get(ticker, ()), key=lambda row: row[0])
         handles = list(dict.fromkeys(handle for _, handle in ranked))[:min(bounds.per_company, 6)]
         if handles:
             action = {"tool": "select_evidence", "arguments": {"handles": handles}}
             _, result = standin.run_calls(tool, [action])
-            sequence = _call_sequence(result, _last_sequence(state))
+            _count_tool_result(state, result)
+            sequence = _call_sequence(result, previous)
+            next_sequence = previous + 1
+            if sequence is not None:
+                previous = sequence
+            payload = json.loads(result["output"]) if result["status"] == "completed" else None
+            stop = _result_stop(action["tool"], result, payload)
+            if stop is not None:
+                _record_stop(state, "select", stop[0], action["tool"], next_sequence, stop[1])
+                if stop[0] == "server_stop":
+                    break
+                results.append((ticker, result))
+                continue
             state["selected"].append({"ticker": ticker, "sequence": sequence, "handles": handles})
             results.append((ticker, result))
     return results
@@ -787,6 +879,16 @@ class WorkflowProvider:
         bounds = replace(bounds, candidates=self.settings.get("candidates", bounds.candidates))
         settings["bounds"].update({name: getattr(bounds, name) for name in settings["bounds"]})
         settings["candidates"] = bounds.candidates
+        budget = self.settings.get("budget")
+        if budget is None:
+            derived = workflow_budget(self.table, question, given, bounds)
+            budget = {
+                "max_tool_calls": derived["max_tool_calls"],
+                "max_result_chars": derived["max_result_chars"],
+                "derived": derived,
+            }
+        settings["budget"] = {"per_call": 32000, **budget}
+        state["_tool_usage"] = {"calls": 0, "chars": 0}
         for name in ("needs_model", "judge_model", "enough_model"):
             settings[name] = self.settings.get(name, settings[name])
 
@@ -819,13 +921,11 @@ class WorkflowProvider:
             tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
             scope.update(tickers=tickers, how="candidate_search")
             if state["stop"] is not None:
-                budget = self.settings.get("budget")
-                if budget is None:
-                    budget = workflow_budget(self.table, question, given, bounds)
                 state["stop"]["limits"] = {
                     key: budget[key] for key in ("max_tool_calls", "max_result_chars")
                 }
             if not tickers:
+                del state["_tool_usage"]
                 state["stopped"] = "no_companies"
                 state["seconds"] = clock() - started
                 reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
@@ -846,6 +946,7 @@ class WorkflowProvider:
             state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
         )
         evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
+        del state["_tool_usage"]
         evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
         names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
         if suffix and not given:
