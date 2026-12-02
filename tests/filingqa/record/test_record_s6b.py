@@ -65,7 +65,7 @@ class CitedRecordTests(unittest.TestCase):
             })
         self.assertEqual(set(built), s6.ROOT_KEYS)
         self.assertEqual(built, {
-            **self.case.expected_s4b_record(),
+            **self.case.expected_without_provenance(),
             "provenance": {"v": 1, "setup": setup, "sources": sources},
         })
         self.assertIs(type(built["provenance"]["v"]), int)
