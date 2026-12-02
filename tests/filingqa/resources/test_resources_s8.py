@@ -46,8 +46,14 @@ ALIASES = {
     "sectors": {
         "banks": ["Diversified Banks", "Regional Banks"],
         "big banks": ["Diversified Banks"],
-        "pharma": ["Pharmaceuticals"],
-        "big pharma": ["Pharmaceuticals"],
+        "pharma": ["Pharmaceuticals", "Biotechnology"],
+        "big pharma": ["Pharmaceuticals", "Biotechnology"],
+        "pharmaceutical": ["Pharmaceuticals", "Biotechnology"],
+        "pharmaceuticals": ["Pharmaceuticals", "Biotechnology"],
+        "pharmaceutical companies": ["Pharmaceuticals", "Biotechnology"],
+        "drug companies": ["Pharmaceuticals", "Biotechnology"],
+        "drug makers": ["Pharmaceuticals", "Biotechnology"],
+        "biopharma": ["Pharmaceuticals", "Biotechnology"],
         "drugmakers": ["Pharmaceuticals", "Biotechnology"],
         "biotech": ["Biotechnology"],
         "chipmakers": ["Semiconductors"],
@@ -229,9 +235,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.rubric("enough-1")["text"], ENOUGH_TEXT)
 
     def test_defaults_and_bounds(self):
+        """DELIBERATE PIN on builds with WJ2. Compare the whole defaults object."""
         expected = {
             "effort": "low", "candidates": 20, "chars": 1200, "per_company": 6,
-            "bounds": {"rounds": 2, "companies": 8, "cost_usd": "0.75", "seconds": 60},
+            "bounds": {"rounds": 2, "companies": 8, "cost_usd": "0.75", "seconds": 60,
+                       "needs_per_company": 4, "candidate_searches": 3},
         }
         defaults = load(self, "workflow.json")["defaults"]
         model_keys = {"model", "models", "needs_model", "judge_model", "enough_model"}
