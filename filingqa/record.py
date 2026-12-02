@@ -265,6 +265,14 @@ def _unknown_metric_status(metric, available) -> str:
     return f"unknown metric: {metric}; available: {', '.join(available)}"
 
 
+def _ledger_payload(entry: dict) -> dict:
+    try:
+        payload = json.loads(entry.get("payload"))
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
     fields = ("ticker", "metric", "span", "period_end", "status")
     rows = {}
@@ -280,18 +288,34 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
     for entry in entries:
         if entry["disposition"] != "error" or entry["tool"] not in ("get_facts", "search_text"):
             continue
-        payload = json.loads(entry["payload"]) if entry["payload"] else {}
-        error = payload.get("error", {})
+        error = _ledger_payload(entry).get("error")
         arguments = entry["arguments"]
-        tickers = arguments.get("tickers", [])
+        if not isinstance(error, dict) or not isinstance(arguments, dict):
+            continue
+        tickers = arguments.get("tickers")
+        if not isinstance(tickers, list) or not all(isinstance(ticker, str) for ticker in tickers):
+            continue
         metric = arguments.get("metric")
         span = arguments.get("span")
+        if any(value is not None and not isinstance(value, str) for value in (metric, span)):
+            continue
         if error.get("code") == "unknown_metric" and entry["tool"] == "get_facts":
+            available = error.get("available")
+            period_end = arguments.get("period_end")
+            if (
+                metric is None or span is None
+                or (period_end is not None and not isinstance(period_end, str))
+                or not isinstance(available, list)
+                or not all(isinstance(name, str) for name in available)
+            ):
+                continue
             for ticker in tickers:
-                add(ticker, metric, span, arguments.get("period_end"),
-                    _unknown_metric_status(metric, error["available"]), entry["sequence"])
+                add(ticker, metric, span, period_end,
+                    _unknown_metric_status(metric, available), entry["sequence"])
         elif error.get("code") in ("not_in_corpus", "unknown_company") and tickers:
-            add(tickers[0], metric, span, None, error["message"], entry["sequence"])
+            message = error.get("message")
+            if isinstance(message, str):
+                add(tickers[0], metric, span, None, message, entry["sequence"])
 
     workflow = workflow if isinstance(workflow, dict) else {}
     needs = workflow.get("needs", {})
@@ -304,9 +328,16 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
 
     statuses = {}
     for entry in entries:
-        if entry["tool"] == "get_facts" and entry["disposition"] == "served":
+        if entry["disposition"] != "served" or entry["tool"] != "get_facts":
+            continue
+        items = _ledger_payload(entry).get("items")
+        if isinstance(items, list):
             statuses[entry["sequence"]] = [
-                item for item in json.loads(entry["payload"])["items"] if item["kind"] == "status"
+                item for item in items
+                if isinstance(item, dict) and item.get("kind") == "status"
+                and all(isinstance(item.get(field), str) for field in ("ticker", "metric", "span", "status"))
+                and "period_end" in item
+                and (item["period_end"] is None or isinstance(item["period_end"], str))
             ]
 
     fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] == "fact"}
