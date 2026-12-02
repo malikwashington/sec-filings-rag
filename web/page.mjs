@@ -150,9 +150,9 @@ function failureWords(poll) {
   }
 }
 
-// Per-round seconds, P25 and P90 from 13 workflow records on 2026-12-02.
-const lowSecondsPerRound = 7.8072;
-const highSecondsPerRound = 18.5952;
+// Exclusive P25 and P90 of total seconds divided by round count, from 13 records on 2026-12-02.
+const lowSecondsPerRound = 3.9044935;
+const highSecondsPerRound = 18.5561376;
 
 export function statusWords(state, poll) {
   switch (state) {
@@ -165,8 +165,8 @@ export function statusWords(state, poll) {
       const seconds = Math.trunc(poll.seconds);
       const unit = seconds === 1 ? 'second' : 'seconds';
       const rounds = poll.rounds ?? 3;
-      const low = 5 * Math.round(rounds * lowSecondsPerRound / 5);
-      const high = 5 * Math.round(rounds * highSecondsPerRound / 5);
+      const low = 5 * Math.floor(rounds * lowSecondsPerRound / 5);
+      const high = 5 * Math.ceil(rounds * highSecondsPerRound / 5);
       return `Asking the model. It is reading the filings. ${seconds} ${unit} so far. `
         + `With ${rounds} ${rounds === 1 ? 'round' : 'rounds'} this usually takes ${low} to ${high} seconds.`;
     }
