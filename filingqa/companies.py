@@ -9,6 +9,8 @@ from pathlib import Path
 from filingqa.store import open_store
 
 
+ALL_FORMS = ("10-K", "10-Q")
+
 _RESOURCES = Path(__file__).resolve().parent / "resources"
 
 
@@ -326,6 +328,21 @@ def resolve(table, question) -> dict:
     if not hits and (ranking := _RANKING.search(question)):
         resolution["largest"] = _ranking_count(question, ranking)
     return resolution
+
+
+def effective_scope(resolution, given_tickers) -> dict:
+    named = {}
+    if resolution is not None and "error" not in resolution:
+        named = dict.fromkeys(company["ticker"] for company in resolution["companies"])
+    given = dict.fromkeys(given_tickers or ())
+
+    if not given:
+        return {"tickers": list(named), "how": "named" if named else "open", "set_aside": []}
+    if not named:
+        return {"tickers": list(given), "how": "given", "set_aside": []}
+    if not named.keys().isdisjoint(given):
+        return {"tickers": list(named | given), "how": "named_and_given", "set_aside": []}
+    return {"tickers": list(named), "how": "named", "set_aside": list(given)}
 
 
 def _company_item(table, company, ticker, how):
