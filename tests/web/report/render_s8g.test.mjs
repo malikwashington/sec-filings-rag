@@ -47,11 +47,15 @@ function section(record) {
   return sections[0][1];
 }
 
+function restrictionSpans(record) {
+  return [...section(record).matchAll(/<span class="workflow-restricted">([\s\S]*?)<\/span>/g)]
+    .map(match => match[1]);
+}
+
 function spans(rows) {
   const current = round(1, rows.map(row => row.ticker));
   current.restricted = rows;
-  return [...section(recordWith(current)).matchAll(/<span class="workflow-restricted">([\s\S]*?)<\/span>/g)]
-    .map(match => match[1]);
+  return restrictionSpans(recordWith(current));
 }
 
 describe('RN42 restriction sentences', () => {
@@ -111,6 +115,7 @@ describe('RN42 restriction sentences', () => {
       + '<li>Round 3: enough evidence. Searched: GOOGL.</li></ul>');
   });
 
+  // DELIBERATE PIN. Each recorded restriction appears once on failed reports.
   test('a failed report retains both restrictions for two needs about the same ticker', () => {
     const current = round();
     current.actions.push({ need: 'n2', tool: 'search_text', arguments: { query: 'competition', tickers: ['GOOGL'] } });
@@ -118,9 +123,10 @@ describe('RN42 restriction sentences', () => {
     const record = recordWith(current);
     record.workflow.needs.items.push({ id: 'n2', company: 'GOOGL', topic: 'competition', metric: null });
     Object.assign(record, { status: 'failed', outcome: null, failure: 'provider_error' });
-    assert.ok(section(record).includes(
-      '<span class="workflow-restricted">Restricted to the latest annual report of GOOGL (filed 2026-02-04).</span> '
-      + '<span class="workflow-restricted">Restricted to filings covering FY 2023 for GOOGL.</span>'));
+    assert.deepEqual(restrictionSpans(record), [
+      'Restricted to the latest annual report of GOOGL (filed 2026-02-04).',
+      'Restricted to filings covering FY 2023 for GOOGL.',
+    ]);
   });
 
   test('ticker, filed, and period are escaped exactly once inside their spans', () => {
