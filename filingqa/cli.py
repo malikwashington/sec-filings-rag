@@ -168,7 +168,7 @@ def _ask(args) -> int:
 
     live = args.mode is not None
     if live:
-        for name in (*_ASK_REQUIRED, "tickers"):
+        for name in _ASK_REQUIRED:
             if getattr(args, name) is None:
                 print(f"--{name.replace('_', '-')} is required with --mode", file=sys.stderr)
                 return 1
@@ -188,10 +188,22 @@ def _ask(args) -> int:
         from filingqa.ledger import Ledger
         from filingqa.tools import Scope
 
-        tickers = tuple(args.tickers or ("NVDA",))
+        tickers = tuple(args.tickers or (() if live else ("NVDA",)))
         forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
         if live:
+            from filingqa import companies
+
             provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
+            try:
+                table = companies.load(
+                    store_path=args.store,
+                    companies_path=args.companies,
+                    aliases_path=args.company_aliases,
+                )
+            except Exception as exc:
+                print(f"company table not loaded: {exc}", file=sys.stderr)
+                table = None
+            settings["companies"] = table
         else:
             script = json.loads(args.script.read_text(encoding="utf-8"))
             provider = standin.ScriptedProvider(script)
@@ -557,6 +569,8 @@ def main(argv=None) -> int:
     ask.add_argument("--script", type=Path)
     _add_live_options(ask)
     ask.add_argument("--tickers", nargs="+")
+    ask.add_argument("--companies", type=Path, metavar="FILE")
+    ask.add_argument("--company-aliases", type=Path, metavar="FILE")
     ask.add_argument("--forms", nargs="+")
     ask_required = (
         ask.add_argument("--question"),
