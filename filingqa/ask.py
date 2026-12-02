@@ -206,6 +206,24 @@ def ask(
         return build_final(None, {}, None, None)
 
     def store_minimal():
+        observed = response if isinstance(response, dict) else {}
+        model = observed.get("model")
+        if not isinstance(model, str):
+            model = (request or {}).get("model", settings.get("model"))
+        usage = observed.get("usage")
+        usage = usage if isinstance(usage, dict) else None
+        workflow = observed.get("workflow")
+        helpers_lost = provider_calls > 0 and workflow is None and settings.get("ask_mode") == "workflow"
+        try:
+            cost = record._record_cost(model, usage, {} if workflow is None else workflow)
+        except (AttributeError, TypeError):
+            cost = record._record_cost(model, usage, {})
+            helpers_lost = True
+        cost["answer"]["calls"] = provider_calls
+        if helpers_lost:
+            cost["helpers"].update(models=None, calls=None, cost_usd=None, by_step=None)
+            cost["total_usd"] = None
+
         minimal = {
             "record_version": 1,
             "question_id": question_id,
@@ -224,6 +242,7 @@ def ask(
             "provider_calls": provider_calls,
             "seconds": None,
             "tokens": None,
+            "cost": cost,
             "ledger": [],
             "reply": None,
             "sections": [],
