@@ -34,6 +34,7 @@ import hashlib
 import inspect
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -77,7 +78,7 @@ ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance", "cost",
+    "unavailable", "provenance", "cost", "scope_requested", "scope_note", "key_figures",
 }
 
 INCOME_TITLE = "NVIDIA Corporation Consolidated Statements of Income"
@@ -255,7 +256,7 @@ class ComputedCase(unittest.TestCase):
         with corpus.patched():
             store.load(corpus.extractions, path, corpus.accessions)
         if passages:
-            with sqlite3.connect(path) as writable:
+            with closing(sqlite3.connect(path)) as writable, writable:
                 search.build_passages(writable)
         db = store.open_store(path)
         self.addCleanup(db.close)
@@ -793,7 +794,6 @@ class NotServedTests(ComputedCase):
 
 
 class MixedRecordTests(ComputedCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_fact_a_computed_figure_and_a_quote_in_one_record(self):
         """Each reference is resolved by its own kind; the fact and the quote exactly as before."""
         db = self.load(passages=True)
@@ -822,22 +822,22 @@ class MixedRecordTests(ComputedCase):
         self.assertEqual(text_part, {"ref": text_item["handle"], "rendered": {
             "kind": "text", "company": "NVDA", "quote": "exhibit.", "context": QUOTE, "accession": ACC1, "filed": FILED,
             "sec_url": SEC_URL, "block": 4, "start": QUOTE.index("exhibit"), "end": len(QUOTE),
-            "link": SEC_URL + "#:~:text=exhibit."}})
+            "link": SEC_URL}})   # a one-word quote has no fragment (RD22)
         self.assertEqual((calc_part["ref"], calc_part["rendered"]["kind"], calc_part["rendered"]["display"]),
                          (margin["handle"], "calc", "61.4%"))
         # The revenue that is the margin's denominator is the cited revenue figure, rendered alike.
         self.assertEqual(calc_part["rendered"]["inputs"][2]["rendered"], fact_part["rendered"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_rest_of_the_record_is_as_before(self):
-        """27 root keys, the usual receipt fields, and the canonical record round-trip."""
+        """30 root keys, the usual receipt fields, and the canonical record round-trip."""
         db = self.load()
         item = self.ebitda(db)
         built, part = self.cited(db, item)
         self.assertEqual(set(built), ROOT_KEYS)
         keys = list(built)
         after_scope = keys.index("scope") + 1
-        self.assertEqual(keys[after_scope:after_scope + 2], ["resolution", "workflow"])
+        self.assertEqual(keys[after_scope:after_scope + 4],
+                         ["scope_requested", "scope_note", "resolution", "workflow"])
         revenue, = facts.get_facts(db, ["NVDA"], "revenue", "year", CURRENT[1], ["10-K"])
         fact_record, _ = self.cited(db, revenue)
         self.assertEqual(set(built["ledger"][0]), set(fact_record["ledger"][0]))
