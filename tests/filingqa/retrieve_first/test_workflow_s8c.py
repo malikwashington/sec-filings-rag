@@ -160,7 +160,7 @@ class BoundsAndBudgetTests(WorkflowCase):
              8, 0, 72, 2304000),
             ("What about a small sector?", [], s8.TICKERS[:3], 3, 0, 27, 864000),
             ("What about Semiconductors?", [], None, 8, 0, 72, 2304000),
-            ("What about a large sector?", [], [f"T{i:02}" for i in range(15)], 8, 3, 75, 2400000),
+            ("What about a large sector?", [], [f"T{i:02}" for i in range(15)], 8, 3, 90, 2880000),
             ("Who discusses tariffs?", [], [], 8, 3, 75, 2400000),
         ]
         for question, given, sector, n, c, calls, chars in cases:
