@@ -922,9 +922,15 @@ def _need_targets(state, need, needs=None):
             if need["company"] in ("each", ticker) and ticker not in dropped]
 
 
+def _question_needs(needs):
+    # Key-figure needs ("standard") are background lookups made for every company,
+    # whatever the question; they never decide rounds, the verdict or unmet.
+    return [need for need in needs if need.get("standard") is not True]
+
+
 def _sufficiency_by_company(state, evidence, rounds_left=0, fallback_topic=""):
     rows = []
-    for need in state["needs"]["items"]:
+    for need in _question_needs(state["needs"]["items"]):
         need_id = need["id"]
         if need["kind"] == "passage" and not need["topic"]:
             need = {**need, "topic": fallback_topic}
@@ -1024,9 +1030,10 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
 
 
 def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, question, clock, started):
-    needs = state["needs"]["items"]
+    evidence = {need["id"]: [] for need in state["needs"]["items"]}
+    needs = _question_needs(state["needs"]["items"])
+    background = {need["id"] for need in state["needs"]["items"]} - {need["id"] for need in needs}
     fallback_topic = _passage_fallback(question, state["needs"])
-    evidence = {need["id"]: [] for need in needs}
     evidence.update(scope=state["scope"], actions=[])
     fact_calls = []
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
@@ -1049,6 +1056,8 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
             round_state, state["_passages"], fact_calls[first_fact:], include_rejected=True,
         ):
             evidence[need_id].append(item)
+            if need_id in background:
+                continue
             if item.get("handle") and (not use_model or item.get("grade") != "not relevant"):
                 new_handles.add(item["handle"])
 
@@ -1057,7 +1066,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         rounds_left = max(0, limit - round_no)
         estimate = 0
         if use_model:
-            model_evidence = {**evidence, **{
+            model_evidence = {**{key: value for key, value in evidence.items() if key not in background}, **{
                 need["id"]: [item for item in evidence[need["id"]] if item.get("grade") != "not relevant"]
                 for need in needs
             }}
