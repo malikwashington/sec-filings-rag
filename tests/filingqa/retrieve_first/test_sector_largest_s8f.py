@@ -17,12 +17,14 @@ def measured(ticker, revenue, period_end="2025-12-31"):
     return {"ticker": ticker, "revenue": revenue, "period_end": period_end}
 
 
-def result(action, items=(), code=None):
+def result(action, items=(), code=None, server_stop=False):
     failed = code is not None
     payload = {"v": 1, "error": {"code": code}} if failed else {
         "v": 1, "call_id": "fixture", "tool": action["tool"],
         "items": list(items), "left_out": None,
     }
+    if server_stop:
+        payload.update(items=[], note=["No more searches: answer now from what you have."])
     return {
         "type": "mcp_call", "status": "failed" if failed else "completed",
         "name": action["tool"], "arguments": json.dumps(action["arguments"]),
@@ -58,7 +60,7 @@ class Inner:
 
 
 class LargestByRevenueTests(unittest.TestCase):
-    def run_largest(self, members, limit, facts=None, code=None):
+    def run_largest(self, members, limit, facts=None, code=None, server_stop=False):
         from filingqa.retrieve_first import largest_by_revenue
 
         state = rf.new_state("Which companies are largest?", [], list(FORMS))
@@ -69,7 +71,8 @@ class LargestByRevenueTests(unittest.TestCase):
         def run(tool, actions):
             action, = actions
             calls.append(copy.deepcopy(action))
-            reply = result(action, revenue_items(facts or {}, action["arguments"]["tickers"]), code=code)
+            reply = result(action, revenue_items(facts or {}, action["arguments"]["tickers"]),
+                           code=code, server_stop=server_stop)
             results.append(reply)
             return [{"type": "mcp_list_tools"}, reply]
 
@@ -105,10 +108,21 @@ class LargestByRevenueTests(unittest.TestCase):
         self.assertEqual(state["_tool_usage"], {"calls": 1, "chars": len(results[0]["output"])})
         self.assertIsNone(state["stop"])
 
+    def test_only_the_first_twenty_members_are_queried(self):
+        """DELIBERATE PIN. Unqueried members still count and have missing revenue."""
+        members = [f"C{i:02}" for i in range(21, 0, -1)]
+        facts = {ticker: [("2025-12-31", "1")] for ticker in members}
+        largest, _, calls, _ = self.run_largest(members, 8, facts)
+        self.assertEqual(calls, [{"need": None, "tool": "get_facts", "arguments": {
+            "tickers": members[:20], "metric": "revenue", "span": "year"}}])
+        self.assertEqual(largest["of"], 21)
+        self.assertIn(measured(members[20], None, None), largest["dropped"])
+
     def test_latest_period_wins_and_same_period_tie_takes_larger_value(self):
+        """DELIBERATE PIN. Revenue selection is independent of response order."""
         facts = {
-            "AAA": [("2024-12-31", "1000"), ("2025-12-31", "10")],
-            "BBB": [("2025-12-31", "20"), ("2025-12-31", "30")],
+            "AAA": [("2025-12-31", "10"), ("2024-12-31", "1000")],
+            "BBB": [("2025-12-31", "30"), ("2025-12-31", "20")],
             "CCC": [("2024-12-31", "2000"), ("2025-12-31", "20")],
         }
         largest, _, calls, _ = self.run_largest(["AAA", "BBB", "CCC"], 2, facts)
@@ -120,12 +134,13 @@ class LargestByRevenueTests(unittest.TestCase):
         self.assertNotIn("period_end", calls[0]["arguments"])
 
     def test_missing_and_absent_tickers_come_last_in_ticker_order(self):
-        facts = {"BBB": [("2025-12-31", "5")], "CCC": [("2025-12-31", None)],
-                 "DDD": [("2025-12-31", "5")]}
+        """DELIBERATE PIN. A measured zero ranks ahead of missing revenue."""
+        facts = {"BBB": [("2025-12-31", "0")], "CCC": [("2025-12-31", None)],
+                 "DDD": [("2025-12-31", "0")]}
         largest, _, _, _ = self.run_largest(["DDD", "CCC", "BBB", "AAA"], 4, facts)
         self.assertEqual(largest, {
             "measure": "revenue", "of": 4,
-            "kept": [measured("BBB", "5"), measured("DDD", "5"),
+            "kept": [measured("BBB", "0"), measured("DDD", "0"),
                      measured("AAA", None, None), measured("CCC", None, None)],
             "dropped": [],
         })
@@ -155,8 +170,17 @@ class LargestByRevenueTests(unittest.TestCase):
         })
 
 
+    def test_completed_server_stop_records_candidate_stop_and_missing_revenues(self):
+        largest, state, _, _ = self.run_largest(["CCC", "AAA", "BBB"], 2, server_stop=True)
+        self.assertEqual(largest["kept"], [measured("AAA", None, None), measured("BBB", None, None)])
+        self.assertEqual(largest["dropped"], [measured("CCC", None, None)])
+        self.assertIsNotNone(state["stop"], "sizing did not record the completed server stop")
+        self.assertEqual((state["stop"]["step"], state["stop"]["cause"]), ("candidates", "server_stop"))
+
+
 class SectorScopeTests(unittest.TestCase):
-    def run_scope(self, members, facts=None, *, named=(), sector=True, search_order=None, code=None):
+    def run_scope(self, members, facts=None, *, named=(), sector=True, search_order=None, code=None,
+                  bounds=None):
         question = "Compare named companies and Semiconductors" if named else (
             "Which Semiconductors are largest?" if sector else "Who discusses the theme?"
         )
@@ -172,6 +196,7 @@ class SectorScopeTests(unittest.TestCase):
         table = SimpleNamespace(companies=[], stored=frozenset(members))
         provider = rf.WorkflowProvider(Inner(), table, object(), {
             "needs_model": "none", "judge_model": "none", "enough_model": "none",
+            **({"bounds": bounds} if bounds is not None else {}),
         })
         request = {
             "input": question + "\n\nCompanies in scope:  (chosen by the workflow from the question).\n"
@@ -224,6 +249,14 @@ class SectorScopeTests(unittest.TestCase):
         }])
         self.assertEqual(trace["rounds"][0]["actions"], [{**calls[0], "sequence": 1}])
 
+    def test_sector_is_cut_to_the_configured_company_bound(self):
+        """DELIBERATE PIN. The provider passes its configured company bound to the ranker."""
+        members = ["AAA", "BBB", "CCC"]
+        facts = {t: [("2025-12-31", str(i))] for i, t in enumerate(members, 1)}
+        trace, _ = self.run_scope(members, facts, bounds={"companies": 2})
+        self.assertEqual(trace["scope"]["tickers"], ["CCC", "BBB"])
+        self.assertEqual(trace["scope"]["largest"]["kept"], [measured("CCC", "3"), measured("BBB", "2")])
+
     def test_exactly_nine_members_cuts_only_the_smallest(self):
         members = [f"C{i:02}" for i in range(1, 10)]
         facts = {ticker: [("2025-12-31", str(i * 100))] for i, ticker in enumerate(members, 1)}
@@ -265,7 +298,7 @@ class SectorScopeTests(unittest.TestCase):
 
     def test_named_companies_with_sector_phrase_stay_resolved(self):
         """DELIBERATE PIN: named companies take precedence and are never size-cut."""
-        trace, calls = self.run_scope(["C01", "C02", "C03"], named=["ZX", "YX"])
+        trace, calls = self.run_scope([f"C{i:02}" for i in range(1, 10)], named=["ZX", "YX"])
         self.assertEqual(trace["scope"]["tickers"], ["ZX", "YX"])
         self.assertEqual(trace["scope"]["how"], "resolved")
         self.assertNotIn("largest", trace["scope"])
@@ -273,13 +306,13 @@ class SectorScopeTests(unittest.TestCase):
 
     def test_theme_without_sector_keeps_hit_ranking(self):
         """DELIBERATE PIN: a no-ticker theme still uses candidate_search."""
-        trace, calls = self.run_scope([], sector=False, search_order=["BBB", "AAA", "BBB", "CCC", "BBB", "AAA"])
+        trace, calls = self.run_scope([], sector=False, search_order=["CCC", "BBB", "AAA", "BBB", "BBB", "AAA"])
         self.assertEqual(trace["scope"]["tickers"], ["BBB", "AAA", "CCC"])
         self.assertEqual(trace["scope"]["how"], "candidate_search")
         self.assertEqual(trace["scope"]["candidates"], [
-            {"ticker": "BBB", "hits": 3, "best_rank": 1, "pass": 1},
-            {"ticker": "AAA", "hits": 2, "best_rank": 2, "pass": 1},
-            {"ticker": "CCC", "hits": 1, "best_rank": 4, "pass": 1},
+            {"ticker": "BBB", "hits": 3, "best_rank": 2, "pass": 1},
+            {"ticker": "AAA", "hits": 2, "best_rank": 3, "pass": 1},
+            {"ticker": "CCC", "hits": 1, "best_rank": 1, "pass": 1},
         ])
         self.assertNotIn("largest", trace["scope"])
         self.assertEqual([(call["tool"], call["need"]) for call in calls], [("search_text", None)])
