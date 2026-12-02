@@ -97,8 +97,8 @@ def store_sources(db):
             for acc, url, served, extraction in rows}
 
 
-def expected_s4b_record(args, filings):
-    """The five-filing fixture's checked answer before RD11 added provenance."""
+def expected_without_provenance(args, filings):
+    """The five-filing fixture's expected record apart from provenance."""
     reply = json.loads(args["provider_response"]["output"][-1]["content"][0]["text"])
     sections = deepcopy(reply["sections"])
     fact = {"kind": "fact", "metric": "revenue", "label": "Revenue", "display_source": "cell",
@@ -109,7 +109,7 @@ def expected_s4b_record(args, filings):
              "sec_url": filings[N_K]["sec_url"], "filed": "2026-02-25", "period_start": "2024-01-29",
              "period_end": "2025-01-26", "location": {"block": 1, "row": 2, "position": 2}}
     passage_url = filings[N_Q]["sec_url"]
-    passage = {"kind": "text", "quote": "delays eased somewhat", "context": "supply delays eased somewhat",
+    passage = {"kind": "text", "company": "NVDA", "quote": "delays eased somewhat", "context": "supply delays eased somewhat",
                "block": 0, "start": 7, "end": 28, "accession": N_Q, "filed": "2026-05-20",
                "sec_url": passage_url, "link": passage_url + "#:~:text=delays%20eased%20somewhat"}
     growth = {"kind": "calc", "metric": "revenue_growth", "company": "NVDA", "rule": "growth", "places": 4,
@@ -128,7 +128,7 @@ def expected_s4b_record(args, filings):
     return deepcopy({
         "record_version": 1, "question_id": "q-s6", "submission_id": None, "question": args["question"],
         "created": "2026-12-01T00:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
-        "scope": {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]}, **args["provider_request"],
+        "scope": {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]}, "resolution": None, "workflow": None, **args["provider_request"],
         "key_sha256": None, "provider_calls": 1, "seconds": 0.4, "tokens": None,
         "ledger": ledger, "reply": reply, "sections": sections, "rejected": [], "not_found": [], "unavailable": [],
     })
@@ -160,7 +160,7 @@ class RecordReportFrontS6Tests(unittest.TestCase):
 
     def test_only_provenance_changes(self):
         args = record_inputs(self.db, self.store_hash, cross_filing_input=True)
-        expected = expected_s4b_record(args, store_sources(self.db))
+        expected = expected_without_provenance(args, store_sources(self.db))
         built = record.build_record(**args)
         self.assertEqual(set(built), set(expected) | {"provenance"})
         self.assertEqual({key: built[key] for key in expected}, expected)
