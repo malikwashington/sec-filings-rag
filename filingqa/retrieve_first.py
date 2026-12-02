@@ -406,6 +406,14 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     fact_calls = state.get("_fact_calls")
     topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
     limit = min(bounds.candidates, 20)
+    graded = set()
+    if round_state["n"] == 2:
+        graded = {
+            (batch["ticker"], grade["handle"])
+            for batch in state["rounds"][0]["judged"]
+            for grade in batch["grades"]
+            if grade["grade"] != "unscored"
+        }
     admitted = Counter()
     for batch in round_state["judged"]:
         admitted[batch["ticker"]] += len(batch["grades"])
@@ -456,7 +464,7 @@ def _gather_batches(state, round_state, actions, tool, bounds):
             if passage["kind"] != "evidence":
                 continue
             ticker = passage["ticker"]
-            if admitted[ticker] < limit:
+            if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
                 by_ticker.setdefault(ticker, []).append(passage)
                 admitted[ticker] += 1
         evidence = state.get("_passages")
