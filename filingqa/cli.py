@@ -184,12 +184,18 @@ def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow
         "max_result_chars": 48000 if args.max_result_chars is None else args.max_result_chars,
     }
     if args.mode == "workflow":
-        from filingqa import retrieve_first
+        from filingqa import companies, retrieve_first
 
         helpers, options, retrieve = workflow
         per_call = 32000
         bounds = retrieve_first.Bounds(**options["bounds"])
-        derived = retrieve_first.workflow_budget(table, question, tickers, bounds, per_call=per_call)
+        budget_table = table
+        if not hasattr(table, "companies"):
+            budget_table = companies.Table(
+                companies=(), stored=frozenset(), sha256="",
+                aliases={"names": {}, "ticker_words": (), "common_words": (), "sectors": {}},
+            )
+        derived = retrieve_first.workflow_budget(budget_table, question, tickers, bounds, per_call=per_call)
         for name in limits:
             typed = getattr(args, name)
             limits[name] = derived[name] if typed is None else min(typed, derived[name])
@@ -238,7 +244,7 @@ def _live_ask_provider(args, api_key, question, tickers, *, table=None, workflow
         settings["retrieve"] = retrieve
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
     elif args.mode == "workflow":
-        settings.update(per_call=per_call, retrieve=retrieve)
+        settings.update(per_call=per_call, retrieve=retrieve, budget=budget)
         provider = retrieve_first.WorkflowProvider(adapter, table, helpers, {**options, "budget": budget})
     return provider, settings, adapter
 
