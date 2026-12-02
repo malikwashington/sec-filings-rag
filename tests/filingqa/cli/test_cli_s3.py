@@ -608,15 +608,15 @@ class AskRefusedTests(AskTestCase):
                 self.assertEqual(outcome, (1, "", "give one of --script or --mode\n"))
                 self.assert_nothing_ran(fake)
 
-    def test_mode_without_tickers_exits_one(self):
-        """Ruling I.13.3: ask --mode requires --tickers."""
+    def test_mode_without_tickers_asks_with_an_empty_scope(self):
         fake = self.fake_ask()
-        for mode in ("loop", "retrieve"):
+        for mode in ("loop", "retrieve", "workflow"):
             with self.subTest(mode=mode):
-                code, stdout, stderr = invoke(self.arguments(mode=mode, tickers=None), BOTH)
-                self.assertEqual((code, stdout), (1, ""))
-                self.assertNotEqual(stderr, "")
-                self.assert_nothing_ran(fake)
+                fake.calls.clear()
+                code, _, stderr = invoke(self.arguments(mode=mode, tickers=None), BOTH)
+                self.assertEqual(code, 0, stderr)
+                call, = fake.calls
+                self.assertEqual(call["scope"], Scope((), ("10-K",)))
 
     def test_tickers_or_forms_with_no_value_exit_one(self):
         fake = self.fake_ask()
