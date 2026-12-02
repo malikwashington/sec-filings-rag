@@ -60,6 +60,7 @@ ROOT_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance", "cost",
+    "scope_requested", "scope_note", "key_figures",
 }
 UNAVAILABLE_KEYS = {"ticker", "metric", "span", "period_end", "status", "sequence"}
 NOTE = "Notes to consolidated financial statements, continued. The table below gives further detail."
@@ -406,7 +407,6 @@ class RenderedLabelTests(RecordCase):
                 self.assertEqual((rendered["display"], rendered["scale"], rendered["display_source"],
                                   rendered["location"]), expected)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_rest_of_the_record_is_as_before(self):
         """The root keys are the 22 of section 6 plus `unavailable`, `provenance`, `resolution`, `workflow` and `cost`; the ledger entry keeps its
         eleven keys; the part keeps `ref` and `rendered`."""
@@ -447,7 +447,6 @@ class UnavailableTests(RecordCase):
         self.assertIsInstance(built["unavailable"], list)
         return built["unavailable"]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_refused_figure_is_listed_with_its_cause_and_the_quoted_label(self):
         """Honeywell end to end at the record: the status string as served, label and all."""
         rows = self.unavailable([ledger_entry([status_item(HONEYWELL)], sequence=3)])
@@ -457,7 +456,6 @@ class UnavailableTests(RecordCase):
         }])
         self.assertEqual(set(rows[0]), UNAVAILABLE_KEYS)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_every_cause_is_carried_as_served(self):
         causes = ['not in statement: "Total operating profit*"', "no printed label", "conflict",
                   "wrong sign", "wrong unit", "no tag found", HONEYWELL_EBITDA, "zero denominator",
@@ -472,7 +470,6 @@ class UnavailableTests(RecordCase):
         self.assertEqual([row["status"] for row in rows], causes)
         self.assertEqual([row["sequence"] for row in rows], list(range(1, len(causes) + 1)))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_rows_are_in_call_order_then_payload_order(self):
         first = ledger_entry([status_item("no tag found", ticker="ZZZ"),
                               status_item("conflict", ticker="AAA")], sequence=1)
@@ -481,7 +478,6 @@ class UnavailableTests(RecordCase):
         self.assertEqual([(row["ticker"], row["sequence"]) for row in rows],
                          [("ZZZ", 1), ("AAA", 1), ("MMM", 2)])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_same_status_for_the_same_company_metric_span_and_period_is_listed_once(self):
         """Within one payload and across calls; the row names the first call that served it."""
         repeated = status_item(HONEYWELL)
@@ -493,7 +489,6 @@ class UnavailableTests(RecordCase):
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["sequence"], 2)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_difference_in_any_one_of_the_five_makes_another_row(self):
         base = status_item(HONEYWELL)
         others = [dict(base, ticker="HONA"), dict(base, metric="ebitda"), dict(base, span="quarter"),
@@ -505,14 +500,12 @@ class UnavailableTests(RecordCase):
                          [{key: item[key] for key in ("ticker", "metric", "span", "period_end", "status")}
                           for item in [base, *others]])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_evidence_items_and_status_items_with_no_date_are_not_listed(self):
         item = self.item(self.db)
         rows = self.unavailable([ledger_entry([item, status_item("no tag found", period_end=None),
                                                status_item("conflict")])])
         self.assertEqual([row["status"] for row in rows], ["conflict"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_there_is_an_empty_list_when_no_status_was_served(self):
         self.assertEqual(self.unavailable([]), [])
         self.assertEqual(self.unavailable([ledger_entry([self.item(self.db)])]), [])
@@ -559,14 +552,12 @@ class UnavailableTests(RecordCase):
                 self.assertIs(built["ledger"][0]["matched"], False)
                 self.assertEqual(built["unavailable"], [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_call_that_was_not_served_is_not_listed(self):
         for disposition in ("error", "refused", "cancelled"):
             with self.subTest(disposition=disposition):
                 entry = ledger_entry([status_item(HONEYWELL)], disposition=disposition)
                 self.assertEqual(self.unavailable([entry]), [])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_only_get_facts_calls_are_read(self):
         entry = ledger_entry([status_item(HONEYWELL)], tool="search_text")
         self.assertEqual(self.unavailable([entry]), [])
@@ -578,7 +569,6 @@ class UnavailableTests(RecordCase):
         built = self.build(self.db, EMPTY_REPLY, [matched, unmatched], response=response)
         self.assertEqual([(row["ticker"], row["sequence"]) for row in built["unavailable"]], [("AAA", 1)])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_failed_record_has_an_empty_list(self):
         entry = ledger_entry([status_item(HONEYWELL)])
         response = provider_response(EMPTY_REPLY, [entry])
