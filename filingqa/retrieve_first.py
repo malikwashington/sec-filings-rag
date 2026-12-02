@@ -265,7 +265,12 @@ def largest_by_revenue(state, tool, members, limit) -> dict:
 
     latest = {}
     if result["status"] == "completed":
-        for item in json.loads(result["output"])["items"]:
+        payload = json.loads(result["output"])
+        stop = _result_stop(action["tool"], result, payload)
+        if stop is not None:
+            cause, detail = stop
+            _record_stop(state, "candidates", cause, action["tool"], sequence + 1, detail)
+        for item in payload["items"]:
             if item["kind"] != "evidence":
                 continue
             ticker = item["ticker"]
