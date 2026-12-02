@@ -1053,6 +1053,32 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
 
         enough.setdefault("model_verdict", None)
         enough.setdefault("overridden", False)
+        if rounds_left == 0:
+            needs_by_id = {need["id"]: need for need in needs}
+            rows = company_rows if company_rows is not None else ((None, row) for row in enough["needs"])
+            for ticker, row in rows:
+                if row["state"] not in {"partly", "not_met"}:
+                    continue
+                need = needs_by_id[row["id"]]
+                ticker = row.get("ticker") or ticker
+                if need["company"] != "each":
+                    tickers = [need["company"]]
+                else:
+                    tickers = [ticker] if ticker is not None else state["scope"]["tickers"]
+                suggestion = row["next"]
+                if suggestion is not None:
+                    action, value = suggestion["action"], suggestion["value"]
+                    row["would_search"] = {
+                        "action": action, "query": value if action == "search" else None,
+                        "value": value, "tickers": tickers, "source": "model",
+                    }
+                elif need["kind"] == "passage":
+                    row["would_search"] = {
+                        "action": "search", "query": model_steps.refetch_query(need["topic"] or fallback_topic),
+                        "value": None, "tickers": tickers, "source": "code",
+                    }
+                else:
+                    row["would_search"] = None
         round_state["enough"] = enough
         set_step("loop")
         verdict = enough["verdict"]
