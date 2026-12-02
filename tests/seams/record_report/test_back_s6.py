@@ -23,16 +23,18 @@ HEADINGS = ["#", "Claim", "Evidence", "Company", "Filing", "Position", "Value or
             "Tool call", "Payload digest", "Store", "Inputs"]
 FINGERPRINT = "e3" * 32
 FETCH_REASON = "fetch time was not recorded when this corpus was fetched"
-CURL = 'curl -A "your-name your-email" ADDRESS | shasum -a 256'
 VERIFY = "filingqa verify-source --record FILE"
-CHECK = ("Each figure can be checked against the SEC's own copy. Download the filing from the address "
-         f"in its row with a plain HTTP client, not a browser's Save As, for example {CURL}, and "
-         f"compare the result with the SHA-256 in the row. {VERIFY} does this for every filing this "
-         "answer cites. A matching digest shows the answer was read from that exact document. "
+CHECK = ("Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
+         "whose address changes over time, just before the end of every HTML page it serves, so a digest of the page "
+         "as downloaded does not repeat. The SHA-256 in each row is of the filing's document with that tag removed: "
+         f"{VERIFY} downloads each filing this answer cites, removes the tag and compares. A row with no SHA-256 "
+         "cannot be checked this way. A matching digest shows the answer was read from that exact document. "
          "It is not a signature and does not show that this report was not edited.")
 LEGEND = ("“not recorded” marks missing filing form, quotation company or fact tag, and provenance "
           "in records made before it was recorded. The record also omits the choosing rule, payload "
-          "text, per-call store fingerprints, restatements and SEC table-cell anchors.")
+          "text, per-call store fingerprints, restatements and SEC table-cell anchors. "
+          "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+          "the record also keeps the digest of the page as served.")
 
 
 def handmade_record():
@@ -42,7 +44,7 @@ def handmade_record():
     fact["sec_url"] = "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000022/report.htm"
     sources = [
         {"accession": item["accession"], "sec_url": item["sec_url"], "document_sha256": page * 4,
-         "extraction_sha256": extraction * 32, "fetched_at": None, "fetched_at_basis": None,
+         "document_canonical_sha256": page * 4, "extraction_sha256": extraction * 32, "fetched_at": None, "fetched_at_basis": None,
          "errors": {"fetched_at": FETCH_REASON}}
         for item, page, extraction in ((passage, "0123456789abcdef", "b2"), (fact, "FEDCBA9876543210", "d4"))
     ]
@@ -143,18 +145,19 @@ class RecordReportBackS6Tests(unittest.TestCase):
                 self.assertEqual([[row[key] for key in FIELDS] for row in rows], expected)
 
     def assert_digest_cell(self, filing, source):
-        digest = source["document_sha256"]
+        digest = source["document_canonical_sha256"]
         self.assertIn(source["accession"], visible(filing))
         self.assertIn({"text": "SEC filing", "href": source["sec_url"]}, filing["links"])
         self.assertTrue(visible(filing).endswith(" · SHA-256 " + digest[:12]), visible(filing))
         self.assertIn({"title": digest, "text": digest[:12]}, filing["codes"])
 
     def test_rows_and_download(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         report = render(json.dumps(data).encode())
         passage, fact = data["provenance"]["sources"]
         fields = ["accession", "sec_url", *FIELDS]
-        expected = [[s["accession"], s["sec_url"], s["document_sha256"], "", s["extraction_sha256"], FINGERPRINT]
+        expected = [[s["accession"], s["sec_url"], s["document_canonical_sha256"], "", s["extraction_sha256"], FINGERPRINT]
                     for s in (fact, passage)]
         reader = csv.DictReader(io.StringIO(report["csv"], newline=""))
         self.assertEqual(reader.fieldnames, COLUMNS)
@@ -164,9 +167,11 @@ class RecordReportBackS6Tests(unittest.TestCase):
                 self.assertEqual(list(row), COLUMNS)
 
     def test_csv_guards_provenance_cells(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         fact = data["provenance"]["sources"][1]
         fact["document_sha256"] = "=1+2"
+        fact["document_canonical_sha256"] = "=1+2"
         fact["extraction_sha256"] = "+3"
         data["provenance"]["setup"]["fingerprint"] = "@example"
         report = render(json.dumps(data).encode())
@@ -176,6 +181,7 @@ class RecordReportBackS6Tests(unittest.TestCase):
         self.assertEqual([exported[key] for key in fields], ["'=1+2", "'+3", "'@example"])
 
     def test_computed_row_uses_its_own_filing(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         passage, fact = data["provenance"]["sources"]
         calculated = calculated_record()
@@ -187,7 +193,7 @@ class RecordReportBackS6Tests(unittest.TestCase):
         data["ledger"] = calculated["ledger"]
         data["sections"][0]["blocks"] = [{"type": "claim", "parts": [computed]}]
         report = render(json.dumps(data).encode())
-        self.assert_provenance_fields(report, [[fact["document_sha256"], "", fact["extraction_sha256"], FINGERPRINT]])
+        self.assert_provenance_fields(report, [[fact["document_canonical_sha256"], "", fact["extraction_sha256"], FINGERPRINT]])
         for rows in (report["rows"], download(report)):
             row, = rows
             self.assertEqual((row["accession"], row["sec_url"]), (fact["accession"], fact["sec_url"]))
@@ -203,7 +209,7 @@ class RecordReportBackS6Tests(unittest.TestCase):
         self.assertLess(html.before_table.index("lineage-check"), html.before_table.index("lineage-setup"))
         check = html.paragraphs["lineage-check"]
         self.assertEqual(visible(check), CHECK)
-        self.assertEqual([visible(code) for code in check["codes"]], [CURL, VERIFY])
+        self.assertEqual([visible(code) for code in check["codes"]], [VERIFY])
         setup = html.paragraphs["lineage-setup"]
         self.assertEqual(visible(setup), "Setup fingerprint: " + FINGERPRINT)
         self.assertEqual([visible(code) for code in setup["codes"]], [FINGERPRINT])
@@ -230,13 +236,14 @@ class RecordReportBackS6Tests(unittest.TestCase):
             self.assertEqual([r["setup_fingerprint"] for r in rows], ["", ""])
 
     def test_missing_source_and_legacy_record(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         data["provenance"]["sources"].pop()  # The fact has no source. The passage still has one.
         passage, = data["provenance"]["sources"]
         report = render(json.dumps(data).encode())
         self.assert_provenance_fields(report, [
             ["not recorded", "not recorded", "not recorded", FINGERPRINT],
-            [passage["document_sha256"], "", passage["extraction_sha256"], FINGERPRINT],
+            [passage["document_canonical_sha256"], "", passage["extraction_sha256"], FINGERPRINT],
         ])
         fact_cell, passage_cell = filing_cells(report)
         self.assertTrue(visible(fact_cell).endswith(" · SHA-256 not recorded"))
@@ -256,25 +263,29 @@ class RecordReportBackS6Tests(unittest.TestCase):
                 self.assertEqual(visible(setup), "Setup fingerprint: not recorded")
 
     def test_present_source_with_null_digest(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         passage, fact = data["provenance"]["sources"]
         fact["document_sha256"] = None
+        fact["document_canonical_sha256"] = None
         fact["errors"]["document_sha256"] = "not in the store"
         report = render(json.dumps(data).encode())
         self.assert_provenance_fields(report, [
             ["", "", fact["extraction_sha256"], FINGERPRINT],
-            [passage["document_sha256"], "", passage["extraction_sha256"], FINGERPRINT],
+            [passage["document_canonical_sha256"], "", passage["extraction_sha256"], FINGERPRINT],
         ])
         fact_cell, passage_cell = filing_cells(report)
         self.assertNotIn("SHA-256", visible(fact_cell))
         self.assert_digest_cell(passage_cell, passage)
 
     def test_malformed_digest_has_no_filing_suffix(self):
+        """DELIBERATE PIN. Both source digests carry the same fixture value."""
         data = handmade_record()
         fact = data["provenance"]["sources"][1]
         for digest in ("a" * 63, "a" * 65, "g" + "a" * 63):
             with self.subTest(digest=digest):
                 fact["document_sha256"] = digest
+                fact["document_canonical_sha256"] = digest
                 report = render(json.dumps(data).encode())
                 self.assertEqual(report["rows"][0]["document_sha256"], digest)
                 fact_cell, _ = filing_cells(report)

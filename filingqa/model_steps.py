@@ -1,0 +1,358 @@
+from datetime import date
+
+from . import canonical, companies
+from .anthropic_client import _matches_shape
+from .search import query_words, read_period
+
+
+_JUDGE_GRADES = ("answers", "part", "related")
+
+
+def _judge_grades(value, count):
+    if (
+        not isinstance(value, dict)
+        or value.keys() != {"items", "none_answer"}
+        or type(value["none_answer"]) is not bool
+        or not isinstance(value["items"], list)
+        or len(value["items"]) > 10
+    ):
+        return None
+
+    grades = {}
+    for item in value["items"]:
+        if not isinstance(item, dict) or item.keys() != {"n", "grade"}:
+            return None
+        number, grade = item["n"], item["grade"]
+        if (
+            type(number) is not int
+            or not 1 <= number <= count
+            or number in grades
+            or grade not in _JUDGE_GRADES
+        ):
+            return None
+        grades[number] = grade
+    return grades
+
+
+def judge(client_call, model, question, company, topic, passages, rubric) -> dict:
+    user = f"Question: {question}"
+    if topic and topic != question:
+        user += f"\nTopic: {topic}"
+    candidates = [
+        f"[{number}] {company['name']} ({company['ticker']}), "
+        f"form {passage['form']}, filed {passage['filed']}\n{passage['text'][:1200]}"
+        for number, passage in enumerate(passages, 1)
+    ]
+    user += "\n\nCandidates:\n" + "\n\n".join(candidates)
+    reply = client_call(model, rubric["text"], user, rubric["schema"])
+    status, reason = reply["status"], reply["reason"]
+    handles = [passage["handle"] for passage in passages]
+
+    grades = None
+    if status == "ok":
+        grades = _judge_grades(reply["value"], len(handles))
+        if grades is None:
+            status, reason = "unscored", "invalid judge ranking"
+
+    if grades is None:
+        default_grade = "unscored"
+        grades = {}
+        none_answer = None
+        forward = handles[:6]
+    else:
+        status = "scored"
+        default_grade = "not relevant"
+        none_answer = reply["value"]["none_answer"]
+        forward = [
+            handles[number - 1]
+            for priority in _JUDGE_GRADES
+            for number, grade in grades.items()
+            if grade == priority
+        ][:6]
+
+    return {
+        "status": status,
+        "grades": [
+            {"handle": handle, "grade": grades.get(number, default_grade)}
+            for number, handle in enumerate(handles, 1)
+        ],
+        "none_answer": none_answer,
+        "forward": forward,
+        "usage": reply["usage"],
+        "cost_usd": reply["cost_usd"],
+        "reason": reason,
+    }
+
+
+def _metric_kind(definition):
+    return "calculated" if definition["kind"] == "calculated" else "fact"
+
+
+def code_needs(question, scope_tickers, metrics):
+    # The workflow imports this module and owns the shared metric matcher.
+    from .retrieve_first import _mentioned_metrics
+
+    if not scope_tickers:
+        return []
+    table = companies.load()
+    mentioned = _mentioned_metrics(question.replace("_", " "), metrics)
+    period = read_period(question)
+    words = query_words(question)
+    items = []
+    for ticker in dict.fromkeys(scope_tickers):
+        name = companies.lookup(table, ticker).get("name", "")
+        excluded = set(query_words(name)) | set(query_words(ticker))
+        remaining = [word for word in words if word not in excluded]
+        topic = " ".join(remaining) if remaining != words else question
+        items.append({
+            "id": f"n{len(items) + 1}", "kind": "passage", "company": ticker,
+            "topic": topic, "metric": None, "period": period,
+        })
+        for metric in mentioned:
+            items.append({
+                "id": f"n{len(items) + 1}", "kind": _metric_kind(metrics[metric]),
+                "company": ticker, "topic": None, "metric": metric, "period": period,
+            })
+    return items
+
+
+def _needs_scope(resolution, proposed, table):
+    resolved = [row["ticker"] for row in resolution["companies"]]
+    if resolved or proposed["companies"]:
+        tickers = resolved or proposed["companies"]
+    elif resolution["sectors"]:
+        tickers = [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
+    else:
+        tickers = []
+        for company in table.companies:
+            if company["sub_industry"] in proposed["sectors"]:
+                ticker = next((symbol for symbol in company["tickers"] if symbol in table.stored), None)
+                if ticker is not None:
+                    tickers.append(ticker)
+        tickers.sort()
+    return list(dict.fromkeys(tickers))
+
+
+def _needs_period(value, dropped, field):
+    if value is None:
+        return None
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    period = read_period(value)
+    if period is None:
+        dropped.append({"field": field, "value": value})
+    return period
+
+
+def _needs_proposal(value, labels, table, dropped):
+    proposed = {"companies": [], "sectors": [], "phrases": [], "period": None, "not_in_corpus": []}
+    for name in value["companies"]:
+        hit = companies.lookup(table, name)
+        if hit["status"] == "not_in_corpus":
+            absent = {"ticker": hit["ticker"], "name": hit["name"]}
+            if absent not in proposed["not_in_corpus"]:
+                proposed["not_in_corpus"].append(absent)
+        elif hit["status"] != "found":
+            dropped.append({"field": "companies", "value": name})
+        elif hit["ticker"] not in proposed["companies"]:
+            if len(proposed["companies"]) < 8:
+                proposed["companies"].append(hit["ticker"])
+            else:
+                dropped.append({"field": "companies", "value": name})
+    for field, limit in (("sectors", 3), ("phrases", 4)):
+        for entry in value[field]:
+            valid = entry in labels if field == "sectors" else 2 <= len(entry) <= 80
+            if valid and len(proposed[field]) < limit:
+                proposed[field].append(entry)
+            else:
+                dropped.append({"field": field, "value": entry})
+    proposed["period"] = _needs_period(value["period"], dropped, "period")
+    return proposed
+
+
+def _needs_items(rows, scope, metrics, table, dropped, unknown):
+    items = []
+    for row in rows[:12]:
+        company, kind, metric = row["company"], row["kind"], row["metric"]
+        if company != "each":
+            hit = companies.lookup(table, company)
+            if hit["status"] != "found" or hit["ticker"] not in scope:
+                dropped.append({"field": "needs", "value": row})
+                continue
+            company = hit["ticker"]
+        if metric is not None and metric not in metrics:
+            unknown.append({"company": company if company != "each" else "", "metric": metric})
+            dropped.append({"field": "needs", "value": row})
+            continue
+        if kind != "passage":
+            if metric is None:
+                dropped.append({"field": "needs", "value": row})
+                continue
+            kind = _metric_kind(metrics[metric])
+        period = _needs_period(row["period"], dropped, "needs.period")
+        items.append({
+            **row, "id": f"n{len(items) + 1}", "company": company, "kind": kind, "period": period,
+            "metric": None if kind == "passage" else metric,
+        })
+    dropped.extend({"field": "needs", "value": row} for row in rows[12:])
+    return items
+
+
+def needs(client_call, model, question, resolution, metrics, labels, forms, rubric, table) -> dict:
+    metric_groups = {"tagged": [], "calculated": []}
+    for name, definition in metrics.items():
+        group = "calculated" if _metric_kind(definition) == "calculated" else "tagged"
+        metric_groups[group].append(name)
+    user = canonical({
+        "question": question, "resolution": resolution, "metrics": metric_groups,
+        "labels": labels, "forms": forms,
+    }).decode("utf-8")
+    reply = client_call(model, rubric["text"], user, rubric["schema"])
+    status, reason = reply["status"], reply["reason"]
+    dropped, unknown = [], []
+    proposed = None
+    empty_proposal = {"companies": [], "sectors": []}
+    if status == "ok":
+        value = reply["value"]
+        if _matches_shape(value, rubric["schema"]):
+            status = "scored"
+            proposed = _needs_proposal(value, labels, table, dropped)
+        else:
+            status, reason = "unscored", reason or "invalid needs reply"
+
+    scope = _needs_scope(resolution, proposed or empty_proposal, table)
+    if status == "scored":
+        for metric in value["unknown_metrics"]:
+            if metric in metrics:
+                dropped.append({"field": "unknown_metrics", "value": metric})
+            else:
+                unknown.append(metric)
+        items = _needs_items(value["needs"], scope, metrics, table, dropped, unknown)
+    else:
+        items = code_needs(question, scope, metrics)
+
+    return {
+        "status": status, "items": items, "dropped": dropped, "proposed": proposed,
+        "unknown_metrics": unknown, "scope_hint": scope, "usage": reply["usage"],
+        "cost_usd": reply["cost_usd"], "reason": reason,
+    }
+
+
+_ENOUGH_STATES = ("met", "partly", "not_met")
+_ENOUGH_VERDICTS = ("enough", "gather_more", "cannot_answer")
+
+
+def _enough_evidence(items):
+    for item in items:
+        if "text" not in item:
+            yield item
+        elif item.get("grade") in _JUDGE_GRADES:
+            yield {**item, "text": item["text"][:300]}
+
+
+def _readable_enough(value):
+    return (
+        isinstance(value, dict)
+        and value.keys() == {"needs", "verdict"}
+        and value["verdict"] in _ENOUGH_VERDICTS
+        and isinstance(value["needs"], list)
+        and all(
+            isinstance(row, dict)
+            and row.keys() == {"id", "state", "next"}
+            and isinstance(row["id"], str)
+            and row["state"] in _ENOUGH_STATES
+            for row in value["needs"]
+        )
+    )
+
+
+def _valid_enough_action(suggestion, need_id, evidence_by_need):
+    if not isinstance(suggestion, dict) or suggestion.keys() != {"action", "value"}:
+        return False
+    action, value = suggestion["action"], suggestion["value"]
+    if action == "give_up":
+        return value is None or isinstance(value, str)
+    if not isinstance(value, str):
+        return False
+    if action == "search":
+        return 2 <= len(value) <= 80 and not any(
+            entry["need"] == need_id and entry["tool"] == "search_text"
+            and entry["arguments"]["query"] == value
+            for entry in evidence_by_need.get("actions", ())
+        )
+    if action == "other_period":
+        return read_period(value) is not None
+    if action == "other_form":
+        return value in evidence_by_need.get("scope", {}).get("forms", ()) and not any(
+            item.get("form") == value for item in evidence_by_need.get(need_id, ())
+        )
+    return False
+
+
+def enough(client_call, model, question, needs, evidence_by_need, round_no, rounds_left, rubric) -> dict:
+    user = canonical({
+        "question": question,
+        "needs": {
+            need["id"]: {
+                **{key: value for key, value in need.items() if key != "id"},
+                "evidence": list(_enough_evidence(evidence_by_need.get(need["id"], ()))),
+            }
+            for need in needs
+        },
+        "round_no": round_no,
+        "rounds_left": rounds_left,
+    }).decode("utf-8")
+    reply = client_call(model, rubric["text"], user, rubric["schema"])
+    status, reason = reply["status"], reply["reason"]
+    rows, dropped = [], []
+    verdict = None
+    if status == "ok":
+        value = reply["value"]
+        if _readable_enough(value):
+            status, verdict = "scored", value["verdict"]
+            remaining_ids = {need["id"] for need in needs}
+            for row in value["needs"]:
+                need_id, state, suggestion = row["id"], row["state"], row["next"]
+                if need_id not in remaining_ids:
+                    dropped.append(row)
+                    continue
+                remaining_ids.remove(need_id)
+                if suggestion is not None and (
+                    state == "met" or not _valid_enough_action(suggestion, need_id, evidence_by_need)
+                ):
+                    dropped.append(row)
+                    suggestion = None
+                rows.append({"id": need_id, "state": state, "next": suggestion})
+        else:
+            status, reason = "unscored", reason or "invalid enough reply"
+
+    return {
+        "status": status, "needs": rows, "verdict": verdict, "dropped": dropped,
+        "usage": reply["usage"], "cost_usd": reply["cost_usd"], "reason": reason,
+    }
+
+
+def code_enough(needs, evidence_by_need):
+    rows = []
+    for need in needs:
+        need_id = need["id"]
+        items = evidence_by_need.get(need_id, ())
+        state = "not_met"
+        if need["kind"] == "passage":
+            grades = {item.get("grade") for item in items}
+            if grades.intersection(("answers", "part")):
+                state = "met"
+            elif "related" in grades:
+                state = "partly"
+        elif any(item.get("value") is not None for item in items):
+            state = "met"
+        rows.append({"id": need_id, "state": state, "next": None})
+
+    verdict = "enough" if all(row["state"] != "not_met" for row in rows) else "gather_more"
+    return {
+        "status": "code", "needs": rows, "verdict": verdict, "dropped": [],
+        "usage": None, "cost_usd": None, "reason": None,
+    }

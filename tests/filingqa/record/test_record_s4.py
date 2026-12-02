@@ -75,7 +75,7 @@ ITEM_KEYS = {"kind", "handle", "ticker", "metric", "span", "period_start", "peri
              "rule", "version", "places", "accession", "filed", "inputs"}
 ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-    "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+    "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
@@ -819,7 +819,7 @@ class MixedRecordTests(ComputedCase):
         self.assertEqual(fact_part, {"ref": revenue_item["handle"], "rendered": {
             **self.fact_rendered("revenue", REV), "label": "Revenue"}})
         self.assertEqual(text_part, {"ref": text_item["handle"], "rendered": {
-            "kind": "text", "quote": "exhibit.", "context": QUOTE, "accession": ACC1, "filed": FILED,
+            "kind": "text", "company": "NVDA", "quote": "exhibit.", "context": QUOTE, "accession": ACC1, "filed": FILED,
             "sec_url": SEC_URL, "block": 4, "start": QUOTE.index("exhibit"), "end": len(QUOTE),
             "link": SEC_URL + "#:~:text=exhibit."}})
         self.assertEqual((calc_part["ref"], calc_part["rendered"]["kind"], calc_part["rendered"]["display"]),
@@ -828,11 +828,14 @@ class MixedRecordTests(ComputedCase):
         self.assertEqual(calc_part["rendered"]["inputs"][2]["rendered"], fact_part["rendered"])
 
     def test_the_rest_of_the_record_is_as_before(self):
-        """24 root keys, the usual receipt fields, and the canonical record round-trip."""
+        """26 root keys, the usual receipt fields, and the canonical record round-trip."""
         db = self.load()
         item = self.ebitda(db)
         built, part = self.cited(db, item)
         self.assertEqual(set(built), ROOT_KEYS)
+        keys = list(built)
+        after_scope = keys.index("scope") + 1
+        self.assertEqual(keys[after_scope:after_scope + 2], ["resolution", "workflow"])
         revenue, = facts.get_facts(db, ["NVDA"], "revenue", "year", CURRENT[1], ["10-K"])
         fact_record, _ = self.cited(db, revenue)
         self.assertEqual(set(built["ledger"][0]), set(fact_record["ledger"][0]))

@@ -10,12 +10,16 @@ const askForm = ask.form;
 const search = byId('company-search');
 const matches = byId('company-matches');
 const chips = byId('company-chips');
+const narrow = byId('narrow');
+const resolved = byId('resolved');
+const resolvedChips = byId('resolved-chips');
 const question = byId('question');
 const period = byId('period');
 const examples = byId('examples');
 const print = byId('print');
 const downloadHtml = byId('download-html');
 const downloadCsv = byId('download-csv');
+const downloadGraph = byId('download-graph');
 
 let state = 'loading';
 let options;
@@ -159,6 +163,7 @@ function configureForms() {
 
 function setSubmitting(value) {
   submitting = value;
+  resolved.hidden = value || resolvedChips.children.length === 0;
   records.disabled = value;
   for (const control of askForm.elements) {
     // Company checkboxes also have a selection limit when the form is idle.
@@ -168,11 +173,48 @@ function setSubmitting(value) {
   updateForm();
 }
 
+function showResolvedCompanies(record) {
+  const resolution = record?.resolution;
+  const namedCompanies = resolution?.companies ?? [];
+  const covered = new Set(record?.workflow?.scope?.tickers ?? [
+    ...namedCompanies.map(({ ticker }) => ticker),
+    ...(resolution?.sectors ?? []).flatMap(({ tickers }) => tickers),
+  ]);
+  const names = new Map(companies.map(({ ticker, name }) => [ticker, name]));
+  for (const { ticker, name } of namedCompanies) names.set(ticker, name);
+
+  const companyChips = [...covered].map((ticker) => {
+    const chip = document.createElement('span');
+    const label = document.createElement('span');
+    const name = names.get(ticker);
+    label.textContent = name ? `${name} (${ticker}) ` : `${ticker} `;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = `Remove ${ticker}`;
+    remove.disabled = !options?.asking;
+    remove.addEventListener('click', () => {
+      if (submitting || !options?.asking) return;
+      covered.delete(ticker);
+      chip.remove();
+      resolved.hidden = covered.size === 0;
+      tickers = new Set(covered);
+      narrow.hidden = false;
+      narrow.open = true;
+      updateCompanySelection();
+    });
+    chip.append(label, remove);
+    return chip;
+  });
+  resolvedChips.replaceChildren(...companyChips);
+  resolved.hidden = submitting || covered.size === 0;
+}
+
 function displayRecord(record) {
   if (record) report.innerHTML = renderBody(record);
   else report.innerHTML = '';
   currentRecord = record;
-  for (const button of [print, downloadHtml, downloadCsv]) {
+  showResolvedCompanies(record);
+  for (const button of [print, downloadHtml, downloadCsv, downloadGraph]) {
     button.hidden = record?.status !== 'ok';
   }
 }
@@ -276,11 +318,43 @@ function download(content, type, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function fetchLineageGraph(record) {
+  const response = await fetch('/api/lineage-graph', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv;charset=utf-8' },
+    body: lineageCsv(record),
+  });
+  if (!response.ok) {
+    let body;
+    try {
+      body = await response.json();
+    } catch {
+      // An unreadable HTTP error body has no server message to display.
+    }
+    throw new Error(typeof body?.message === 'string' ? body.message : '');
+  }
+  return response.text();
+}
+
 print.addEventListener('click', () => window.print());
 downloadHtml.addEventListener('click', async () => {
   const record = currentRecord;
   if (!record) return;
-  download(renderDocument(record, await theme), 'text/html;charset=utf-8', `filing-report-${record.question_id}.html`);
+  const graph = await fetchLineageGraph(record).catch(() => undefined);
+  download(renderDocument(record, await theme, graph), 'text/html;charset=utf-8', `filing-report-${record.question_id}.html`);
+});
+downloadGraph.addEventListener('click', async () => {
+  const record = currentRecord;
+  if (!record) return;
+  let graph;
+  try {
+    graph = await fetchLineageGraph(record);
+  } catch (error) {
+    const message = typeof error?.message === 'string' ? error.message : '';
+    status.textContent = message || 'The lineage graph could not be made.';
+    return;
+  }
+  download(graph, 'text/html;charset=utf-8', `lineage-graph-${record.question_id}.html`);
 });
 downloadCsv.addEventListener('click', () => {
   const record = currentRecord;
@@ -326,6 +400,9 @@ try {
       examples.value = '';
     });
     showCompanies();
+  } else {
+    const result = await companyList;
+    if (Array.isArray(result?.companies)) companies = result.companies;
   }
   const errors = loaded.asking ? validateForm(readForm(), options.limits) : {};
   transition({ type: 'loaded', asking: loaded.asking, valid: Object.keys(errors).length === 0 });

@@ -353,8 +353,9 @@ class SetupTests(AskCase):
                 source, = result["provenance"]["sources"]
                 self.assertEqual(source, {
                     "accession": wb.ACC1, "sec_url": url, "document_sha256": digest,
+                    "document_canonical_sha256": None,
                     "extraction_sha256": extraction, "fetched_at": None, "fetched_at_basis": None,
-                    "errors": {"fetched_at": FETCH_REASON},
+                    "errors": {"fetched_at": FETCH_REASON, "document_canonical_sha256": "no source digests file beside the store"},
                 })
 
 

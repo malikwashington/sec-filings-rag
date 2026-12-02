@@ -138,9 +138,9 @@ function renderLookup(record) {
 function renderNotFound(record) {
   return record.not_found.length > 0
     ? `<section><h2>Not found</h2><ul>${record.not_found.map((entry) => {
-      const { reason, subject, wording } = entry;
+      const { reason, subject, wording, need } = entry;
       const message = Object.hasOwn(notFoundWordings, reason) ? notFoundWordings[reason] : (wording ?? reason);
-      return `<li>${escape(subject)}: ${escape(message)}</li>`;
+      return `<li>${escape(subject)}: ${escape(message)}${need == null ? "" : ` ${escape(need)}`}</li>`;
     }).join("")}</ul></section>`
     : "";
 }
@@ -275,12 +275,16 @@ export function renderUnavailable(record) {
   const rows = unavailableRows(record);
   if (rows.length === 0) return "";
 
+  return '<section><h2>Not available, and why</h2>' + unavailableTable(rows) + '</section>';
+}
+
+function unavailableTable(rows) {
   const body = rows.map(({ company, metric, period, why, call }) =>
     `<tr><td>${escape(company)}</td><td>${escape(metric)}</td><td>${escape(period)}</td>`
     + `<td>${escape(why)}</td><td>${escape(call)}</td></tr>`).join("");
-  return '<section><h2>Not available, and why</h2><table><thead><tr>'
+  return '<table><thead><tr>'
     + '<th>Company</th><th>Metric</th><th>Period</th><th>Why</th><th>Call</th></tr></thead>'
-    + `<tbody>${body}</tbody></table></section>`;
+    + `<tbody>${body}</tbody></table>`;
 }
 
 export function renderSources(record) {
@@ -410,7 +414,7 @@ export function lineageRows(record) {
           return `${role} ${metric} ${detail}`;
         }).join("; ") : "",
         question_id: record.question_id ?? "",
-        document_sha256: source ? source.document_sha256 ?? "" : unrecorded,
+        document_sha256: source ? source.document_canonical_sha256 ?? "" : unrecorded,
         fetched_at: source ? source.fetched_at ?? "" : unrecorded,
         extraction_sha256: source ? source.extraction_sha256 ?? "" : unrecorded,
         setup_fingerprint: setupFingerprint,
@@ -458,9 +462,13 @@ function lineageLink(address, label) {
     : "";
 }
 
+function isLineageDigest(digest) {
+  return typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest);
+}
+
 function lineageDocumentDigest(digest) {
   if (digest === "not recorded") return " · SHA-256 not recorded";
-  if (typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest)) {
+  if (isLineageDigest(digest)) {
     return ` · SHA-256 <code title="${escape(digest)}">${escape(digest.slice(0, 12))}</code>`;
   }
   return "";
@@ -516,17 +524,26 @@ export function renderLineage(record) {
   try {
     const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
     const body = rows.map(renderLineageRow).join("");
-    return '<p class="lineage-check">Each figure can be checked against the SEC\'s own copy. '
-      + "Download the filing from the address in its row with a plain HTTP client, not a browser's Save As, "
-      + 'for example <code>curl -A "your-name your-email" ADDRESS | shasum -a 256</code>, '
-      + "and compare the result with the SHA-256 in the row. <code>filingqa verify-source --record FILE</code> "
-      + "does this for every filing this answer cites. A matching digest shows the answer was read from that "
-      + "exact document. It is not a signature and does not show that this report was not edited.</p>"
+    const check = rows.some((row) => isLineageDigest(row.document_sha256))
+      ? "Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
+        + "whose address changes over time, just before the end of every HTML page it serves, so a digest "
+        + "of the page as downloaded does not repeat. The SHA-256 in each row is of the filing's document "
+        + "with that tag removed: <code>filingqa verify-source --record FILE</code> downloads each filing "
+        + "this answer cites, removes the tag and compares. A row with no SHA-256 cannot be checked this way. "
+        + "A matching digest shows the answer was read from that exact document. It is not a signature "
+        + "and does not show that this report was not edited."
+      : "This answer's filings cannot be checked by digest: its record holds no SHA-256 of the filings' "
+        + "documents with the SEC's injected script tag removed. The SEC adds that tag, whose address "
+        + "changes over time, to every HTML page it serves, so a digest of the page as served cannot be "
+        + "reproduced. <code>filingqa verify-source --record FILE</code> reports such filings as not checked.";
+    return `<p class="lineage-check">${check}</p>`
       + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
       + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
       + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
       + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
-      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors.</p>";
+      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors. "
+      + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+      + "the record also keeps the digest of the page as served.</p>";
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
@@ -572,18 +589,60 @@ function renderUsage(tokens) {
   return `<p>Tokens: ${grouped(tokens.input_tokens)} in, ${grouped(tokens.output_tokens)} out${cost ? ` · Cost: $${cost}` : ""}</p>`;
 }
 
+function passageHeadingSuffix(workflow, ledger, ticker) {
+  if (workflow === null) return "";
+
+  let gathered = 0;
+  let relevant = 0;
+  const batches = [];
+  for (const { actions, judged } of workflow.rounds ?? []) {
+    for (const { need, tool, arguments: args, sequence } of actions) {
+      if (need === null || tool !== "search_text" || args.tickers.length !== 1
+        || args.tickers[0] !== ticker || sequence === null) continue;
+      const call = ledger.find((entry) => entry.sequence === sequence);
+      gathered += call?.handles.length ?? 0;
+    }
+    for (const batch of judged) {
+      if (batch.ticker !== ticker) continue;
+      batches.push(batch);
+      relevant += batch.grades.filter(({ grade }) => ["answers", "part", "related"].includes(grade)).length;
+    }
+  }
+
+  if (batches.length && batches.every(({ status }) => status === "unscored")) {
+    return " · judged: no (the judge's reply could not be read)";
+  }
+  return ` · ${gathered} passages gathered, ${relevant} judged relevant`;
+}
+
 function renderAnswer(record, cited) {
+  const workflow = record.workflow !== null && typeof record.workflow === "object" && !Array.isArray(record.workflow)
+    ? record.workflow : null;
+  const companies = [];
+  const groups = Object.create(null);
+  for (const { rendered: { company } } of cited) {
+    if (company && !Object.hasOwn(groups, company)) {
+      companies.push(company);
+      groups[company] = [];
+    }
+  }
+  const grouped = workflow !== null || companies.length >= 2;
+  const across = [];
   let next = 0;
-  return record.sections.map(({ kind, blocks }) => {
+  const sections = record.sections.map(({ kind, blocks }) => {
     const claims = blocks.map(({ parts }) => {
       let content = "";
       let paragraph = "";
+      const claimCompanies = [];
       for (const part of parts) {
         if (part.ref === undefined) {
           paragraph += escape(part.text);
           continue;
         }
         const { n, rendered } = cited[next++];
+        if (grouped && rendered.company && !claimCompanies.includes(rendered.company)) {
+          claimCompanies.push(rendered.company);
+        }
         const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
         if (rendered.kind === "fact") {
           paragraph += renderFact(rendered) + link;
@@ -596,11 +655,76 @@ function renderAnswer(record, cited) {
         }
       }
       if (paragraph) content += `<p>${paragraph}</p>`;
-      return `<div class="claim">${content}</div>`;
+      const claim = `<div class="claim">${content}</div>`;
+      if (grouped && kind !== "summary") {
+        const group = kind !== "comparison" && claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
+        group.push(claim);
+        return "";
+      }
+      return claim;
     }).join("");
+    if (grouped && kind !== "summary") return "";
     const title = Object.hasOwn(sectionHeadings, kind) ? sectionHeadings[kind] : "Answer";
     return `<section><h2>${title}</h2>${claims}</section>`;
   }).join("");
+  if (!grouped) return sections;
+
+  const claimless = (workflow?.scope?.tickers ?? []).filter((ticker) => !Object.hasOwn(groups, ticker));
+  const unavailable = claimless.length ? unavailableRows(record) : [];
+  const companySections = companies.concat(claimless).map((ticker) => {
+    const name = record.resolution?.companies?.find((company) => company.ticker === ticker)?.name;
+    const title = name ? `${name} (${ticker})` : ticker;
+    const claims = groups[ticker];
+    let content = claims ? claims.join("") : "<p>Nothing in the filings searched answered this.</p>";
+    if (!claims) {
+      const gaps = record.not_found.filter(({ subject, reason, need }) =>
+        subject === ticker && reason === "no evidence served" && need != null);
+      const rows = unavailable.filter(({ company }) => company === ticker);
+      if (gaps.length) {
+        content += `<ul>${gaps.map(({ need }) =>
+          `<li>${notFoundWordings["no evidence served"]} ${escape(need)}</li>`).join("")}</ul>`;
+      }
+      if (rows.length) content += unavailableTable(rows);
+    }
+    return `<section><h2>${escape(title)}${passageHeadingSuffix(workflow, record.ledger, ticker)}</h2>${content}</section>`;
+  });
+  if (across.length) companySections.push(`<section><h2>Across companies</h2>${across.join("")}</section>`);
+  return sections + companySections.join("");
+}
+
+function reportCompanyScope(record) {
+  const given = record.scope.tickers;
+  if (given.length) return { companies: given.join(", ") };
+
+  const scope = record.workflow?.scope;
+  if (!scope) {
+    const named = (record.resolution?.companies ?? []).map(({ ticker }) => ticker);
+    return { companies: named.length ? `${named.join(", ")} (named in the question)` : "every company in the corpus" };
+  }
+
+  const { tickers, how } = scope;
+  const chosen = tickers.join(", ");
+  const sectors = record.resolution?.sectors ?? [];
+  const labels = sectors.map(({ label }) => label).join(", ");
+  if (how === "resolved") return { companies: `${chosen} (named in the question)` };
+  if (how === "proposed") return { companies: `${chosen} (proposed by the needs step)` };
+  if (how === "sector") {
+    const sector = labels || (record.workflow.needs?.proposed?.sectors ?? []).join(", ");
+    return { companies: `${chosen} (sector${sector ? ` ${sector}` : ""})` };
+  }
+  if (how === "candidate_search") {
+    if (!sectors.length) return { companies: `${chosen} (chosen by candidate search)` };
+    const members = sectors.flatMap(({ tickers }) => tickers)
+      .filter((ticker, index, all) => all.indexOf(ticker) === index);
+    const unsearched = members.filter((ticker) => !tickers.includes(ticker));
+    return {
+      companies: `${chosen} (the ${tickers.length} companies with most matches of ${members.length} in ${labels})`,
+      notice: unsearched.length
+        ? `${unsearched.length} more ${unsearched.length === 1 ? "company in this sector was" : "companies in this sector were"} not searched: ${unsearched.join(", ")}.`
+        : "",
+    };
+  }
+  return { companies: chosen };
 }
 
 export function renderBody(record) {
@@ -612,9 +736,11 @@ export function renderBody(record) {
     const failed = status === "failed";
     const badge = failed ? "failed" : outcome;
     const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
+    const { companies, notice } = reportCompanyScope(record);
     const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
-      + `<p>Companies: ${escape(scope.tickers.join(", "))} · Filings: ${escape(scope.forms.join(", "))}`
+      + `<p>Companies: ${escape(companies)} · Filings: ${escape(scope.forms.join(", "))}`
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
+      + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
     const lookup = renderLookup(record);
     if (failed) {
@@ -751,7 +877,7 @@ function encodeReportCsv(csv) {
   return encoded;
 }
 
-export function renderDocument(record, theme) {
+export function renderDocument(record, theme, graph) {
   const body = renderBody(record);
   let title = "";
   let footer = "";
@@ -767,7 +893,10 @@ export function renderDocument(record, theme) {
       const id = escape(record.question_id);
       const store = escape(String(record.store_sha256 ?? "").slice(0, 12));
       const csv = encodeReportCsv(lineageCsv(record));
-      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a></p>`;
+      const graphLink = typeof graph === "string" && graph.length > 0
+        ? ` · <a download="lineage-graph-${id}.html" href="data:text/html;charset=utf-8,${encodeReportCsv(graph)}">Download lineage graph (HTML)</a>`
+        : "";
+      download = `<p class="csv-download"><a download="lineage-${id}.csv" href="data:text/csv;charset=utf-8,${csv}">Download lineage (CSV)</a>${graphLink}</p>`;
       footer = `<footer>Generated from record ${id}. Store ${store}. `
         + "Every figure and quotation on this page is printed by code from the filing data.</footer>";
     }

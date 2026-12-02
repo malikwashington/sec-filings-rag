@@ -15,6 +15,7 @@ from starlette.routing import Route
 from filingqa import canonical, store
 from filingqa.asker import Busy
 from filingqa.facts import load_metrics
+from filingqa.lineage_graph import render_graph
 from filingqa.tools import Scope
 
 
@@ -22,6 +23,7 @@ _RESOURCES = Path(__file__).with_name("resources")
 _DEFAULT_FORMS = ("10-K", "10-Q")
 _DEFAULT_LIMITS = {"max_tickers": 12, "max_question_chars": 500, "max_period_chars": 40}
 _ASK_BODY_LIMIT = 16_384
+_LINEAGE_BODY_LIMIT = 2_097_152
 _ASK_FIELDS = {"question", "tickers", "forms", "period", "submission_id"}
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
@@ -146,6 +148,32 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
     def error(code: str, message: str, status: int = 400, **details) -> Response:
         return json_response({"error": code, "message": message, **details}, status)
 
+    async def post_lineage_graph(request: Request) -> Response:
+        if request.method != "POST":
+            response = error("method_not_allowed", "Use POST to download a lineage graph.", 405)
+            response.headers["Allow"] = "POST"
+            return response
+
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "text/csv":
+            return error("bad_content_type", "Send the lineage CSV as text/csv.", 415)
+
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > _LINEAGE_BODY_LIMIT:
+                return error("too_large", "The request body exceeds 2,097,152 bytes.", 413)
+            body.extend(chunk)
+        try:
+            page = render_graph(body.decode("utf-8"))
+        except ValueError as exc:
+            return error("bad_lineage", str(exc))
+
+        return Response(page, media_type="text/html", headers={
+            "Content-Disposition": 'attachment; filename="lineage-graph.html"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+        })
+
     async def post_ask(request: Request) -> Response:
         if request.method != "POST":
             raise HTTPException(405, headers={"Allow": "POST"})
@@ -170,9 +198,11 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
             return error("bad_question", "Enter a question within the character limit.")
 
         tickers = value.get("tickers")
+        if tickers is None:
+            tickers = []
         if (
             not isinstance(tickers, list)
-            or not 1 <= len(tickers) <= limits["max_tickers"]
+            or len(tickers) > limits["max_tickers"]
             or any(not isinstance(ticker, str) or _SURROGATE.search(ticker) for ticker in tickers)
             or len(set(tickers)) != len(tickers)
         ):
@@ -276,6 +306,7 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
         Route("/api/ask/{submission_id}", get_ask_state, methods=["GET"]),
         Route("/api/records", list_records, methods=["GET"]),
         Route("/api/record/{id:path}", get_record, methods=["GET"]),
+        Route("/api/lineage-graph", post_lineage_graph, methods=["GET", "POST"]),
         Route("/{path:path}", serve_file, methods=["GET"]),
     ])
     app.state.records = records

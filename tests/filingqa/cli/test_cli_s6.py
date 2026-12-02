@@ -37,6 +37,7 @@ def digest(data):
 def source(accession, page, filename, cik="2488"):
     return {
         "accession": accession, "document_sha256": digest(page),
+        "document_canonical_sha256": digest(page),
         "sec_url": f"{ARCHIVE}{cik}/{accession.replace('-', '')}/{filename}",
         "extraction_sha256": "e" * 64, "fetched_at": None, "fetched_at_basis": None,
         "errors": {"fetched_at": NO_FETCH_TIME},
@@ -107,7 +108,7 @@ class AskSettingsTests(CommandCase):
                 with patch.object(asker, "Asker", side_effect=lambda run, **kw: run), \
                         patch.object(server_http, "build_app", autospec=True) as build, patch("uvicorn.run"):
                     status, _, stderr = self.invoke(command, "--port", "8000", *common, *options)
-                self.assertEqual((status, stderr), (0, ""))
+                self.assertEqual((status, stderr), (0, "company table not loaded: unable to open database file\n"))
                 page = inspect.signature(server_http.build_app).bind(*build.call_args.args, **build.call_args.kwargs)
                 page.arguments["asker"](question, Scope(("MCD",), ("10-K",)), "submission")
             else:
@@ -168,7 +169,7 @@ class AskSettingsTests(CommandCase):
         resources = Path(cli.__file__).with_name("resources")
         versions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
         metrics = json.loads((resources / "metrics.json").read_text(encoding="utf-8"))
-        version = ("s3-1" if fallback else "s4-1") + ("r" if mode == "retrieve" else "")
+        version = ("s3-1" if fallback else "s8-1") + ("r" if mode == "retrieve" else "")
         self.assertEqual(settings["instructions_version"], version)
         entry = versions[version]
         prompt = entry["text"].replace("{metrics}", ", ".join(metrics)).replace("{max_tool_calls}", str(budget))
@@ -259,6 +260,7 @@ class VerifySourceTests(CommandCase):
         return self.invoke("verify-source", "--record", str(self.record), *options)
 
     def test_plain_and_gzip_match(self):
+        """DELIBERATE PIN. Both tag-free copies match their recorded digests."""
         os.environ["SEC_CONTACT"] = CONTACT
         online = self.replace_reader("sec_reader", Mock(side_effect=[PAGE, OTHER_PAGE]))
         self.local_copy(self.first, PAGE)
@@ -269,6 +271,7 @@ class VerifySourceTests(CommandCase):
         online.assert_not_called()
 
     def test_changed_plain_file_takes_precedence_over_matching_gzip(self):
+        """DELIBERATE PIN. The changed tag-free file mismatches both recorded digests."""
         self.write_sources(self.first)
         self.local_copy(self.first, PAGE, compressed=True)
         self.local_copy(self.first, CHANGED)
@@ -276,6 +279,7 @@ class VerifySourceTests(CommandCase):
                                        "1 filings: 0 match, 1 mismatch, 0 not checked\n", ""))
 
     def test_mismatch_wins_over_missing(self):
+        """DELIBERATE PIN. Equal fixture digests preserve the match and mismatch lines."""
         self.write_sources(self.first, self.second, self.third)
         self.local_copy(self.first, PAGE)
         self.local_copy(self.second, CHANGED, compressed=True)
@@ -285,6 +289,7 @@ class VerifySourceTests(CommandCase):
                                        "3 filings: 1 match, 1 mismatch, 1 not checked\n", ""))
 
     def test_missing_copy_exits_two(self):
+        """DELIBERATE PIN. The available tag-free copy matches either recorded digest."""
         # Both near misses contain the expected bytes, but neither is the named document.
         for cik, filename in (("7890", "annual.htm"), ("2488", "another.htm")):
             decoy = self.archive / cik / ACCESSIONS[0] / filename
@@ -336,6 +341,7 @@ class VerifySourceTests(CommandCase):
         self.assertEqual(attempts, [])
 
     def test_online_mismatch_uses_downloaded_bytes(self):
+        """DELIBERATE PIN. Both fields give the same expected digest to the reader."""
         os.environ["SEC_CONTACT"] = CONTACT
         self.write_sources(self.first)
         read = Mock(return_value=CHANGED)
@@ -348,6 +354,7 @@ class VerifySourceTests(CommandCase):
                                       "expected": digest(PAGE), "reason": None})
 
     def test_online_read_failure_keeps_the_reason_and_next_match(self):
+        """DELIBERATE PIN. The second tag-free response matches either recorded digest."""
         os.environ["SEC_CONTACT"] = CONTACT
         read = Mock(side_effect=[LookupError("HTTP 503 from SEC"), OTHER_PAGE])
         self.replace_reader("sec_reader", read)
@@ -376,9 +383,11 @@ class VerifySourceTests(CommandCase):
 
     def test_no_document_digest_skips_read(self):
         self.first["document_sha256"] = None
-        self.check_skipped_source("no document digest", self.watch_document_reads())
+        self.first["document_canonical_sha256"] = None
+        self.check_skipped_source("no canonical digest recorded", self.watch_document_reads())
 
     def test_only_https_sec_archive_addresses_are_read(self):
+        """DELIBERATE PIN. With both digests present, the archive-address refusal still applies."""
         tail = self.first["sec_url"].removeprefix(ARCHIVE)
         read = self.watch_document_reads()
         for prefix in ("https://example.invalid/Archives/edgar/data/",

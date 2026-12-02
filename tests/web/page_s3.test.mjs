@@ -154,10 +154,10 @@ describe('page.mjs: validateForm (PM1)', () => {
     assert.deepEqual(validateForm(goodForm({forms: ['10-K', '10-Q']}), LIMITS), {});
   });
 
-  test('companies: at least one, at most the limit, with the exact words', async () => {
+  test('companies: zero through the limit, with the exact words above it', async () => {
     const {validateForm} = await page();
     const many = (length) => Array.from({length}, (_, index) => `T${index}`);
-    assert.deepEqual(validateForm(goodForm({tickers: []}), LIMITS), {tickers: 'Choose at least one company.'});
+    assert.deepEqual(validateForm(goodForm({tickers: []}), LIMITS), {});
     assert.deepEqual(validateForm(goodForm({tickers: many(1)}), LIMITS), {});
     assert.deepEqual(validateForm(goodForm({tickers: many(12)}), LIMITS), {});
     assert.deepEqual(validateForm(goodForm({tickers: many(13)}), LIMITS), {tickers: 'Choose at most 12 companies.'});
@@ -211,7 +211,6 @@ describe('page.mjs: validateForm (PM1)', () => {
   test('every field that fails is reported at once, each under its own key', async () => {
     const {validateForm} = await page();
     assert.deepEqual(validateForm({tickers: [], forms: [], period: '2025!', question: '  '}, LIMITS), {
-      tickers: 'Choose at least one company.',
       forms: 'Choose at least one kind of filing.',
       question: 'Type a question.',
       period: 'Use letters, numbers and spaces in the period.',
@@ -221,7 +220,7 @@ describe('page.mjs: validateForm (PM1)', () => {
   test('the form and the limits are not changed', async () => {
     const {validateForm} = await page();
     const form = freeze(goodForm({tickers: []}));
-    assert.deepEqual(validateForm(form, freeze({...LIMITS})), {tickers: 'Choose at least one company.'});
+    assert.deepEqual(validateForm(form, freeze({...LIMITS})), {});
     assert.deepEqual(form, goodForm({tickers: []}));
   });
 });

@@ -61,9 +61,9 @@ class InterfaceTests(ProvenanceCase):
         for name, expected in (
             ("code_digest", [("package", None)]),
             ("server_setup", [("settings", required), ("index_sha256", required), ("metrics_path", None)]),
-            ("asker_parts", [("settings", required), ("request", required), ("store_sha256", required)]),
+            ("asker_parts", [("settings", required), ("request", required), ("store_sha256", required), ("source_digests", None)]),
             ("setup", [("asker", required), ("server_setups", required)]),
-            ("sources", [("db", required), ("sections", required), ("fetch_times", required)]),
+            ("sources", [("db", required), ("sections", required), ("fetch_times", required), ("source_digests", None)]),
         ):
             with self.subTest(function=name):
                 params = inspect.signature(getattr(self.pv, name)).parameters.values()
@@ -190,6 +190,7 @@ def asking_values(req=None):
         req = request()
     return {**ask_settings(), "instructions_sha256": sha(req["instructions"].encode("utf-8")),
             "reply_schema_sha256": sha(canonical(req["text"]["format"]["schema"])),
+            "source_digests_sha256": None,
             "model": req["model"], "store_sha256": "1" * 64, "code_sha256": installed_digest()}
 
 
@@ -421,6 +422,7 @@ class SourcesTests(ProvenanceCase):
                 db.execute("UPDATE filing SET sec_url=?, page_sha256=?, extraction_sha256=? WHERE accession=?",
                            (url, document, extraction, accession))
                 self.rows[accession] = {"accession": accession, "sec_url": url, "document_sha256": document,
+                                        "document_canonical_sha256": None,
                                         "extraction_sha256": extraction, "fetched_at": None, "fetched_at_basis": None}
         self.db = store.open_store(self.path)
         self.addCleanup(self.db.close)
@@ -428,7 +430,7 @@ class SourcesTests(ProvenanceCase):
     def assert_source(self, source, fields, store_errors=None):
         store_errors = store_errors or {}
         self.assertNotIn(FETCH_REASON, store_errors.values())
-        errors = {"fetched_at": FETCH_REASON, **store_errors}
+        errors = {"fetched_at": FETCH_REASON, "document_canonical_sha256": "no source digests given", **store_errors}
         self.assertEqual(source, fields | {"errors": errors})
 
     def test_all_cited_accessions_sorted_and_unique(self):
@@ -452,7 +454,8 @@ class SourcesTests(ProvenanceCase):
         result = self.pv.sources(self.db, sections, None)
         self.assertEqual(len(result), 1)
         columns = ("sec_url", "document_sha256", "extraction_sha256")
-        self.assert_source(result[0], {"accession": absent, **dict.fromkeys(columns),
+        self.assert_source(result[0], {"accession": absent, "sec_url": None, "document_sha256": None,
+                                       "document_canonical_sha256": None, "extraction_sha256": None,
                                        "fetched_at": None, "fetched_at_basis": None},
                            dict.fromkeys(columns, "not in the store"))
 

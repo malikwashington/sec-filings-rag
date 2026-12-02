@@ -15,22 +15,28 @@ const csvNames = [
 const fingerprint = 'fedcba9876543210'.repeat(4);
 const fetchReason = 'fetch time was not recorded when this corpus was fetched';
 const absent = 'not recorded';
-const checkCommand = 'curl -A "your-name your-email" ADDRESS | shasum -a 256';
 const verifyCommand = 'filingqa verify-source --record FILE';
-const checkText = "Each figure can be checked against the SEC's own copy. Download the filing from the address "
-  + "in its row with a plain HTTP client, not a browser's Save As, for example " + checkCommand
-  + ', and compare the result with the SHA-256 in the row. ' + verifyCommand
-  + ' does this for every filing this answer cites. A matching digest shows the answer was read from that exact '
-  + 'document. It is not a signature and does not show that this report was not edited.';
+const checkText = "Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
+  + 'whose address changes over time, just before the end of every HTML page it serves, so a digest of the page '
+  + "as downloaded does not repeat. The SHA-256 in each row is of the filing's document with that tag removed: "
+  + verifyCommand + ' downloads each filing this answer cites, removes the tag and compares. A row with no SHA-256 '
+  + 'cannot be checked this way. A matching digest shows the answer was read from that exact document. '
+  + 'It is not a signature and does not show that this report was not edited.';
+const noDigestText = "This answer's filings cannot be checked by digest: its record holds no SHA-256 of the filings' "
+  + "documents with the SEC's injected script tag removed. The SEC adds that tag, whose address changes over time, "
+  + 'to every HTML page it serves, so a digest of the page as served cannot be reproduced. ' + verifyCommand
+  + ' reports such filings as not checked.';
 const legend = '“not recorded” marks missing filing form, quotation company or fact tag, and provenance in records '
   + 'made before it was recorded. The record also omits the choosing rule, payload text, per-call store '
-  + 'fingerprints, restatements and SEC table-cell anchors.';
+  + 'fingerprints, restatements and SEC table-cell anchors. '
+  + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+  + 'the record also keeps the digest of the page as served.';
 
 function source(accession, document, extraction) {
   return {
     accession,
     sec_url: 'https://www.sec.gov/Archives/edgar/data/1045810/' + accession.replaceAll('-', '') + '/nvda.htm',
-    document_sha256: document.repeat(4), extraction_sha256: extraction.repeat(64),
+    document_sha256: document.repeat(4), document_canonical_sha256: document.repeat(4), extraction_sha256: extraction.repeat(64),
     fetched_at: null, fetched_at_basis: null, errors: { fetched_at: fetchReason },
   };
 }
@@ -112,15 +118,15 @@ function paragraph(html, name) {
   return matches[0];
 }
 
-function checkPreamble(record, expected, expectedCodes) {
+function checkPreamble(record, expected, expectedCodes, expectedCheck = checkText) {
   const html = render.renderLineage(record);
   const check = paragraph(html, 'lineage-check');
   const setup = paragraph(html, 'lineage-setup');
   const table = html.search(/<table\b/i);
   assert.ok(check.index < setup.index && setup.index < table, 'check, setup, then table');
-  assert.equal(visible(check[2]), checkText);
+  assert.equal(visible(check[2]), expectedCheck);
   const codes = part => [...part.matchAll(/<code\b[^>]*>([\s\S]*?)<\/code>/gi)].map(match => visible(match[1]));
-  assert.deepEqual(codes(check[2]), [checkCommand, verifyCommand]);
+  assert.deepEqual(codes(check[2]), [verifyCommand]);
   assert.equal(visible(setup[2]), expected);
   if (expectedCodes) assert.deepEqual(codes(setup[2]), expectedCodes);
 }
@@ -167,22 +173,22 @@ describe('RN28 lineage rows and CSV', () => {
     assert.deepEqual(download.map(row => row.length), [40, 40, 40]);
   });
 
-  test('fact, passage and computed figure use their own accession', () => {
+  test('fact, passage and computed figure use their own accession', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc, fact] = record.provenance.sources;
     // The earlier entry matches the fact's address; only the later entry matches its accession.
     passage.sec_url = fact.sec_url;
     fact.sec_url = null;
     fact.errors.sec_url = 'not in the store';
-    checkValues(record, [fact, passage, calc].map(s => [s.document_sha256, '', s.extraction_sha256, fingerprint]));
+    checkValues(record, [fact, passage, calc].map(s => [s.document_canonical_sha256, '', s.extraction_sha256, fingerprint]));
   });
 
-  test('two citations to one filing reuse the same source entry', () => {
+  test('two citations to one filing reuse the same source entry', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc, fact] = record.provenance.sources;
     const blocks = record.sections[0].blocks;
     blocks.push(structuredClone(blocks[0]));
-    checkValues(record, [fact, passage, calc, fact].map(s => [s.document_sha256, '', s.extraction_sha256, fingerprint]));
+    checkValues(record, [fact, passage, calc, fact].map(s => [s.document_canonical_sha256, '', s.extraction_sha256, fingerprint]));
   });
 
   test('failed record downloads the 40-column header alone', () => {
@@ -201,33 +207,34 @@ describe('RN28 lineage rows and CSV', () => {
     });
   }
 
-  test('missing source preserves the record fingerprint', () => {
+  test('missing source preserves the record fingerprint', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc] = record.provenance.sources;
     passage.sec_url = record.provenance.sources.pop().sec_url;
     checkValues(record, [
       [absent, absent, absent, fingerprint],
-      [passage.document_sha256, '', passage.extraction_sha256, fingerprint],
-      [calc.document_sha256, '', calc.extraction_sha256, fingerprint],
+      [passage.document_canonical_sha256, '', passage.extraction_sha256, fingerprint],
+      [calc.document_canonical_sha256, '', calc.extraction_sha256, fingerprint],
     ]);
   });
 
-  test('null source values and null fingerprint are empty cells', () => {
+  test('null source values and null fingerprint are empty cells', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc, fact] = record.provenance.sources;
-    Object.assign(fact, { document_sha256: null, extraction_sha256: null });
+    Object.assign(fact, { document_sha256: null, document_canonical_sha256: null, extraction_sha256: null });
     Object.assign(fact.errors, { document_sha256: 'not in the store', extraction_sha256: 'not in the store' });
     passage.extraction_sha256 = null;
     passage.errors.extraction_sha256 = 'not in the store';
     calc.document_sha256 = null;
+    calc.document_canonical_sha256 = null;
     calc.errors.document_sha256 = 'not in the store';
     record.provenance.setup = { fingerprint: null, parts: { model: null }, errors: { model: 'no model in the request' } };
     checkValues(record, [
-      ['', '', '', ''], [passage.document_sha256, '', '', ''], ['', '', calc.extraction_sha256, ''],
+      ['', '', '', ''], [passage.document_canonical_sha256, '', '', ''], ['', '', calc.extraction_sha256, ''],
     ]);
   });
 
-  test('every-cell CSV guard handles mixed provenance values independently', () => {
+  test('every-cell CSV guard handles mixed provenance values independently', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc, fact] = record.provenance.sources;
     // Exercise the string fields at the download boundary. H2 keeps the source time null.
@@ -235,16 +242,16 @@ describe('RN28 lineage rows and CSV', () => {
     const number = '-1,234.50';
     for (const lead of ['=', '+', '@', '\t', '\r', '-']) {
       const value = lead + 'word,"quoted"\nline';
-      Object.assign(fact, { document_sha256: value, extraction_sha256: number });
-      Object.assign(passage, { document_sha256: number, extraction_sha256: value });
+      Object.assign(fact, { document_sha256: value, document_canonical_sha256: value, extraction_sha256: number });
+      Object.assign(passage, { document_sha256: number, document_canonical_sha256: number, extraction_sha256: value });
       for (const setup of [plain, number, value]) {
         record.provenance.setup.fingerprint = setup;
         const guardedSetup = setup === value ? "'" + value : setup;
         checkValues(record, [
-          [value, '', number, setup], [number, '', value, setup], [calc.document_sha256, '', calc.extraction_sha256, setup],
+          [value, '', number, setup], [number, '', value, setup], [calc.document_canonical_sha256, '', calc.extraction_sha256, setup],
         ], [
           ["'" + value, '', number, guardedSetup], [number, '', "'" + value, guardedSetup],
-          [calc.document_sha256, '', calc.extraction_sha256, guardedSetup],
+          [calc.document_canonical_sha256, '', calc.extraction_sha256, guardedSetup],
         ]);
       }
     }
@@ -272,14 +279,14 @@ describe('RN29 lineage HTML', () => {
       const record = structuredClone(fixture);
       if (state === 'null') record.provenance = null;
       else delete record.provenance;
-      checkPreamble(record, 'Setup fingerprint: not recorded');
+      checkPreamble(record, 'Setup fingerprint: not recorded', undefined, noDigestText);
       const [, fact, passage] = tableRows(record);
       assert.ok(visible(fact[4]).endsWith('SEC filing · SHA-256 not recorded'));
       assert.ok(visible(passage[4]).endsWith('open at this passage · SHA-256 not recorded'));
     });
   }
 
-  test('Filing shows the digest after both links, a missing marker, or no suffix for null', () => {
+  test('Filing shows the digest after both links, a missing marker, or no suffix for null', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const [passage, calc, fact] = record.provenance.sources;
     fact.sec_url = null;
@@ -287,23 +294,25 @@ describe('RN29 lineage HTML', () => {
     const [factBlock, passageBlock, calcBlock] = record.sections[0].blocks;
     const renderedPassage = passageBlock.parts[1].rendered;
     const [, first, second, third] = tableRows(record);
-    checkDigestAndLinks(first[4], fact.document_sha256, [['SEC filing', factBlock.parts[1].rendered.sec_url]]);
-    checkDigestAndLinks(second[4], passage.document_sha256, [
+    checkDigestAndLinks(first[4], fact.document_canonical_sha256, [['SEC filing', factBlock.parts[1].rendered.sec_url]]);
+    checkDigestAndLinks(second[4], passage.document_canonical_sha256, [
       ['SEC filing', renderedPassage.sec_url], ['open at this passage', renderedPassage.link],
     ]);
-    checkDigestAndLinks(third[4], calc.document_sha256, [['SEC filing', calcBlock.parts[0].rendered.sec_url]]);
+    checkDigestAndLinks(third[4], calc.document_canonical_sha256, [['SEC filing', calcBlock.parts[0].rendered.sec_url]]);
 
     fact.document_sha256 = null;
+    fact.document_canonical_sha256 = null;
     fact.errors.document_sha256 = 'not in the store';
     record.provenance.sources.splice(1, 1);
     const [, factRow, , calcRow] = tableRows(record);
     assert.doesNotMatch(visible(factRow[4]), /SHA-256/);
     assert.ok(visible(factRow[4]).endsWith('SEC filing'));
-    const digest = passage.document_sha256;
+    const digest = passage.document_canonical_sha256;
     assert.ok(visible(calcRow[4]).endsWith('SEC filing · SHA-256 not recorded'));
 
     for (const invalid of [digest.slice(1), digest + 'a', digest.slice(0, -1) + 'g']) {
       passage.document_sha256 = invalid;
+      passage.document_canonical_sha256 = invalid;
       const cell = tableRows(record)[2][4];
       assert.ok(!visible(cell).includes('SHA-256 ' + invalid.slice(0, 12)), 'only 64 hex digits get a digest prefix');
     }
@@ -321,7 +330,7 @@ describe('RN29 lineage HTML', () => {
     assert.equal(visible(paragraph(html, 'lineage-legend')[2]), legend);
   });
 
-  test('record text cannot introduce markup in the provenance HTML', () => {
+  test('record text cannot introduce markup in the provenance HTML', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     const marker = '<em title="x">&amp;</em>';
     const part = 'part' + marker;
@@ -329,6 +338,7 @@ describe('RN29 lineage HTML', () => {
     const setup = record.provenance.setup;
     Object.assign(setup, { fingerprint: null, parts: { [part]: null }, errors: { [part]: reason } });
     record.provenance.sources[0].document_sha256 = 'abcd"><em title="x">bad</em>';
+    record.provenance.sources[0].document_canonical_sha256 = 'abcd"><em title="x">bad</em>';
     const html = render.renderLineage(record);
     assert.doesNotMatch(html, /<em\b/i);
     assert.equal(visible(paragraph(html, 'lineage-setup')[2]), 'Setup fingerprint: not computed (' + part + ': ' + reason + ')');
@@ -338,13 +348,14 @@ describe('RN29 lineage HTML', () => {
     assert.doesNotMatch(hostileFingerprint, /<em\b/i);
   });
 
-  test('quoted provenance text cannot introduce a separate HTML attribute', () => {
+  test('quoted provenance text cannot introduce a separate HTML attribute', () => { // DELIBERATE PIN: both source digests carry the same fixture value.
     const record = citedRecord();
     for (const quote of ['"', "'"]) {
       const marker = quote + ' data-s6-probe=' + quote + 'sample';
       const reason = 'reason' + marker;
       const part = 'part' + marker;
       record.provenance.sources[0].document_sha256 = 'digest' + marker;
+      record.provenance.sources[0].document_canonical_sha256 = 'digest' + marker;
       for (const setup of [
         { fingerprint: null, parts: { [part]: null }, errors: { [part]: reason } },
         { fingerprint: 'fingerprint' + marker, parts: {}, errors: {} },

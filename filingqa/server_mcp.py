@@ -6,6 +6,7 @@ from hmac import compare_digest
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
+from uuid import uuid4
 
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -17,6 +18,25 @@ from filingqa.ledger import Ledger, Refused
 
 _BUDGET_SPENT = b'{"v":1,"error":{"code":"budget_spent"}}'
 _REFUSED = '{"v":1,"error":{"code":"refused"}}'
+_STOP_NOTE = "No more searches: answer now from what you have."
+_COUNTDOWN = {
+    2: "2 tool calls left for this question.",
+    1: "1 tool call left for this question.",
+    0: "That was the last tool call: answer now from what you have.",
+}
+
+
+def _with_countdown(call_id, tool, result, note, allowance):
+    items = list(result["items"])
+    result = {**result, "items": items, "note": [*result.get("note", []), note]}
+    omitted = result["left_out"]["items"] if result["left_out"] else 0
+    while len(tools.payload(call_id, tool, result).decode("utf-8")) > allowance:
+        if not items or tool == "select_evidence":
+            return None
+        items.pop()
+        omitted += 1
+        result["left_out"] = {"items": omitted, "how": "Narrow the request."}
+    return result
 
 
 async def _inspect_post(receive):
@@ -38,9 +58,37 @@ async def _inspect_post(receive):
     }
 
 
+def _select_evidence(ledger, key, arguments, call_id, allowance):
+    requested = tools.validate("select_evidence", arguments, names=True)["handles"]
+    wanted = set(requested)
+    copies = {}
+    for entry in ledger.entries(ledger.question_of(key)):
+        if entry["tool"] != "search_text" or entry["disposition"] != "served":
+            continue
+        for item in json.loads(entry["payload"])["items"]:
+            if item["kind"] == "evidence" and item["handle"] in wanted:
+                copies.setdefault(item["handle"], item)
+        if copies.keys() == wanted:
+            break
+
+    items = []
+    for handle in requested:
+        if handle not in copies:
+            raise tools.ToolError(
+                "unknown_handle", f"Handle {handle[:60]} was not served to this question.",
+            )
+        items.append(copies[handle])
+
+    result = {"items": items, "left_out": None}
+    if len(tools.payload(call_id, "select_evidence", result).decode("utf-8")) > allowance:
+        raise tools.ToolError("too_small", "The selection exceeds max_chars")
+    return result
+
+
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
               clock=lambda: datetime.now(timezone.utc),
-              settings: tools.SearchSettings | None = None, index_path: Path | None = None):
+              settings: tools.SearchSettings | None = None, index_path: Path | None = None,
+              companies=None, soft_stop=False, quota=False):
     fingerprint_lock = Lock()
     cached_fingerprint = None
 
@@ -91,16 +139,32 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
     setup = provenance.server_setup(settings, index_sha256)
 
     async def list_tools(_context, _params):
+        named = companies is not None
         tickers = {
             "type": "array",
             "items": {"type": "string"},
             "minItems": 1,
             "maxItems": 20,
         }
-        return ListToolsResult(tools=[
+        facts_description = "Retrieve annual or quarterly financial facts for the requested tickers and metric."
+        search_description = "Search filing passages for the requested tickers and return matching excerpts."
+        search_properties = {
+            "query": {"type": "string", "minLength": 1, "maxLength": 200},
+            "tickers": tickers,
+            "k": {"type": "integer", "minimum": 1, "maximum": 20 if named else 10, "default": 5},
+        }
+        if named:
+            tickers["items"].update(minLength=1, maxLength=100)
+            search_properties["chars"] = {"type": "integer", "minimum": 300, "maximum": 1200, "default": 300}
+            facts_description = "Retrieve annual or quarterly financial facts by ticker or company name for a metric."
+            search_description = (
+                "Search filing passages by ticker or company name and return matching excerpts. "
+                "Omit tickers to search the current scope, or the entire corpus if no company scope is set."
+            )
+        listed = [
             Tool(
                 name="get_facts",
-                description="Retrieve annual or quarterly financial facts for the requested tickers and metric.",
+                description=facts_description,
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -120,35 +184,86 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             ),
             Tool(
                 name="search_text",
-                description="Search filing passages for the requested tickers and return matching excerpts.",
+                description=search_description,
                 inputSchema={
                     "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "minLength": 1, "maxLength": 200},
-                        "tickers": tickers,
-                        "k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
-                    },
-                    "required": ["query", "tickers"],
+                    "properties": search_properties,
+                    "required": ["query"] if named else ["query", "tickers"],
                     "additionalProperties": False,
                 },
             ),
-        ])
+        ]
+        if named:
+            listed.append(Tool(
+                name="select_evidence",
+                description="Retrieve exact copies of passages already served by search_text for this question.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "handles": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "minItems": 1,
+                            "maxItems": 6,
+                        },
+                    },
+                    "required": ["handles"],
+                    "additionalProperties": False,
+                },
+            ))
+        return ListToolsResult(tools=listed)
 
     def refuse_call(tool, reason):
         if reason in ("closed", "expired"):
             ledger.log_late(tool, reason, clock())
         return CallToolResult(content=[TextContent(type="text", text=_REFUSED)], isError=True)
 
-    def tool_error_payload(call_id, code, message):
-        return canonical({"v": 1, "call_id": call_id, "error": {"code": code, "message": message}})
+    def tool_error_payload(call_id, code, message, details=None):
+        error = {"code": code, "message": message}
+        if details:
+            extra = {key: value for key, value in details.items() if key not in error}
+            if extra:
+                # Canonical sorting would put some detail keys before code and message.
+                error_json = canonical(error)[:-1] + b"," + canonical(extra)[1:]
+                return b'{"call_id":' + canonical(call_id) + b',"error":' + error_json + b',"v":1}'
+        return canonical({"v": 1, "call_id": call_id, "error": error})
+
+    def stop_call(tool, call_id=None, store_sha256=None):
+        now = clock()
+        payload = tools.payload(call_id or uuid4().hex, tool, {
+            "items": [], "left_out": None, "note": [_STOP_NOTE],
+        })
+        if call_id is not None:
+            try:
+                ledger.record(call_id, "stopped", payload, [], store_sha256, now,
+                              index_sha256=index_sha256)
+            except Refused as error:
+                if error.reason != "stopped":
+                    return refuse_call(tool, error.reason)
+                ledger.log_late(tool, "after_stop", now)
+        else:
+            ledger.log_late(tool, "after_stop", now)
+        return CallToolResult(
+            content=[TextContent(type="text", text=payload.decode("utf-8"))], isError=False,
+        )
 
     async def call_tool(context, params):
         key = context.request.headers["x-request-key"]
         tool = params.name
         arguments = params.arguments if params.arguments is not None else {}
         try:
-            call_id, allowance = ledger.admit(key, tool, arguments, clock())
+            if soft_stop:
+                question_id = ledger.question_of(key)
+                stop_count = sum(entry["disposition"] == "stopped"
+                                 for entry in ledger.entries(question_id))
+                if stop_count >= 4:
+                    return stop_call(tool)
+                call_id, allowance = ledger.admit(key, tool, arguments, clock(), soft=True)
+            else:
+                call_id, allowance = ledger.admit(key, tool, arguments, clock())
         except Refused as error:
+            if soft_stop and error.reason == "stopped":
+                return stop_call(tool)
             if error.reason != "budget_spent":
                 return refuse_call(tool, error.reason)
             return CallToolResult(
@@ -160,6 +275,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
         except Exception:
             pass
         with open_fingerprinted_store() as (db, store_sha256):
+            if soft_stop:
+                remaining = ledger.remaining(question_id)
+                if not allowance or stop_count or remaining["bad_arguments"] >= 2:
+                    return stop_call(tool, call_id, store_sha256)
             scope = ledger.scope_of(key)
             if tool == "search_text" and vector_mode and store_sha256 != search_index.store_sha256:
                 disposition = "error"
@@ -169,15 +288,26 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 handles = []
             else:
                 options = {"settings": settings} if tool == "search_text" and settings is not None else {}
+                if companies is not None:
+                    options["companies"] = companies
+                    if tool == "search_text":
+                        options["max_items"] = 20
+                if quota:
+                    options["quota"] = quota
                 try:
-                    result = tools.call(
-                        db, scope, tool, arguments, call_id, max_chars=allowance, **options,
-                    )
+                    if tool == "select_evidence" and companies is not None:
+                        result = _select_evidence(ledger, key, arguments, call_id, allowance)
+                    else:
+                        result = tools.call(
+                            db, scope, tool, arguments, call_id, max_chars=allowance, **options,
+                        )
                 except tools.ToolError as error:
                     disposition = "refused"
                     payload = _BUDGET_SPENT
                     if error.code != "too_small":
-                        error_payload = tool_error_payload(call_id, error.code, error.message)
+                        error_payload = tool_error_payload(
+                            call_id, error.code, error.message, error.details,
+                        )
                         if len(error_payload.decode("utf-8")) <= min(600, allowance):
                             disposition = "error"
                             payload = error_payload
@@ -191,8 +321,14 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                 else:
                     disposition = "served"
         if disposition == "served":
+            if soft_stop and (note := _COUNTDOWN.get(remaining["calls"])):
+                result = _with_countdown(call_id, tool, result, note, allowance)
+                if result is None:
+                    return stop_call(tool, call_id, store_sha256)
             payload = tools.payload(call_id, tool, result)
             handles = tools.handles(result)
+        if soft_stop and (disposition == "refused" or len(payload.decode("utf-8")) > allowance):
+            return stop_call(tool, call_id, store_sha256)
         now = clock()
         try:
             ledger.record(

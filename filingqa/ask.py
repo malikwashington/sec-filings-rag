@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from . import check, provenance, receipt, record, store
+from . import check, companies, provenance, receipt, record, source_digest, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -140,8 +140,17 @@ def ask(
         stored = ledger.stored_record(submission_id)
         return {"status": "pending"} if stored is None else stored
 
+    resolution = None
+    table = settings.get("companies")
+    if table is not None:
+        try:
+            resolution = companies.resolve(table, question)
+        except Exception:
+            resolution = {"v": 1, "error": "the question could not be resolved"}
+
     question_id = None
     store_sha256 = None
+    source_digests = None
     request = None
     asker = None
     question_setup = None
@@ -159,7 +168,7 @@ def ask(
 
     def read_asker_parts(request):
         try:
-            return provenance.asker_parts(settings, request, store_sha256)
+            return provenance.asker_parts(settings, request, store_sha256, source_digests=source_digests)
         except Exception:
             return None
 
@@ -187,7 +196,8 @@ def ask(
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
             provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
-            setup=question_setup, fetch_times=None,
+            setup=question_setup, fetch_times=None, source_digests=source_digests,
+            resolution=resolution,
         )
 
     def rebuild_after_persistence_error():
@@ -237,6 +247,14 @@ def ask(
             store_sha256 = fingerprint_store()
         except OSError:
             pass
+        try:
+            source_digests = source_digest.read_digests(store_path, store_sha256)
+        except Exception:
+            source_digests = {
+                "sha256": None,
+                "filings": None,
+                "reason": "the source digests file could not be read",
+            }
 
         question_id = "q-" + secrets.token_hex(6)
         key = secrets.token_hex(32)
@@ -257,11 +275,25 @@ def ask(
                 record_request["settings"]["max_result_chars"],
                 settings.get("key_ttl_seconds", 300),
                 now(),
+                per_call=settings.get("per_call", 6000),
             )
             provider_input = question
             if settings.get("scope_in_input") is True:
+                if scope.tickers:
+                    company_scope = ", ".join(scope.tickers)
+                else:
+                    company_scope = "every company in the corpus"
+                    named = ", ".join(
+                        f"{company['ticker']} ({company['name']})"
+                        for company in (resolution or {}).get("companies", ())
+                    )
+                    if named:
+                        if settings.get("ask_mode") == "workflow":
+                            company_scope = f"{named} (chosen by the workflow from the question)"
+                        else:
+                            company_scope += f"; named in the question: {named}"
                 provider_input += (
-                    f"\n\nCompanies in scope: {', '.join(scope.tickers)}."
+                    f"\n\nCompanies in scope: {company_scope}."
                     f"\nForms in scope: {', '.join(scope.forms)}."
                 )
             request = build_request(

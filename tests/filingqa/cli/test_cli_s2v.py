@@ -882,8 +882,8 @@ class ScoreIndexTests(CliCase):
 # CL17: serve-mcp --index --embedder --mode --collapse --keep --drop-names --read-period
 # ---------------------------------------------------------------------------------------
 def build_app_of_mc7(store_path, ledger, bearer_token, clock=None, settings=None, index_path=None,
-                     **unknown):
-    """The arguments of build_app as MC7 states them; never run."""
+                     companies=None, soft_stop=False, quota=False, **unknown):
+    """The MC7 and CL29 build_app arguments captured by the recorder; never run."""
 
 
 class ServeMcpSettingsTests(CliCase):
@@ -927,15 +927,15 @@ class ServeMcpSettingsTests(CliCase):
         return {name: getattr(settings, name) for name in PLAIN_SETTINGS}
 
     def test_without_a_new_flag_the_server_is_today_s(self):
-        """DELIBERATE PIN: no settings and no index reach build_app, and the start line is
-        today's, with no `search` object (F107.6). It passes today."""
+        """DELIBERATE PIN: no search flags means no settings, index or search object (F107.6)."""
+        self.store_path = self.folder / "missing.sqlite"
         code, stdout, stderr = self.serve()
-        self.assertEqual((code, stderr), (0, ""))
+        self.assertEqual((code, stderr), (0, "company table not loaded: unable to open database file\n"))
         given, = self.built_with
         self.assertIsNone(given["settings"])
         self.assertIsNone(given["index_path"])
         self.assertEqual((Path(given["store_path"]), given["bearer_token"]), (self.store_path, TOKEN))
-        self.assertEqual(json.loads(stdout), {"serving": "mcp", "host": "127.0.0.1", "port": 8765})
+        self.assertEqual(json.loads(stdout), {"serving": "mcp", "host": "127.0.0.1", "port": 8765, "companies": None})
         self.assertNotIn("search", json.loads(stdout))
         self.served.assert_called_once()
 

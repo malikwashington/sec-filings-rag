@@ -65,7 +65,8 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": [], "prop
 USAGE = {"input_tokens": 4500, "output_tokens": 1500, "total_tokens": 6000}
 RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-    "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+    "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings",
+    "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }

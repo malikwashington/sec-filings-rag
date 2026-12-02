@@ -7,6 +7,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from filingqa import source_digest
+
 
 def targets(record) -> list:
     if not isinstance(record, dict) or record.get("provenance") is None:
@@ -15,10 +17,10 @@ def targets(record) -> list:
     result = []
     for source in record["provenance"]["sources"]:
         sec_url = source["sec_url"]
-        expected = source["document_sha256"]
+        expected = source.get("document_canonical_sha256")
         reason = None
         if expected is None:
-            reason = "no document digest"
+            reason = "no canonical digest recorded"
         elif not isinstance(sec_url, str) or not sec_url.startswith(
             "https://www.sec.gov/Archives/edgar/data/"
         ):
@@ -115,7 +117,7 @@ def verify(record, read) -> list:
             except LookupError as exc:
                 reason = str(exc)
             else:
-                actual = hashlib.sha256(body).hexdigest()
+                actual = hashlib.sha256(source_digest.canonical(body)[0]).hexdigest()
                 status = "match" if actual == expected else "mismatch"
         results.append({
             "accession": target["accession"],

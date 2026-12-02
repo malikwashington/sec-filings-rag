@@ -7,6 +7,7 @@ import subprocess
 import sys
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,6 +53,20 @@ def _index(args) -> int:
     return 0
 
 
+def _load_company_table(args):
+    from filingqa import companies
+
+    try:
+        return companies.load(
+            store_path=args.store,
+            companies_path=args.companies,
+            aliases_path=args.company_aliases,
+        )
+    except Exception as exc:
+        print(f"company table not loaded: {exc}", file=sys.stderr)
+        return None
+
+
 def _serve_mcp(args) -> int:
     from filingqa import embed, index
 
@@ -85,7 +100,12 @@ def _serve_mcp(args) -> int:
             embedder = embed.load_embedder(args.embedder) if args.embedder is not None else None
             settings = SearchSettings(**search_options, embedder=embedder)
             app_options.update(settings=settings, index_path=args.index)
-        app = server_mcp.build_app(args.store, Ledger(args.ledger), token, **app_options)
+        table = _load_company_table(args)
+        report["companies"] = table.sha256 if table is not None else None
+        app = server_mcp.build_app(
+            args.store, Ledger(args.ledger), token,
+            companies=table, soft_stop=True, quota=True, **app_options,
+        )
         if app_options:
             report["search"] = {
                 "mode": settings.mode,
@@ -119,7 +139,44 @@ def _serve_mcp(args) -> int:
 _ASK_REQUIRED = ("question", "store", "ledger", "records", "mcp_url")
 
 
-def _live_ask_provider(args, api_key, tickers):
+def _workflow_options(args, helper_call):
+    resources = Path(__file__).with_name("resources")
+    config = json.loads((resources / "workflow.json").read_text(encoding="utf-8"))
+    defaults = config["defaults"]
+    steps = ("needs", "judge", "enough")
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
+
+    helpers = None
+    # Ruling 3 allows injected clients while live runs use the code fallbacks.
+    if key and helper_call is not None:
+        from filingqa import anthropic_client
+
+        use_module_client = helper_call is anthropic_client.call
+
+        def helpers(model, system, user, schema, **options):
+            client = anthropic_client.call if use_module_client else helper_call
+            return client(model, system, user, schema, api_key=key, effort="low", **options)
+
+    models = {}
+    for step in steps:
+        name = f"{step}_model"
+        override = getattr(args, name)
+        models[name] = (defaults[name] if override is None else override) if helpers else "none"
+    bounds = defaults["bounds"].copy()
+    if "per_company" not in bounds:
+        bounds["per_company"] = defaults["per_company"]
+    candidates = defaults["candidates"] if args.judge_candidates is None else args.judge_candidates
+    options = {**models, "candidates": candidates, "bounds": bounds}
+    digests = {
+        step: sha256(config["rubrics"][f"{step}-1"]["text"].encode("utf-8")).hexdigest()
+        for step in steps
+    }
+    return helpers, options, {"mode": "workflow", **options, "rubric_sha256": digests}
+
+
+def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
     from filingqa import openai_provider
 
     resources = Path(__file__).with_name("resources")
@@ -127,8 +184,13 @@ def _live_ask_provider(args, api_key, tickers):
     metrics = list(json.loads((resources / "metrics.json").read_text(encoding="utf-8")))
     instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
     suffix = "1r" if args.mode == "retrieve" else "1"
-    version = f"s4-{suffix}"
-    if version not in instructions:
+    if args.mode == "workflow":
+        version = "s8-1w"
+    elif f"s8-{suffix}" in instructions:
+        version = f"s8-{suffix}"
+    elif f"s4-{suffix}" in instructions:
+        version = f"s4-{suffix}"
+    else:
         version = f"s3-{suffix}"
     prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
     prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
@@ -158,17 +220,23 @@ def _live_ask_provider(args, api_key, tickers):
         retrieve = {"max_calls": min(8, args.max_tool_calls), "all_words": args.all_words}
         settings["retrieve"] = retrieve
         provider = retrieve_first.RetrieveFirstProvider(provider, tickers, metrics, **retrieve)
+    elif args.mode == "workflow":
+        from filingqa import retrieve_first
+
+        helpers, options, retrieve = workflow
+        settings.update(per_call=32000, retrieve=retrieve)
+        provider = retrieve_first.WorkflowProvider(adapter, table, helpers, options)
     return provider, settings, adapter
 
 
-def _ask(args) -> int:
+def _ask(args, *, helper_call=None) -> int:
     if (args.script is None) == (args.mode is None):
         print("give one of --script or --mode", file=sys.stderr)
         return 1
 
     live = args.mode is not None
     if live:
-        for name in (*_ASK_REQUIRED, "tickers"):
+        for name in _ASK_REQUIRED:
             if getattr(args, name) is None:
                 print(f"--{name.replace('_', '-')} is required with --mode", file=sys.stderr)
                 return 1
@@ -188,10 +256,32 @@ def _ask(args) -> int:
         from filingqa.ledger import Ledger
         from filingqa.tools import Scope
 
-        tickers = tuple(args.tickers or ("NVDA",))
+        tickers = tuple(args.tickers or (() if live else ("NVDA",)))
         forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
-        if live:
+        if args.mode == "workflow":
+            table = _load_company_table(args)
+            workflow = _workflow_options(args, helper_call)
+            provider, settings, adapter = _live_ask_provider(
+                args, api_key, tickers, table=table, workflow=workflow,
+            )
+            settings["companies"] = table
+        elif live:
+            from filingqa import companies
+
             provider, settings, adapter = _live_ask_provider(args, api_key, tickers)
+            try:
+                table = companies.load(
+                    store_path=args.store,
+                    companies_path=args.companies,
+                    aliases_path=args.company_aliases,
+                )
+            except Exception as exc:
+                if not tickers or any(
+                    re.fullmatch(r"[A-Z][A-Z0-9.-]{0,11}", ticker) is None for ticker in tickers
+                ):
+                    print(f"company table not loaded: {exc}", file=sys.stderr)
+                table = None
+            settings["companies"] = table
         else:
             script = json.loads(args.script.read_text(encoding="utf-8"))
             provider = standin.ScriptedProvider(script)
@@ -238,7 +328,7 @@ def _ask(args) -> int:
     return 0
 
 
-def _serve_page(args) -> int:
+def _serve_page(args, *, helper_call=None) -> int:
     host = "127.0.0.1"
     app_options = {}
     if args.store is not None:
@@ -266,9 +356,14 @@ def _serve_page(args) -> int:
             from filingqa import ask, asker, ledger
 
             page_ledger = ledger.Ledger(args.ledger)
+            table = _load_company_table(args)
+            workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
 
             def run(question, scope, submission_id):
-                provider, settings, adapter = _live_ask_provider(args, api_key, scope.tickers)
+                provider, settings, adapter = _live_ask_provider(
+                    args, api_key, scope.tickers, table=table, workflow=workflow,
+                )
+                settings["companies"] = table
                 record = ask.ask(
                     question, scope, submission_id, provider, args.store, page_ledger,
                     args.records, args.mcp_url, token, settings,
@@ -513,7 +608,11 @@ def _verify_source(args) -> int:
 
 
 def _add_live_options(parser):
-    parser.add_argument("--mode", choices=("loop", "retrieve"))
+    parser.add_argument("--mode", choices=("loop", "retrieve", "workflow"))
+    parser.add_argument("--needs-model")
+    parser.add_argument("--judge-model")
+    parser.add_argument("--enough-model")
+    parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--max-tool-calls", type=int, default=12)
@@ -522,7 +621,7 @@ def _add_live_options(parser):
     parser.add_argument("--all-words", action="store_true")
 
 
-def main(argv=None) -> int:
+def main(argv=None, *, helper_call=None) -> int:
     parser = argparse.ArgumentParser(prog="filingqa")
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("load")
@@ -553,10 +652,14 @@ def main(argv=None) -> int:
     serve_mcp.add_argument("--keep", choices=("latest", "earliest"))
     serve_mcp.add_argument("--drop-names", action="store_true", default=None)
     serve_mcp.add_argument("--read-period", action="store_true", default=None)
+    serve_mcp.add_argument("--companies", type=Path, metavar="FILE")
+    serve_mcp.add_argument("--company-aliases", type=Path, metavar="FILE")
     ask = commands.add_parser("ask")
     ask.add_argument("--script", type=Path)
     _add_live_options(ask)
     ask.add_argument("--tickers", nargs="+")
+    ask.add_argument("--companies", type=Path, metavar="FILE")
+    ask.add_argument("--company-aliases", type=Path, metavar="FILE")
     ask.add_argument("--forms", nargs="+")
     ask_required = (
         ask.add_argument("--question"),
@@ -573,6 +676,8 @@ def main(argv=None) -> int:
     serve_page.add_argument("--store", type=Path)
     serve_page.add_argument("--ledger", type=Path)
     serve_page.add_argument("--mcp-url")
+    serve_page.add_argument("--companies", type=Path, metavar="FILE")
+    serve_page.add_argument("--company-aliases", type=Path, metavar="FILE")
     _add_live_options(serve_page)
     search_command = commands.add_parser("search")
     search_command.add_argument("--store", required=True)
@@ -624,9 +729,9 @@ def main(argv=None) -> int:
                 args = parser.parse_args(argv)
             except SystemExit as exc:
                 return exc.code
-        return _ask(args)
+        return _ask(args, helper_call=helper_call)
     if args.command == "serve-page":
-        return _serve_page(args)
+        return _serve_page(args, helper_call=helper_call)
     if args.command == "score":
         return _score(args)
     if args.command == "verify-source":

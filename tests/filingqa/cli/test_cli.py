@@ -81,7 +81,8 @@ class CLITests(unittest.TestCase):
                 "--ledger", str(Path(folder) / "ledger.sqlite"), "--port", "8765",
             ])
         self.assertEqual(seen, ["secret-from-environment"])
-        self.assertEqual((code, stdout, stderr), (1, "", "stop after token capture\n"))
+        self.assertEqual((code, stdout, stderr), (1, "", "company table not loaded: unable to open database file\n"
+                                                       "stop after token capture\n"))
 
     def test_missing_command_arguments_and_unknown_commands_exit_one_with_a_reason(self):
         cases = [

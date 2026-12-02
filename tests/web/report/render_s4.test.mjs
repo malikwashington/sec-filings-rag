@@ -742,8 +742,13 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
   });
 
   test('DELIBERATE PIN once RN7 to RN12 are built: with no computed figure, the rows, sources and download are as today', () => {
-    // Check the RN28 suffix separately so the original row and download hashes still apply.
+    const historicalFixture = copy();
     const nulled = computedRecord(calc(), (record) => { record.sections[0].blocks[0].parts.splice(2, 3); });
+    // RD16 added company to rendered quotations after these hashes were frozen.
+    delete historicalFixture.sections[0].blocks[1].parts[1].rendered.company;
+    delete nulled.sections[1].blocks[0].parts[1].rendered.company;
+    const records = [historicalFixture, nulled];
+    // Check the RN28 suffix separately so the original row and download hashes still apply.
     const columns = ['document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
     const missing = columns.map(() => 'not recorded');
     const beforeSuffix = (cells, suffix) => {
@@ -761,7 +766,7 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
       const label = header.indexOf('label');
       return JSON.stringify(historical.map((row) => row.filter((_, i) => i !== label)));
     };
-    const seen = [fixture, nulled].map((record) => [
+    const seen = records.map((record) => [
       JSON.stringify(render.citations(record)),
       JSON.stringify(render.figureRows(record).map((row) => withoutKey(row, 'label'))),
       JSON.stringify(render.lineageRows(record).map(historicalRow)),
@@ -775,7 +780,7 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
       ['3830ebdea8450d93f78cb008adb64180245b2d19a77ca6cb38c310be9457f6a7', '8ab01c7c09a85bce143e5012e85310fd0c2db3d51b4829770ada741b356e7ebd',
        '2afa48b47fe3bf7b43fd48de6e38a88546e47840b919afecac829c98c540f810', '0e56228f1b927d31ebea191e81c8644dd4ebca5b73cf2e1c8ac40e96253d3954',
        '38348649ad396bccc05461661e4f31b5645519bd9fe50185466a8fc382abe326']]);
-    for (const record of [fixture, nulled]) {
+    for (const record of records) {
       const beforeTable = words(render.renderLineage(record).split(/<table\b/i)[0]);
       assert.ok(beforeTable.includes('filingqa verify-source --record FILE'));
       assert.ok(beforeTable.includes('Setup fingerprint: not recorded'));

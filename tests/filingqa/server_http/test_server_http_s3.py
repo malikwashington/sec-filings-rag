@@ -892,10 +892,17 @@ class AskRefusedTests(AppTestCase):
                 raw = json.dumps(self.body(question="PLACE")).encode().replace(b"PLACE", escaped)
                 self.assert_refused(raw=raw, code="bad_question")
 
-    def test_tickers_that_are_not_a_list_of_one_to_twelve_distinct_strings_are_bad_tickers(self):
+    def test_tickers_may_be_omitted_null_or_empty_otherwise_must_be_distinct_strings_within_the_limit(self):
         self.thirteen_store()
+        app = self.app()
+        for tickers in (..., None, []):
+            with self.subTest(tickers=tickers):
+                self.asker.started.clear()
+                self.json_of(post(app, "/api/ask", self.body(tickers=tickers)), 202)
+                self.assertEqual(self.asker.started, [(QUESTION, Scope((), ("10-K",)), ID_1)])
+        self.asker.started.clear()
         cases = {
-            "not a list": "TA", "an object": {"TA": True}, "null": None, "empty": [],
+            "not a list": "TA", "an object": {"TA": True},
             "thirteen": THIRTEEN, "the same twice": ["TA", "TB", "TA"],
             "a number in the list": ["TA", 7], "null in the list": ["TA", None],
             "a list in the list": [["TA"]],
@@ -960,7 +967,7 @@ class AskRefusedTests(AppTestCase):
                 self.assert_refused(submission_id=submission_id, code="bad_submission_id")
 
     def test_the_fields_are_checked_in_the_order_of_the_table(self):
-        wrong = {"question": "", "tickers": [], "forms": [], "period": "!", "submission_id": "x"}
+        wrong = {"question": "", "tickers": ["AAA", "AAA"], "forms": [], "period": "!", "submission_id": "x"}
         steps = [
             ("bad_question", {"question": QUESTION}),
             ("bad_tickers", {"tickers": ["NOPE"]}),
@@ -983,11 +990,14 @@ class AskRefusedTests(AppTestCase):
         raw = json.dumps({"question": "", "tickers": [], "forms": [], "extra": 1}).encode()
         self.assert_refused(raw=raw, code="bad_json")
 
-    def test_a_missing_question_tickers_or_forms_is_that_fields_code(self):
-        for key, code in (("question", "bad_question"), ("tickers", "bad_tickers"), ("forms", "bad_forms")):
+    def test_missing_question_or_forms_is_refused_and_missing_tickers_is_unscoped(self):
+        for key, code in (("question", "bad_question"), ("forms", "bad_forms")):
             with self.subTest(key=key):
                 self.assert_refused(code=code, **{key: ...})
         self.assert_refused(raw=b"{}", code="bad_question")
+        answer = self.json_of(post(self.app(), "/api/ask", self.body(tickers=...)), 202)
+        self.assertEqual(answer, {"submission_id": ID_1, "status": "pending"})
+        self.assertEqual(self.asker.started, [(QUESTION, Scope((), ("10-K",)), ID_1)])
 
     def test_a_period_over_forty_code_points_after_trimming_is_bad_period(self):
         self.assert_refused(period=" " + "a" * 41 + " ", code="bad_period")
@@ -1246,7 +1256,8 @@ class NothingElseIsServedTests(AppTestCase):
             yield f"GET {target}", get(app, target)
         yield "POST good", post(app, "/api/ask", self.body())
         yield "POST no id", post(app, "/api/ask", self.body(submission_id=...))
-        for change in ({"question": 7}, {"tickers": ["NOPE"]}, {"tickers": []}, {"forms": []},
+        yield "POST unscoped", post(app, "/api/ask", self.body(tickers=[]))
+        for change in ({"question": 7}, {"tickers": ["NOPE"]}, {"tickers": ["AAA", "AAA"]}, {"forms": []},
                        {"period": "!"}, {"submission_id": "x"}):
             yield f"POST {change}", post(app, "/api/ask", self.body(**change))
         yield "POST not json", post(app, "/api/ask", raw=b"not json")
@@ -1259,6 +1270,7 @@ class NothingElseIsServedTests(AppTestCase):
         self.asker.answer = True
 
     def test_no_key_or_token_is_in_any_body_or_header(self):
+        """DELIBERATE PIN. The response sweep also covers unscoped questions."""
         options = dict(OPTIONS, api_key=API_KEY, bearer_token=TOKEN)
         for name, app in (("configured", self.app(options=options)),
                           ("view only", self.app(asker=None, options=None)),
@@ -1275,7 +1287,7 @@ class NothingElseIsServedTests(AppTestCase):
             self.assertGreater(seen, 30)
 
     def test_no_key_or_token_is_printed_or_logged(self):
-        """design-v1.md G2: a key is in no log line. The fake asker raises a ValueError that
+        """DELIBERATE PIN. design-v1.md G2: a key is in no log line. The fake asker raises a ValueError that
         holds the token; the question that is too long holds nothing secret."""
         records = []
         handler = logging.Handler()

@@ -2,9 +2,10 @@ import hashlib
 import json
 import math
 import os
+import re
 from collections.abc import Sequence
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -161,9 +162,9 @@ def render_text(db, item, start=None, end=None) -> dict:
     start = served_start if start is None else start
     end = served_end if end is None else end
 
-    block_text, passage_start, passage_end, filed, sec_url = db.execute(
+    block_text, passage_start, passage_end, filed, sec_url, company = db.execute(
         """
-        SELECT block.text, passage.start, passage.end, filing.filed, filing.sec_url
+        SELECT block.text, passage.start, passage.end, filing.filed, filing.sec_url, filing.ticker
         FROM passage
         JOIN block ON block.accession = passage.accession AND block.ordinal = passage.block
         JOIN filing ON filing.accession = passage.accession
@@ -181,6 +182,7 @@ def render_text(db, item, start=None, end=None) -> dict:
     fragment = ",".join(url_quote(part, safe="").replace("-", "%2D") for part in parts)
     return {
         "kind": "text",
+        "company": company,
         "quote": quote,
         "context": block_text[passage_start:passage_end],
         "accession": accession,
@@ -248,10 +250,143 @@ def _copy_usage(usage: object) -> dict | None:
     return None
 
 
+def _need_period(period: str | None) -> tuple[str, str | None]:
+    quarter = re.fullmatch(r"(?:FY)?([0-9]{4})-Q([1-4])", period or "")
+    if quarter:
+        year, number = quarter.groups()
+        return "quarter", f"{year}-{('03-31', '06-30', '09-30', '12-31')[int(number) - 1]}"
+    try:
+        return "year", date.fromisoformat(period).isoformat() if period else None
+    except ValueError:
+        return "year", None
+
+
+def _unknown_metric_status(metric, available) -> str:
+    return f"unknown metric: {metric}; available: {', '.join(available)}"
+
+
+def _ledger_payload(entry: dict) -> dict:
+    try:
+        payload = json.loads(entry.get("payload"))
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
+    fields = ("ticker", "metric", "span", "period_end", "status")
+    rows = {}
+
+    def add(ticker, metric, span, period_end, status, sequence):
+        key = (ticker, metric, span, period_end, status)
+        rows.setdefault(key, dict(zip(fields, key), sequence=sequence))
+
+    for company in (resolution or {}).get("not_in_corpus", []):
+        add(company["ticker"], None, None, None,
+            f"company not in the corpus: {company['name']}", None)
+
+    for entry in entries:
+        if entry["disposition"] != "error" or entry["tool"] not in ("get_facts", "search_text"):
+            continue
+        error = _ledger_payload(entry).get("error")
+        arguments = entry["arguments"]
+        if not isinstance(error, dict) or not isinstance(arguments, dict):
+            continue
+        tickers = arguments.get("tickers")
+        if not isinstance(tickers, list) or not all(isinstance(ticker, str) for ticker in tickers):
+            continue
+        metric = arguments.get("metric")
+        span = arguments.get("span")
+        if any(value is not None and not isinstance(value, str) for value in (metric, span)):
+            continue
+        if error.get("code") == "unknown_metric" and entry["tool"] == "get_facts":
+            available = error.get("available")
+            period_end = arguments.get("period_end")
+            if (
+                metric is None or span is None
+                or (period_end is not None and not isinstance(period_end, str))
+                or not isinstance(available, list)
+                or not all(isinstance(name, str) for name in available)
+            ):
+                continue
+            for ticker in tickers:
+                add(ticker, metric, span, period_end,
+                    _unknown_metric_status(metric, available), entry["sequence"])
+        elif error.get("code") in ("not_in_corpus", "unknown_company") and tickers:
+            message = error.get("message")
+            if isinstance(message, str):
+                add(tickers[0], metric, span, None, message, entry["sequence"])
+
+    workflow = workflow if isinstance(workflow, dict) else {}
+    needs = workflow.get("needs", {})
+    unknown = needs.get("unknown_metrics", [])
+    if unknown:
+        available = facts.load_metrics(Path(__file__).with_name("resources") / "metrics.json")
+        for item in unknown:
+            ticker, metric = (item.get("company") or "", item["metric"]) if isinstance(item, dict) else ("", item)
+            add(ticker, metric, None, None, _unknown_metric_status(metric, available), None)
+
+    statuses = {}
+    for entry in entries:
+        if entry["disposition"] != "served" or entry["tool"] != "get_facts":
+            continue
+        items = _ledger_payload(entry).get("items")
+        if isinstance(items, list):
+            statuses[entry["sequence"]] = [
+                item for item in items
+                if isinstance(item, dict) and item.get("kind") == "status"
+                and all(isinstance(item.get(field), str) for field in ("ticker", "metric", "span", "status"))
+                and "period_end" in item
+                and (item["period_end"] is None or isinstance(item["period_end"], str))
+            ]
+
+    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] == "fact"}
+    actions = [
+        action for round_ in workflow.get("rounds", []) for action in round_["actions"]
+        if action["tool"] == "get_facts"
+    ]
+    for gap in workflow.get("unmet", []):
+        need = fact_needs.get(gap["need"])
+        if need is None:
+            continue
+        ticker, metric = gap["ticker"], gap["metric"]
+        span, need_end = _need_period(need["period"])
+        period_end = need_end
+        status = "not found in the filings searched"
+        sequence = None
+        for action in actions:
+            arguments = action["arguments"]
+            if action["need"] != need["id"] or ticker not in arguments["tickers"]:
+                continue
+            call_sequence = action["sequence"]
+            call_span = arguments["span"]
+            call_end = arguments.get("period_end", need_end)
+            if sequence is None:
+                sequence, span, period_end = call_sequence, call_span, call_end
+            item = next((
+                item for item in statuses.get(call_sequence, [])
+                if (item["ticker"], item["metric"], item["span"]) == (ticker, metric, call_span)
+                and (call_end is None or item["period_end"] == call_end)
+            ), None)
+            if item is not None:
+                sequence, span, period_end = call_sequence, call_span, call_end
+                status = item["status"]
+                break
+        add(ticker, metric, span, period_end, status, sequence)
+
+    for receipt in ledger:
+        if receipt["matched"]:
+            for item in statuses.get(receipt["sequence"], []):
+                if item["period_end"] is not None:
+                    add(*(item[field] for field in fields), receipt["sequence"])
+    return list(rows.values())
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
-                 db, now: datetime, *, setup=None, fetch_times=None) -> dict:
+                 db, now: datetime, *, setup=None, fetch_times=None, source_digests=None,
+                 resolution=None) -> dict:
     wording = {
         "no evidence served": "No evidence was found for this.",
         "company not in corpus": "That company is not in the filings available.",
@@ -263,6 +398,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "handles", "admitted", "recorded",
     )
     response = provider_response if isinstance(provider_response, dict) else {}
+    workflow = response.get("workflow")
     output = response.get("output")
     if not isinstance(output, list):
         output = []
@@ -300,23 +436,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         }
         for entry in ordered_entries
     ]
-    unavailable = []
-    if status != "failed":
-        fields = ("ticker", "metric", "span", "period_end", "status")
-        seen = set()
-        for entry, receipt in zip(ordered_entries, ledger):
-            if not receipt["matched"] or entry["tool"] != "get_facts":
-                continue
-            for item in json.loads(entry["payload"])["items"]:
-                if item["kind"] != "status" or item["period_end"] is None:
-                    continue
-                key = tuple(item[field] for field in fields)
-                if key not in seen:
-                    seen.add(key)
-                    unavailable.append({
-                        **{field: item[field] for field in fields},
-                        "sequence": entry["sequence"],
-                    })
+    unavailable = [] if status == "failed" else _unavailable_rows(resolution, workflow, ordered_entries, ledger)
     recorded = [datetime.fromisoformat(entry["recorded"]) for entry in entries if entry["recorded"]]
     seconds = 0.0
     if recorded:
@@ -353,6 +473,20 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             {**item, "wording": wording[item["reason"]]} for item in checked["not_found"]
         ]
         outcome = checked["outcome"]
+        if isinstance(workflow, dict) and workflow.get("unmet"):
+            passage_needs = {
+                need["id"] for need in workflow.get("needs", {}).get("items", [])
+                if need["kind"] == "passage"
+            }
+            reason = "no evidence served"
+            model_subjects = {item["subject"] for item in not_found if item["reason"] == reason}
+            not_found.extend(
+                {"reason": reason, "subject": gap["ticker"], "wording": wording[reason], "need": gap["topic"]}
+                for gap in workflow["unmet"]
+                if gap["need"] in passage_needs and gap["ticker"] not in model_subjects
+            )
+            if outcome == "answered" and not_found:
+                outcome = "partial"
 
     key_sha256 = provider_request.get("key_sha256")
     if "key_sha256" not in provider_request:
@@ -380,6 +514,8 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "failure": failure,
         "outcome": outcome,
         "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "resolution": resolution,
+        "workflow": workflow if isinstance(workflow, dict) else None,
         "instructions_version": provider_request.get("instructions_version"),
         "model": provider_request.get("model"),
         "settings": provider_request.get("settings"),
@@ -402,7 +538,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "provenance": {
             "v": 1,
             "setup": setup,
-            "sources": provenance.sources(db, sections, fetch_times),
+            "sources": provenance.sources(db, sections, fetch_times, source_digests=source_digests),
         },
     }
 

@@ -60,11 +60,14 @@ class ServerSetupRoundTripTests(SetupCase):
         if unmatched:
             server = dict.fromkeys(server)
             errors = dict.fromkeys(server, "a tool call carried no server setup")
-        setup = expected_setup({**asking_parts(ASK_SETTINGS, sent_schema, self.store), **server}, errors)
+        asking = asking_parts(ASK_SETTINGS, sent_schema, self.store)
+        asking["source_digests_sha256"] = None
+        setup = expected_setup({**asking, **server}, errors)
         accession, url, document, extraction = self.filing_row
         source = {"accession": accession, "sec_url": url, "document_sha256": document,
-                  "extraction_sha256": extraction, "fetched_at": None, "fetched_at_basis": None,
-                  "errors": {"fetched_at": "fetch time was not recorded when this corpus was fetched"}}
+                  "document_canonical_sha256": None, "extraction_sha256": extraction, "fetched_at": None, "fetched_at_basis": None,
+                  "errors": {"fetched_at": "fetch time was not recorded when this corpus was fetched",
+                             "document_canonical_sha256": "no source digests file beside the store"}}
         expected = {"v": 1, "setup": setup, "sources": [source]}
         stored = self.reader.stored_record(result["submission_id"])
         saved = self.root / "records" / (result["question_id"] + ".json")

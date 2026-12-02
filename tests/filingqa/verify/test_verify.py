@@ -29,6 +29,7 @@ NO_FETCH_TIME = "fetch time was not recorded when this corpus was fetched"
 
 def source(accession=ACC, url=URL, digest=DIGEST):
     return {"accession": accession, "sec_url": url, "document_sha256": digest,
+            "document_canonical_sha256": digest,
             "extraction_sha256": "a" * 64, "fetched_at": None, "fetched_at_basis": None,
             "errors": {"fetched_at": NO_FETCH_TIME}}
 
@@ -65,10 +66,11 @@ class TargetsTests(VerifyTestCase):
     def test_order_shape_and_document_digest(self):
         sources = [source(), source(OTHER, OTHER_URL, None)]
         self.assertEqual(self.api.targets(record=record(*sources)), [
-            target(), target(OTHER, OTHER_URL, None, "no document digest"),
+            target(), target(OTHER, OTHER_URL, None, "no canonical digest recorded"),
         ])
 
     def test_archive_prefix(self):
+        """DELIBERATE PIN. Both digest fields give the same expected value for each address."""
         cases = [
             (URL, None),
             (ARCHIVE, None),
@@ -303,13 +305,14 @@ class VerificationTests(VerifyTestCase):
         self.assertIsInstance(rows, list)
         self.assertEqual(rows, [
             result(ACC, "match", DIGEST, DIGEST),
-            result(missing, "not checked", None, None, "no document digest"),
+            result(missing, "not checked", None, None, "no canonical digest recorded"),
             result(OTHER, "not checked", OLD, None, read_error),
             result(denied, "not checked", DIGEST, None, "not an SEC archive address"),
             result(changed, "mismatch", DIGEST, changed_digest),
         ])
 
     def test_compares_the_entire_recorded_digest(self):
+        """DELIBERATE PIN. Both fields carry the same deliberately incorrect digest."""
         last_digit = "1" if DIGEST[-1] == "0" else "0"
         for expected in (DIGEST[:-1] + last_digit, DIGEST + "0"):
             with self.subTest(expected=expected):

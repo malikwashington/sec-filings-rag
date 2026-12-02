@@ -61,7 +61,8 @@ class Ledger:
                     max_calls INTEGER NOT NULL,
                     max_chars INTEGER NOT NULL,
                     expires_at TEXT NOT NULL,
-                    closed_at TEXT
+                    closed_at TEXT,
+                    per_call INTEGER NOT NULL DEFAULT 6000
                 );
                 CREATE TABLE IF NOT EXISTS calls (
                     call_id TEXT PRIMARY KEY NOT NULL,
@@ -103,12 +104,14 @@ class Ledger:
                 db.execute("ALTER TABLE submissions ADD COLUMN binding_sha256 TEXT")
             if not any(row[1] == "index_sha256" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN index_sha256 TEXT")
+            if not any(row[1] == "per_call" for row in db.execute("PRAGMA table_info(questions)")):
+                db.execute("ALTER TABLE questions ADD COLUMN per_call INTEGER NOT NULL DEFAULT 6000")
             if not any(row[1] == "server_setup" for row in db.execute("PRAGMA table_info(calls)")):
                 db.execute("ALTER TABLE calls ADD COLUMN server_setup TEXT")
             db.commit()
 
     def log_late(self, tool: str, reason: str, now: datetime) -> None:
-        if reason not in ("closed", "expired"):
+        if reason not in ("closed", "expired", "after_stop"):
             raise ValueError("Late call reason must be closed or expired")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
@@ -125,7 +128,7 @@ class Ledger:
             ]
 
     def open_question(self, question_id: str, key: str, scope: Scope, max_calls: int,
-                      max_chars: int, ttl_seconds: int, now: datetime) -> None:
+                      max_chars: int, ttl_seconds: int, now: datetime, per_call: int = 6000) -> None:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         scope_json = json.dumps(
             {"tickers": scope.tickers, "forms": scope.forms},
@@ -137,11 +140,11 @@ class Ledger:
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 """
-                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO questions (question_id, key_hash, scope, max_calls, max_chars, expires_at, per_call)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at),
+                (question_id, key_hash, scope_json, max_calls, max_chars, expires_at, per_call),
             )
             if cursor.rowcount == 0:
                 raise ValueError("Question id or key already exists")
@@ -172,7 +175,8 @@ class Ledger:
             db.create_function("code_points", 1, len)
             slots_used, chars_used = db.execute(
                 """
-                SELECT COUNT(*), COALESCE(SUM(
+                SELECT COUNT(CASE WHEN c.allowance > 0 AND c.disposition IS NOT 'stopped' THEN 1 END),
+                       COALESCE(SUM(
                     CASE WHEN c.recorded IS NULL THEN c.allowance
                          WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
                          ELSE 0 END
@@ -187,13 +191,47 @@ class Ledger:
             return "spent"
         return "live"
 
-    def admit(self, key: str, tool: str, arguments: dict, now: datetime) -> tuple[str, int]:
+    def remaining(self, question_id: str) -> dict[str, int]:
+        with closing(sqlite3.connect(self.path)) as db:
+            # SQLite's length() stops at an embedded NUL in text.
+            db.create_function("code_points", 1, len)
+            row = db.execute(
+                """
+                SELECT q.max_calls, q.max_chars,
+                       COUNT(CASE WHEN c.allowance > 0 AND c.disposition IS NOT 'stopped' THEN 1 END),
+                       COALESCE(SUM(
+                           CASE WHEN c.recorded IS NULL THEN c.allowance
+                                WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
+                                ELSE 0 END
+                       ), 0),
+                       COUNT(CASE WHEN c.disposition = 'error' AND json_valid(p.payload) THEN
+                           CASE WHEN json_extract(p.payload, '$.error.code') = 'bad_arguments' THEN 1 END
+                       END)
+                FROM questions AS q
+                LEFT JOIN calls AS c ON c.question_id = q.question_id
+                LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
+                WHERE q.question_id = ?
+                GROUP BY q.question_id
+                """,
+                (question_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError("Unknown question id")
+        max_calls, max_chars, slots_used, chars_used, bad_arguments = row
+        return {
+            "calls": max(0, max_calls - slots_used),
+            "chars": max(0, max_chars - chars_used),
+            "bad_arguments": bad_arguments,
+        }
+
+    def admit(self, key: str, tool: str, arguments: dict, now: datetime,
+              soft: bool = False) -> tuple[str, int]:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             question = db.execute(
                 """
-                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at,
+                SELECT q.question_id, q.max_calls, q.max_chars, q.expires_at, q.closed_at, q.per_call,
                        EXISTS (SELECT 1 FROM spent_questions WHERE question_id = q.question_id)
                 FROM questions AS q WHERE q.key_hash = ?
                 """,
@@ -201,7 +239,7 @@ class Ledger:
             ).fetchone()
             if question is None:
                 raise Refused("unknown_key")
-            question_id, max_calls, max_chars, expires_at, closed_at, spent = question
+            question_id, max_calls, max_chars, expires_at, closed_at, per_call, spent = question
             if closed_at is not None:
                 raise Refused("closed")
             if now >= datetime.fromisoformat(expires_at):
@@ -211,9 +249,11 @@ class Ledger:
 
             # SQLite's length() stops at an embedded NUL in text.
             db.create_function("code_points", 1, len)
-            slots_used, last_sequence, chars_used = db.execute(
+            slots_used, stop_count, last_sequence, chars_used = db.execute(
                 """
-                SELECT COUNT(*), COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
+                SELECT COUNT(CASE WHEN c.allowance > 0 AND c.disposition IS NOT 'stopped' THEN 1 END),
+                       COUNT(CASE WHEN c.allowance = 0 OR c.disposition = 'stopped' THEN 1 END),
+                       COALESCE(MAX(c.sequence), 0), COALESCE(SUM(
                     CASE WHEN c.recorded IS NULL THEN c.allowance
                          WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
                          ELSE 0 END
@@ -224,11 +264,15 @@ class Ledger:
                 """,
                 (question_id,),
             ).fetchone()
-            allowance = min(6000, max_chars - chars_used)
+            allowance = min(per_call, max_chars - chars_used)
             if slots_used >= max_calls or allowance <= 0:
-                self._mark_spent(db, question_id)
-                db.commit()
-                raise Refused("budget_spent")
+                if not soft:
+                    self._mark_spent(db, question_id)
+                    db.commit()
+                    raise Refused("budget_spent")
+                if stop_count >= 4:
+                    raise Refused("stopped")
+                allowance = 0
 
             call_id = uuid4().hex
             bounded_arguments = {}
@@ -289,14 +333,14 @@ class Ledger:
 
     def record(self, call_id: str, disposition: str, payload: bytes, handles: Sequence[str],
                store_sha256: str, now: datetime, index_sha256: str | None = None) -> None:
-        if disposition not in ("served", "error", "refused", "cancelled"):
+        if disposition not in ("served", "error", "refused", "cancelled", "stopped"):
             raise ValueError("Invalid disposition")
 
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             call = db.execute(
                 """
-                SELECT c.recorded, q.closed_at
+                SELECT c.recorded, q.closed_at, c.question_id, c.allowance
                 FROM calls AS c
                 JOIN questions AS q ON q.question_id = c.question_id
                 WHERE c.call_id = ?
@@ -305,11 +349,25 @@ class Ledger:
             ).fetchone()
             if call is None:
                 raise ValueError("Unknown call id")
-            recorded, closed_at = call
+            recorded, closed_at, question_id, allowance = call
             if closed_at is not None:
                 raise Refused("closed")
             if recorded is not None:
                 raise ValueError("Call already recorded")
+
+            if disposition == "stopped" and allowance > 0:
+                stop_count, = db.execute(
+                    """
+                    SELECT COUNT(*) FROM calls
+                    WHERE question_id = ? AND (allowance = 0 OR disposition = 'stopped')
+                    """,
+                    (question_id,),
+                ).fetchone()
+                if stop_count >= 4:
+                    # This call only became a stop after admission.
+                    db.execute("DELETE FROM calls WHERE call_id = ?", (call_id,))
+                    db.commit()
+                    raise Refused("stopped")
 
             payload_text = payload.decode()
             payload_sha256 = hashlib.sha256(payload).hexdigest()

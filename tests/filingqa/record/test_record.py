@@ -183,7 +183,7 @@ class FactRenderingTests(RecordTestCase):
             built = self.build(db, reply, [entry])
             self.assertEqual(set(built), {
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-                "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+                "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
                 "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
                 "unavailable", "provenance",
             })
@@ -357,9 +357,10 @@ class TextRenderingTests(RecordTestCase):
             context = block_text[passage[0]:passage[1]]
             for rendered, start, end in zip(rendered_parts, (0, 0), (31, 6)):
                 self.assertEqual(set(rendered), {
-                    "kind", "quote", "context", "accession", "filed", "sec_url", "block", "start", "end", "link",
+                    "kind", "company", "quote", "context", "accession", "filed", "sec_url", "block", "start", "end", "link",
                 })
                 self.assertEqual(rendered["kind"], "text")
+                self.assertEqual(rendered["company"], "NVDA")
                 self.assertEqual(rendered["quote"], block_text[start:end])
                 self.assertEqual(rendered["context"], context)
                 self.assertEqual(rendered["accession"], ACC1)
