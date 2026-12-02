@@ -576,19 +576,21 @@ class StopTests(WorkflowCase):
 
 
 class TopicTests(WorkflowCase):
-    def assert_topic_reaches_judge(self, ticker, topic):
+    def assert_topic_reaches_judge(self, ticker, topic, *retry_queries):
         needs = [need for need in self.trace["needs"]["items"] if need["kind"] == "passage"]
         self.assertEqual([(need["company"], need["topic"]) for need in needs], [(ticker, topic)])
         self.assertEqual([(entry["arguments"]["tickers"], entry["arguments"]["query"])
-                          for entry in self.calls("search_text")], [([ticker], topic)])
+                          for entry in self.calls("search_text")], [([ticker], q) for q in (topic, *retry_queries)])
         (_, prompt), = self.helpers.calls["judge"]
         self.assertIn("Topic: " + topic, prompt.splitlines())
         self.assertIn(f"({ticker}), form", prompt)
 
     def test_code_topic_uses_the_resolved_alias_at_every_step(self):
         with patch.dict(self.table.aliases["names"], {"bluebell": "YX"}), self.force_search():
-            self.workflow("What does Bluebell say about office exposure?", [], needs_model="none")
-        self.assert_topic_reaches_judge("YX", "What does say about office exposure?")
+            reply = s8.verdict("enough", s8.row(1))
+            self.workflow("What does Bluebell say about office exposure?", [],
+                          s8.Helpers(verdicts=[reply, reply]), needs_model="none")
+        self.assert_topic_reaches_judge("YX", "What does say about office exposure?", "about office exposure")
 
     def test_code_topics_remove_all_fixture_names_and_comparison_tail(self):
         question = ("What are the primary risk factors facing Zinnia, Yarrow, and Willow, "
