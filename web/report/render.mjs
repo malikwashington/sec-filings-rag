@@ -1390,7 +1390,8 @@ function renderKeyFigures(figures) {
       const mixedBasis = hasPretax && present.some(value => value.basis !== "pretax");
       // The record's own label for a fallback-route figure ("EBITDA (from pre-tax income)") is the one source of that text;
       // without it a pre-tax row gets the same words from its basis. Mixed bases keep the plain label and mark the value instead.
-      const routed = values?.find(value => value?.label && value.basis !== "operating");
+      // Only calculated values carry a basis; a fact's `label` is its printed label and must not rename the row.
+      const routed = values?.find(value => value?.label && value.basis && value.basis !== "operating");
       let label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
       if (hasPretax) {
         needsFootnote = true;
