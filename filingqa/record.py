@@ -12,7 +12,6 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import quote as url_quote
 
 from filingqa import canonical, facts, meaning, provenance
-from filingqa.retrieve_first import KEY_METRICS
 from filingqa.tools import Scope
 
 
@@ -465,6 +464,8 @@ def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
     if not isinstance(workflow, dict):
         return None
 
+    from filingqa import retrieve_first
+
     annual = {}
     not_reported = set()
     for entry, receipt in zip(entries, ledger):
@@ -488,7 +489,7 @@ def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
 
     rows = []
     for ticker in workflow.get("scope", {}).get("tickers", []):
-        for metric in KEY_METRICS:
+        for metric in retrieve_first.KEY_METRICS:
             key = (ticker, metric)
             periods = annual.get(key, {})
             values = []
