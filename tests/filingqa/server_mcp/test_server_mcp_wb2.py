@@ -121,8 +121,9 @@ def sized(target, filler="v"):
     return arguments
 
 
-def error_text(call_id, code, message):
-    return canonical_text({"v": 1, "call_id": call_id, "error": {"code": code, "message": message}})
+def error_text(call_id, code, message, **details):
+    error = {"code": code, "message": message, **details}
+    return json.dumps({"call_id": call_id, "error": error, "v": 1}, ensure_ascii=False, separators=(",", ":"))
 
 
 def has_surrogate(text):
@@ -607,7 +608,7 @@ class LoneSurrogateTests(Wb2ServerTestCase):
     `tools.call` is run with the surrogate in the name or the argument, or raises with one
     in its message. The third sends the surrogate itself."""
 
-    def assert_clean_error(self, response, question, code):
+    def assert_clean_error(self, response, question, code, **details):
         self.assertTrue(response.is_error)
         self.assertEqual(len(response.content), 1)
         text = response.content[0].text
@@ -621,7 +622,7 @@ class LoneSurrogateTests(Wb2ServerTestCase):
         self.assertEqual(set(parsed), {"v", "call_id", "error"})
         self.assertEqual(parsed["call_id"], entries[0]["call_id"])
         self.assertEqual(parsed["error"]["code"], code)
-        self.assertEqual(text, error_text(entries[0]["call_id"], code, parsed["error"]["message"]))
+        self.assertEqual(text, error_text(entries[0]["call_id"], code, parsed["error"]["message"], **details))
         self.assertLessEqual(len(text), 600)
         return parsed["error"]["message"]
 
@@ -662,7 +663,13 @@ class LoneSurrogateTests(Wb2ServerTestCase):
         for name, (tool, arguments, code) in cases.items():
             with self.subTest(case=name):
                 self.assertNotIsInstance(responses[name], Exception, responses[name])
-                message = self.assert_clean_error(responses[name], f"{QUESTION}-{name}", code)
+                details = {}
+                if name == "metric":
+                    metrics = ROOT / "filingqa" / "resources" / "metrics.json"
+                    available = list(json.loads(metrics.read_bytes()))
+                    self.assertEqual(len(available), 17)
+                    details = {"available": available}
+                message = self.assert_clean_error(responses[name], f"{QUESTION}-{name}", code, **details)
                 self.assertFalse(has_surrogate(message))
                 self.assertEqual(self.ledger.key_state(f"{KEY}-{name}", self.now), "live")
 
