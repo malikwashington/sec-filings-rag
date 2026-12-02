@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from . import check, companies, provenance, receipt, record, source_digest, store
+from . import check, companies, provenance, receipt, record, source_digest, standin, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -325,6 +325,8 @@ def ask(
             try:
                 provider_calls += 1
                 response = provider.create_response(request)
+            except standin.ToolServerRefused as refused:
+                failure = "ledger_mismatch" if refused.reason == "unknown_key" else "tools_refused"
             except Exception:
                 failure = "provider_error"
         finally:
