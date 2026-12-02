@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -459,6 +460,47 @@ def _ask(args, *, helper_call=None) -> int:
     return 0
 
 
+def _probe_page_ledger(page_ledger, mcp_url, token) -> None:
+    from httpx2 import ConnectError
+
+    from filingqa import standin
+    from filingqa.tools import Scope
+
+    question_id = f"probe-{uuid4().hex}"
+    key = secrets.token_hex(32)
+    page_ledger.open_question(
+        question_id, key, Scope((), ()), max_calls=1, max_chars=1,
+        ttl_seconds=30, now=datetime.now(UTC),
+    )
+    try:
+        standin.run_calls({
+            "server_url": mcp_url,
+            "server_label": "probe",
+            "headers": {"Authorization": f"Bearer {token}", "X-Request-Key": key},
+        }, [])
+    except standin.ToolServerRefused as exc:
+        messages = {
+            "unknown_key": "The tool server does not know this page's ledger key. "
+                           "Start the page and the tool server with the same --ledger file.",
+            "closed": "The tool server's ledger has closed this page's key. "
+                      "Start both with a fresh ledger file.",
+            "expired": "This page's ledger key has expired on the tool server. "
+                       "Start both with a fresh ledger file.",
+            "http_401": f"token mismatch: the tool server at {mcp_url} refused the page's token; "
+                        "check FILINGQA_TOKEN on both",
+        }
+        raise RuntimeError(messages.get(exc.reason, "The tool server refused the startup probe.")) from None
+    except Exception as exc:
+        connection_errors = (ConnectError, OSError)
+        if isinstance(exc, connection_errors) or (
+            isinstance(exc, ExceptionGroup) and exc.subgroup(connection_errors) is not None
+        ):
+            raise RuntimeError(f"tool server not reachable: {mcp_url}") from None
+        raise RuntimeError(str(exc).replace(key, "[redacted]")) from None
+    finally:
+        page_ledger.close(question_id, now=datetime.now(UTC))
+
+
 def _serve_page(args, *, helper_call=None) -> int:
     host = "127.0.0.1"
     app_options = {}
@@ -487,6 +529,7 @@ def _serve_page(args, *, helper_call=None) -> int:
             from filingqa import ask, asker, ledger
 
             page_ledger = ledger.Ledger(args.ledger)
+            _probe_page_ledger(page_ledger, args.mcp_url, token)
             table = _load_company_table(args)
             _warn_missing_helper_key(args)
 
