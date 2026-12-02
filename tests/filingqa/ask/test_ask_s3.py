@@ -55,7 +55,8 @@ REPLY = {"sections": [], "not_found": [{"reason": "no evidence served", "subject
 FACT_ARGUMENTS = {"tickers": ["NVDA"], "metric": "revenue", "span": "year", "period_end": "2026-01-25"}
 RECORD_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-    "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+    "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings",
+    "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
