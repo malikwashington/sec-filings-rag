@@ -1,0 +1,103 @@
+# Split the ask page and the report page
+
+Approved by Malik, 2026-12-02 10:43. Branch `ui/ask-page`, worktree `eliza-build/wt/frontend`.
+
+## Why
+
+The page at `/` does three jobs: asking, reading the answer, browsing old answers. Malik
+wants it to do one: "this first page is just for entering questions. the report is for
+returning answers." He is preparing a demo on the live workflow page.
+
+## Goals
+
+- `/` holds only the question form.
+- The answer is shown on its own page with its own address.
+
+## Non-goals
+
+- How either page looks. That is the next piece of work, after the split works.
+- Any server or Python change.
+- A list of earlier reports.
+
+## Approaches considered
+
+1. **Separate report page (chosen).** Ask navigates to `/report.html?id=<question_id>`
+   when the answer is ready. Each answer has a link that can be reopened or shared.
+2. **Swap in place.** The report replaces the form on the same page, with "Ask another".
+   Rejected: no address per answer, and it is still one page doing two jobs.
+
+## Design
+
+### Ask page: `web/index.html`, `web/app.js`
+
+- Keeps: the question box and count, examples, the company, filing and period fields,
+  the Ask button, the model line, the status line.
+- Removes: `#resolved` ("Companies in this answer"), the four buttons (`#print`,
+  `#download-html`, `#download-csv`, `#download-graph`), `#report`, and the `#records`
+  "Earlier reports" section, with the code in `app.js` that served them.
+- On submit: post to `/api/ask`, poll `/api/ask/<submission_id>` as today, showing the
+  status words while pending. When the poll is done and carries a `question_id`, go to
+  `report.html?id=<question_id>` (`location.assign`). If it is done without a
+  `question_id`, or fails, stay on the form and show the status as today.
+- `/?id=...` no longer shows a record. (Malik's call to drop earlier reports; links to
+  answers are now `report.html?id=...`.)
+
+### Revision 2026-12-02 11:45 (Malik, after using the live page)
+
+"what should happen is that the html report should load after submit. I am missing the
+styling that it came with and the hyperlinks from the top of the report. option to dl the
+html report should be included as well."
+
+- The report page shows the **full HTML report document** (`renderDocument(record, theme,
+  graph)`), the same file "Download report (HTML)" saves, with its own styling. Not
+  `renderBody` inside the ask page's chrome.
+- The report gets back the **sticky branded bar with section links** the Eliza design
+  had (`web/report/samples/restaurant-peers.eliza.html`: `<nav>` with the theme's
+  `brand.logoSvg`, "Eliza — Filing Brief", then one `<a href="#...">` per section). Today
+  `renderDocument` prints only `<header class="report-bar">` and ignores `logoSvg`.
+- A **Download report (HTML)** link sits in that bar on the live page.
+- This lifts the earlier "no change under `web/report/`" limit for `renderDocument` and
+  its styles only. `renderBody` is not edited (the back-end branch `build/s1b` edits it).
+
+### Report page: new `web/report.html`, new `web/report-page.js`
+
+(Superseded where it conflicts with the revision above: the page's content is the full
+report document, and the covered companies are already in the report header.)
+
+- Reads `id` from the query string and fetches `/api/record/<id>`.
+- Shows: the report (`renderBody` from `web/report/render.mjs`), the companies the answer
+  covered (the content of today's `#resolved` chips, read-only: no "remove" or "narrow"
+  controls, since there is no form here), and the print / download HTML / download CSV /
+  download lineage graph buttons, moved over from `app.js` unchanged in behaviour.
+- Loads the theme the same way `app.js` does today (`/report/themes/eliza.json`, falling
+  back to `/report/theme.json`).
+- A link "Ask another question" back to `/`.
+- No `id`, or a record that cannot be fetched: a plain message "No such report." with the
+  same link. Buttons hidden.
+- Print CSS: only the report prints, as today.
+
+### Shared code
+
+Pure helpers the two pages both need (for example the status words, which stay in
+`page.mjs`) stay in `page.mjs`. New pure helpers for the report page (reading the id from
+a query string, the companies-covered list from a record) go in `page.mjs` so they can be
+unit-tested in Node like the existing ones.
+
+### Server
+
+None. `serve-page` serves any file under `web/` and records by id
+(`filingqa/server_http.py` `serve_file`, `/api/record/{id}`).
+
+### Tests
+
+- `tests/web/page_s3.test.mjs`, `page_s7.test.mjs`, `page_s8.test.mjs` pin the one-page
+  layout. Revise them to the split (recorded as design changes; tests may change with the
+  design during the build).
+- New tests for the report page and the new helpers, in `tests/web/`.
+- Python tests that read `web/index.html` bytes (`tests/filingqa/cli/test_cli.py`,
+  `test_cli_s3.py`) compare against the file on disk and should still pass; confirm.
+
+## Left to the builder
+
+Element ids on the report page, the exact markup, and how the download code is shared
+(moved to the new script, or a small shared module).
