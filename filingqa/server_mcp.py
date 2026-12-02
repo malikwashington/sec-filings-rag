@@ -372,7 +372,10 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
             if not bearer_token or not compare_digest(authorization, expected_authorization):
                 status = 401
             else:
-                state = ledger.key_state(key.decode("latin-1"), clock()) if key else "unknown"
+                key = key.decode("latin-1")
+                state = ledger.key_state(key, clock()) if key else "unknown"
+                if soft_stop and state == "spent" and not ledger.spent(ledger.question_of(key)):
+                    state = "live"
                 if state == "spent" and scope["method"] == "POST":
                     request, message = await _inspect_post(receive)
                     if request.get("method") != "tools/list":
