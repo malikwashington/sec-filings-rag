@@ -988,7 +988,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
     seen = set()
     retried_rejected_need = False
-    limit = min(bounds.rounds, 2)
+    limit = bounds.rounds
     model = state["settings"]["enough_model"]
     use_model = bool(model and model != "none")
     rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
