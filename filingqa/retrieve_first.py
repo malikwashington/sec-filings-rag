@@ -527,10 +527,11 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     restrictions = {(row["need"], row["ticker"]): row for row in round_state.get("restricted", [])}
     limit = min(bounds.candidates, 20)
     graded = set()
-    if round_state["n"] == 2:
+    if round_state["n"] >= 2:
         graded = {
             (batch["ticker"], grade["handle"])
-            for batch in state["rounds"][0]["judged"]
+            for prior_round in state["rounds"][:round_state["n"] - 1]
+            for batch in prior_round["judged"]
             for grade in batch["grades"]
             if grade["grade"] != "unscored"
         }
