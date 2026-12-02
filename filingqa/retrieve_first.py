@@ -417,12 +417,12 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if budget is not None:
             selected = {row["ticker"] for row in state["selected"]}
             reserved = len(set(state["scope"]["tickers"]) - selected)
-            usage = state["_tool_usage"]
+            usage = state.setdefault("_tool_usage", {"calls": 0, "chars": 0})
             slots, chars = budget["max_tool_calls"], budget["max_result_chars"]
             if usage["calls"] + 1 + reserved > slots:
                 cause = "max_tool_calls"
                 detail = f"The tool-call budget ({slots}) leaves no slot for this call and one selection per company."
-            elif usage["chars"] + budget["per_call"] + reserved * 10_000 > chars:
+            elif usage["chars"] + budget.get("per_call", 32_000) + reserved * 10_000 > chars:
                 cause = "max_result_chars"
                 detail = f"The character budget ({chars}) leaves no room for this call and one selection per company."
             else:
@@ -442,6 +442,8 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         stop = _result_stop(name, result, payload)
         if stop is not None:
             _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
+            if stop[0] == "tool_error" and result["error"]["code"] != "search_error":
+                continue
             state["_gather_stopped"] = True
             break
         if fact_calls is not None and name == "get_facts":
@@ -880,14 +882,8 @@ class WorkflowProvider:
         settings["bounds"].update({name: getattr(bounds, name) for name in settings["bounds"]})
         settings["candidates"] = bounds.candidates
         budget = self.settings.get("budget")
-        if budget is None:
-            derived = workflow_budget(self.table, question, given, bounds)
-            budget = {
-                "max_tool_calls": derived["max_tool_calls"],
-                "max_result_chars": derived["max_result_chars"],
-                "derived": derived,
-            }
-        settings["budget"] = {"per_call": 32000, **budget}
+        if budget is not None:
+            settings["budget"] = dict(budget)
         state["_tool_usage"] = {"calls": 0, "chars": 0}
         for name in ("needs_model", "judge_model", "enough_model"):
             settings[name] = self.settings.get(name, settings[name])
@@ -920,7 +916,7 @@ class WorkflowProvider:
             fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
             tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
             scope.update(tickers=tickers, how="candidate_search")
-            if state["stop"] is not None:
+            if state["stop"] is not None and budget is not None:
                 state["stop"]["limits"] = {
                     key: budget[key] for key in ("max_tool_calls", "max_result_chars")
                 }
