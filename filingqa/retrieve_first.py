@@ -335,32 +335,32 @@ def _gather_scope(scope, needs, resolution, table):
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
     hint = needs.get("scope_hint")
+    if resolution["companies"]:
+        tickers = hint if hint is not None else [company["ticker"] for company in resolution["companies"]]
+        return tickers, "resolved"
+
+    proposal = needs.get("proposed") or {}
+    members = [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
+    labels = set(proposal.get("sectors", ()))
+    if not members and labels:
+        for company in table.companies:
+            if company["sub_industry"] in labels:
+                ticker = next((ticker for ticker in company["tickers"] if ticker in table.stored), None)
+                if ticker:
+                    members.append(ticker)
+        members.sort()
+    if members:
+        if hint is not None:
+            return list(dict.fromkeys([*members, *hint])), "sector"
+        return members, "sector"
     if hint is not None:
-        proposal = needs.get("proposed") or {}
-        if resolution["companies"]:
-            return hint, "resolved"
         if proposal.get("companies"):
             return hint, "proposed"
         return hint, "sector" if hint else None
-    if resolution["companies"]:
-        return [company["ticker"] for company in resolution["companies"]], "resolved"
 
-    proposal = needs.get("proposed") or {}
     proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
     tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
-    if tickers:
-        return tickers, "proposed"
-    if resolution["sectors"]:
-        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]], "sector"
-
-    labels = set(proposal.get("sectors", ()))
-    tickers = []
-    for company in table.companies:
-        if company["sub_industry"] in labels:
-            ticker = next((ticker for ticker in company["tickers"] if ticker in table.stored), None)
-            if ticker:
-                tickers.append(ticker)
-    return sorted(tickers), "sector" if tickers else None
+    return tickers, "proposed" if tickers else None
 
 
 def _passage_fallback(question, needs):
