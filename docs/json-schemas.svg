@@ -6,9 +6,9 @@
     </marker>
   </defs>
   <rect x="0" y="0" width="2180" height="2452" fill="#FAFAF7"/>
-  <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: JSON schemas</text>
-  <text x="40" y="74" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">field: type.  ? = optional.  A | B = one of these values.  [T] = list of T.  Closed = additionalProperties false: any other field is refused.</text>
-  <text x="40" y="96" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Orange boxes are what a model must return; white boxes are written by code.</text>
+  <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: JSON schemas (SEC 10-K/10-Q question answering)</text>
+  <text x="40" y="74" font-size="16" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Every JSON shape that crosses a boundary: the tool server&#x27;s inputs and outputs, what each model must return, the answer record, and the resource files code reads.</text>
+  <text x="40" y="98" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">field: type.  ? = optional.  A | B = one of these values.  [T] = list of T.  Closed = additionalProperties false.  Orange boxes: a model&#x27;s reply; white boxes: written by code.</text>
   <rect x="20" y="120" width="2140" height="683" rx="8" fill="#F2EFE9"/>
   <text x="40" y="150" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">1  Tool server (MCP over HTTP): inputs and outputs  ·  filingqa/server_mcp.py, tools.py</text>
   <text x="40" y="174" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Input schemas are the ones list_tools publishes (company-name form, as filingqa serve-mcp runs it). Every input is closed. Every result is one canonical JSON envelope.</text>
