@@ -191,6 +191,39 @@ class Ledger:
             return "spent"
         return "live"
 
+    def remaining(self, question_id: str) -> dict[str, int]:
+        with closing(sqlite3.connect(self.path)) as db:
+            # SQLite's length() stops at an embedded NUL in text.
+            db.create_function("code_points", 1, len)
+            row = db.execute(
+                """
+                SELECT q.max_calls, q.max_chars,
+                       COUNT(CASE WHEN c.allowance > 0 AND c.disposition IS NOT 'stopped' THEN 1 END),
+                       COALESCE(SUM(
+                           CASE WHEN c.recorded IS NULL THEN c.allowance
+                                WHEN c.disposition IN ('served', 'error') THEN code_points(p.payload)
+                                ELSE 0 END
+                       ), 0),
+                       COUNT(CASE WHEN c.disposition = 'error' AND json_valid(p.payload) THEN
+                           CASE WHEN json_extract(p.payload, '$.error.code') = 'bad_arguments' THEN 1 END
+                       END)
+                FROM questions AS q
+                LEFT JOIN calls AS c ON c.question_id = q.question_id
+                LEFT JOIN payloads AS p ON p.payload_sha256 = c.payload_sha256
+                WHERE q.question_id = ?
+                GROUP BY q.question_id
+                """,
+                (question_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError("Unknown question id")
+        max_calls, max_chars, slots_used, chars_used, bad_arguments = row
+        return {
+            "calls": max(0, max_calls - slots_used),
+            "chars": max(0, max_chars - chars_used),
+            "bad_arguments": bad_arguments,
+        }
+
     def admit(self, key: str, tool: str, arguments: dict, now: datetime,
               soft: bool = False) -> tuple[str, int]:
         key_hash = hashlib.sha256(key.encode()).hexdigest()
