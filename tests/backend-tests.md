@@ -699,8 +699,17 @@ Each carries `@unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-t
 - `tests/filingqa/tools/test_tools_s8.py::ErrorDetailsTests.test_unknown_metric_has_its_old_message_and_available_names_in_file_order`
 - `tests/filingqa/server_mcp/test_server_mcp_wb2.py::LoneSurrogateTests.test_the_real_tool_given_a_lone_surrogate_answers_in_the_normal_error_form`
 
+### EBITDA route on calc items and the `pretax_income` metric in seams (D119) (5)
+
+Calc items and rendered calcs now carry `basis`/`label` on EBITDA, and the metric list has `pretax_income`; these pin the old key sets and list.
+
+- `tests/seams/record_report/test_front_s4.py::RecordReportFrontS4Tests.test_saved_record_resolves_the_calc_and_both_input_facts`
+- `tests/seams/record_report/test_front_s8.py::MarketRecordTests.test_five_unavailable_sources`
+- `tests/seams/record_report/test_front_s8.py::MarketRecordTests.test_unmet_fact_uses_its_served_status_once`
+- `tests/seams/reply_record/test_back_s4.py::ReplyRecordBackS4Tests.test_matched_computed_evidence_is_checked_and_rendered_with_its_inputs`
+- `tests/seams/store_tools/test_back_s4.py::ToolsBackS4Tests.test_calculated_and_instant_results_cross_call_payload_and_handles`
+
 ### Not skipped but changed by the embedding-cost atoms
 
 - `tests.filingqa.ask.test_ask_s6.SetupTests.test_corrupt_stored_setup_still_answers` and `tests.seams.server_setup.test_back_s6.AskReadsSetupTests.test_corrupt_stored_json_has_the_ledger_read_reason` pass again after the LG20 repair (a corrupt stored server_setup reads as None).
-||||||| 0daf6af
 - `tests/filingqa/tools/test_tools_s2v.py::NewFieldsReachSearchTests`: `test_each_call_gets_the_index_and_the_store_of_its_own_settings`, `test_every_field_at_once`, `test_every_field_but_read_period_is_passed_in_every_mode`, `test_one_alone_reaches_search_and_the_other_stays_none`, `test_the_index_and_the_embedder_reach_search_as_the_objects_given`, `test_the_period_is_still_read_from_the_query_beside_the_new_fields` (6). They require search to receive the settings embedder as the same object; the query-embedding time is now taken out of the 5 s store deadline (TL16), so search gets a timing wrapper around it.
