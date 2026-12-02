@@ -150,6 +150,10 @@ function failureWords(poll) {
   }
 }
 
+// Exclusive P25 and P90 of total seconds divided by round count, from 13 records on 2026-12-02.
+const lowSecondsPerRound = 3.9044935;
+const highSecondsPerRound = 18.5561376;
+
 export function statusWords(state, poll) {
   switch (state) {
     case 'loading':
@@ -160,8 +164,11 @@ export function statusWords(state, poll) {
       if (!Number.isFinite(poll?.seconds)) return 'Asking…';
       const seconds = Math.trunc(poll.seconds);
       const unit = seconds === 1 ? 'second' : 'seconds';
+      const rounds = poll.rounds ?? 3;
+      const low = Math.max(10, 5 * Math.floor(rounds * lowSecondsPerRound / 5));
+      const high = 5 * Math.ceil(rounds * highSecondsPerRound / 5);
       return `Asking the model. It is reading the filings. ${seconds} ${unit} so far. `
-        + 'This usually takes 20 to 90 seconds.';
+        + `With ${rounds} ${rounds === 1 ? 'round' : 'rounds'} this usually takes ${low} to ${high} seconds.`;
     }
     case 'done_ok':
       if (poll?.outcome === 'partial') return 'Part of this answer could not be supported and was left out.';

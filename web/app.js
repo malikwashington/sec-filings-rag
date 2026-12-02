@@ -71,13 +71,15 @@ async function submit(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body, Object.keys(body).sort()),
     });
-    transition({ type: 'accepted' });
+    transition({ type: 'accepted' }, { rounds: body.rounds });
 
     let poll;
     do {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       poll = await fetchJson(`/api/ask/${encodeURIComponent(accepted.submission_id)}`);
-      if (poll.status === 'pending') transition({ ...poll, type: 'poll' }, poll);
+      if (poll.status === 'pending') {
+        transition({ ...poll, type: 'poll' }, { ...poll, rounds: body.rounds });
+      }
     } while (poll.status === 'pending');
 
     if (poll.status === 'done' && poll.question_id) {

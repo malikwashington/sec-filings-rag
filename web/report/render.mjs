@@ -25,9 +25,8 @@ function renderClaimNotes(findings) {
 }
 
 export function renderFact(rendered) {
-  const { display, scale, unit, company, metric, label, period_start, period_end, sec_url, location } = rendered;
-  const scaleLabel = scale === "units" ? "" : ` ${escape(scale)}`;
-  const figure = `${escape(display)}${scaleLabel} ${escape(unit)}`;
+  const { company, metric, period_start, period_end, sec_url, location } = rendered;
+  const figure = escape(figureValue(rendered));
   const linkedFigure = sec_url?.startsWith("https://www.sec.gov/")
     ? `<a href="${escape(sec_url)}">${figure}</a>`
     : figure;
@@ -38,19 +37,18 @@ export function renderFact(rendered) {
     ? ""
     : `, block ${escape(location.block)}, row ${escape(location.row)}, position ${escape(location.position)}`;
 
-  const labelText = label == null ? "" : `, printed as &quot;${escape(label)}&quot;`;
-  return `<span class="fact">${linkedFigure} (${escape(company)}, ${escape(metric)}${labelText}, ${period}${locationLabel})</span>`;
+  return `<span class="fact" title="${escape(figureDescription(rendered))}">${linkedFigure} (${escape(company)}, ${escape(metric)}, ${period}${locationLabel})</span>`;
 }
 
 export function renderCalc(rendered) {
-  const { display, unit, metric, company, period_start, period_end, inputs } = rendered;
+  const { metric, company, period_start, period_end, inputs } = rendered;
   const period = period_start
     ? `${escape(period_start)} to ${escape(period_end)}`
     : escape(period_end);
   const formula = inputs.map(({ role, rendered: fact }) =>
     `${escape(role)} ${fact === null ? "input not recorded" : renderFact(fact)}`).join("; ");
 
-  return `<span class="calc">${escape(display)} ${escape(unit)} (computed by us: `
+  return `<span class="calc" title="${escape(figureDescription(rendered))}">${escape(figureValue(rendered))} (computed by us: `
     + `${escape(metric)}, ${escape(company)}, ${period}; ${formula})</span>`;
 }
 
@@ -204,9 +202,9 @@ function printedLabel(rendered) {
   return Object.hasOwn(rendered, "label") ? (rendered.label ?? "") : "not recorded";
 }
 
-export function figureRows(record) {
+export function figureRows(record, cited = citations(record)) {
   try {
-    return citations(record)
+    return cited
       .filter(({ rendered }) => rendered.kind === "fact" || rendered.kind === "calc")
       .sort((first, second) => {
         const a = first.rendered;
@@ -217,16 +215,15 @@ export function figureRows(record) {
           || first.n - second.n;
       })
       .map(({ n, rendered }) => {
-        const { company, metric, period_start, period_end, display, scale, unit, display_source, filed, sec_url } = rendered;
+        const { company, metric, period_start, period_end, display_source, filed, sec_url } = rendered;
         const computed = rendered.kind === "calc";
-        const scaleLabel = computed || scale === "units" ? "" : ` ${scale}`;
         const factLabel = display_source === "cell" ? "as printed in the filing" : "value from tag";
         return {
           n,
           company,
           measure: metric,
           period: period_start ? `${period_start} to ${period_end}` : period_end,
-          value: `${display}${scaleLabel} ${unit}`,
+          value: figureValue(rendered),
           as_printed: computed ? computedFigureLabel : factLabel,
           label: computed ? computedFigureLabel : printedLabel(rendered),
           filed,
@@ -239,20 +236,21 @@ export function figureRows(record) {
 }
 
 export function renderFigures(record) {
-  const rows = figureRows(record);
+  const cited = citations(record);
+  const rows = figureRows(record, cited);
   if (rows.length === 0) {
     const report = renderReport(record);
     return report.startsWith('<p class="error">') ? report : "";
   }
 
   try {
-    const body = rows.map(({ n, company, measure, period, value, as_printed, label, filed, sec_url }) => {
+    const body = rows.map(({ n, company, measure, period, value, as_printed, sec_url }) => {
+      const title = figureDescription(cited[n - 1].rendered);
       const source = typeof sec_url === "string" && sec_url.startsWith("https://www.sec.gov/")
         ? `<a href="${escape(sec_url)}">SEC filing</a>`
         : "";
       return `<tr><td>${escape(company)}</td><td>${escape(measure)}</td><td>${escape(period)}</td>`
-        + `<td style="text-align: right">${escape(value)}</td><td>${escape(as_printed)}</td>`
-        + `<td>${escape(label)}</td><td>${escape(filed)}</td>`
+        + `<td style="text-align: right" title="${escape(title)}">${escape(value)}</td><td>${escape(as_printed)}</td>`
         + `<td>${source}</td><td><a href="#L${n}">[${n}]</a></td></tr>`;
     }).join("");
 
@@ -262,7 +260,7 @@ export function renderFigures(record) {
       : "";
     return '<section><h2>Figures cited</h2><table><thead><tr>'
       + '<th>Company</th><th>Measure</th><th>Period</th><th style="text-align: right">Value</th>'
-      + '<th>As printed</th><th>Printed label</th><th>Filed</th><th>Source</th><th>Lineage</th></tr></thead>'
+      + '<th>Value source</th><th>Source</th><th>Lineage</th></tr></thead>'
       + `<tbody>${body}</tbody></table>${note}</section>`;
   } catch {
     return '<p class="error">Malformed report record.</p>';
@@ -503,36 +501,30 @@ function lineageSetup(provenance) {
   return `not computed (${reasons.join("; ")})`;
 }
 
-function lineageCells(row, isFigure) {
+function lineagePosition(row, isFigure) {
   const block = row.block === "" ? "" : `block ${escape(row.block)}`;
   const period = row.period_start ? `${escape(row.period_start)} to ${escape(row.period_end)}` : escape(row.period_end);
   const location = block && `${block}, row ${escape(row.row)}, position ${escape(row.position)}`;
-  const position = isFigure
-    ? [escape(row.metric), escape(row.tag), escape(row.label), period, escape(row.unit), location]
+  return isFigure
+    ? [escape(row.metric), escape(row.tag), period, escape(row.unit), location]
       .filter((part) => part).join(" · ")
     : `${block}, characters ${escape(row.start)}–${escape(row.end)}`;
-  const scale = row.kind === "computed figure" || row.scale === "units" ? "" : ` ${escape(row.scale)}`;
-  const value = isFigure
-    ? `${escape(row.display)}${scale} ${escape(row.unit)}`
-    : escape(Array.from(row.quote).slice(0, 160).join(""));
-  return { position, value };
 }
 
-function briefLineageCells(row, rendered, isFigure) {
-  const position = [row.block !== "" && `Block ${escape(row.block)}`,
+function briefLineagePosition(row) {
+  return [row.block !== "" && `Block ${escape(row.block)}`,
     row.row !== "" && `row ${escape(row.row)}`, row.position !== "" && `col ${escape(row.position)}`,
     row.start !== "" && row.end !== "" && `chars ${escape(row.start)}–${escape(row.end)}`]
     .filter(part => part).join(" · ");
+}
+
+function renderLineageRow(row, rendered, brief) {
+  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
+  const unmatched = row.call_sequence === "no matching call";
+  const position = brief ? briefLineagePosition(row) : lineagePosition(row, isFigure);
   const value = isFigure
     ? `<span title="${escape(figureDescription(rendered))}">${escape(figureValue(rendered))}</span>`
     : escape(Array.from(row.quote).slice(0, 160).join(""));
-  return { position, value };
-}
-
-function renderLineageRow(row, rendered) {
-  const isFigure = row.kind === "tagged fact" || row.kind === "computed figure";
-  const unmatched = row.call_sequence === "no matching call";
-  const { position, value } = rendered ? briefLineageCells(row, rendered, isFigure) : lineageCells(row, isFigure);
   const call = unmatched
     ? "no matching call"
     : `${escape(row.call_sequence)} ${escape(row.call_tool)} <code>${escape(row.call_arguments)}</code>`;
@@ -541,17 +533,20 @@ function renderLineageRow(row, rendered) {
 
   const section = Object.hasOwn(sectionHeadings, row.section) ? sectionHeadings[row.section] : row.section;
   const claim = escape(row.claim);
-  const claimCell = rendered ? `<td title="${claim}"><span class="lineage-claim">${claim}</span></td>`
+  const claimCell = brief ? `<td title="${claim}"><span class="lineage-claim">${claim}</span></td>`
     : `<td title="${escape(section)}">${claim}</td>`;
+  const filed = isFigure ? "" : ` · ${escape(row.filed)}`;
+  const inputs = rendered.kind === "calc" ? rendered.inputs.map(({ role, metric, rendered: input }) =>
+    `${role} ${metric} ${input ? figureValue(input) : "input not recorded"}`).join("; ") : "";
   const number = escape(row.n);
   return `<tr id="L${number}"${tone}><td>${number}</td>${claimCell}`
     + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
-    + `<td>${escape(row.form)} · ${escape(row.filed)} · ${escape(row.accession)}`
+    + `<td>${escape(row.form)}${filed} · ${escape(row.accession)}`
     + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage")
     + lineageDocumentDigest(row.document_sha256) + "</td>"
     + `<td>${position}</td><td>${value}</td><td>${call}</td>`
     + `<td title="${escape(row.payload_sha256)}">${escape(digest)}</td>`
-    + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(row.inputs)}</td></tr>`;
+    + `<td>${escape(String(row.store_sha256).slice(0, 12))}</td><td>${escape(inputs)}</td></tr>`;
 }
 
 export function renderLineage(record, brief = false) {
@@ -563,8 +558,8 @@ export function renderLineage(record, brief = false) {
 
   try {
     const headings = lineageHeadings.map((heading) => `<th>${brief && heading === "Value or quotation" ? "Value or Quotation" : heading}</th>`).join("");
-    const cited = brief ? citations(record) : [];
-    const body = rows.map((row, index) => renderLineageRow(row, cited[index]?.rendered)).join("");
+    const cited = citations(record);
+    const body = rows.map((row, index) => renderLineageRow(row, cited[index].rendered, brief)).join("");
     const check = rows.some((row) => isLineageDigest(row.document_sha256))
       ? "Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
         + "whose address changes over time, just before the end of every HTML page it serves, so a digest "
@@ -671,16 +666,16 @@ function lookupLines(record) {
   return `<section><h2>What was looked up</h2><ol>${lines.join("")}</ol></section>`;
 }
 
-function figureValue(figure) {
+function printedFigure(figure) {
   const scale = figure.scale === "units" ? "" : figure.scale;
-  const unit = figure.unit === "ratio" && figure.display?.endsWith("%") ? "" : figure.unit;
+  const unit = figure.unit === "ratio" && String(figure.display).endsWith("%") ? "" : figure.unit;
   return [figure.display, scale, unit].filter(value => value != null && value !== "").join(" ");
 }
 
 function figureDescription(figure) {
   const { company, metric, label, period_start, period_end, location } = figure;
   const period = [period_start, period_end].filter(part => part).join(" to ");
-  const description = [company, metric, label && `printed as "${label}"`, period,
+  const description = [figure.display != null && printedFigure(figure), company, metric, label && `printed as "${label}"`, period, figure.filed && `filed ${figure.filed}`,
     location?.block != null && `block ${location.block}`, location?.row != null && `row ${location.row}`,
     location?.position != null && `position ${location.position}`].filter(part => part).join(", ");
   if (figure.kind !== "calc") return description;
@@ -697,13 +692,13 @@ function claimEvidence(rendered, forms) {
   const details = full.length ? `<details><summary>Show full passage</summary>${full
     .map(text => `<p>${escape(text)}</p>`).join("")}</details>` : "";
   const form = rendered.form ?? (forms?.length === 1 ? forms[0] : "");
-  const source = [escape(form), filed && `filed ${escape(filed)}`,
+  const source = [escape(form), rendered.kind === "text" && filed && `filed ${escape(filed)}`,
     lineageLink(link || sec_url, "Open in SEC filing ↗").trim()].filter(part => part).join(" · ");
   return passage + details + (source ? `<p class="claim-source">${source}</p>` : "");
 }
 
 function passageHeadingSuffix(workflow, ledger, ticker) {
-  if (workflow === null) return "";
+  if (workflow == null || (workflow.rounds != null && !Array.isArray(workflow.rounds))) return "";
 
   let gathered = 0;
   let relevant = 0;
@@ -911,15 +906,32 @@ function renderWorkflowRestriction(row) {
   return `<span class="workflow-restricted">${escape(words)}</span>`;
 }
 
-function renderWorkflowRound({ n, actions, enough, restricted }, items) {
+function roundLimitAction(next) {
+  const companies = next?.tickers?.join(", ");
+  switch (next?.action) {
+    case "search": return `Next search, not made (round limit reached): "${next.query}" for ${companies}`;
+    case "other_period": return `Next step, not made (round limit reached): look in another period (${next.value}) for ${companies}`;
+    case "other_form": return `Next step, not made (round limit reached): look in another filing type (${next.value}) for ${companies}`;
+    case "give_up": return `No further search would have helped for ${companies}`;
+    default: return "";
+  }
+}
+
+function renderWorkflowRound({ n, actions, enough, restricted }, items, atLimit) {
   const { verdict, status, reason, needs } = enough;
   const words = Object.hasOwn(workflowVerdicts, verdict) ? workflowVerdicts[verdict]
     : `no verdict (the sufficiency step ${status}${reason ? `: ${reason}` : ""})`;
   const tickers = (actions ?? []).flatMap(({ arguments: args }) => args?.tickers ?? [])
     .filter((ticker, index, all) => all.indexOf(ticker) === index);
-  const rows = (needs ?? []).filter(({ state }) => Object.hasOwn(workflowNeedStates, state))
-    .map(({ id, state, next }) => {
+  const explainLimit = atLimit && Array.isArray(needs) && needs.length > 0;
+  const rows = (needs ?? []).filter(({ state }) => explainLimit ? state !== "met" : Object.hasOwn(workflowNeedStates, state))
+    .map(({ id, state, next, would_search }) => {
       const item = items.find((need) => need.id === id);
+      if (explainLimit) {
+        const label = item?.topic ?? item?.metric ?? id;
+        const action = roundLimitAction(would_search);
+        return `<li>${escape(label)} (${escape(state)})${action ? ` — ${escape(action)}` : ""}</li>`;
+      }
       const label = item ? [item.company, item.topic ?? item.metric].filter((part) => part).join(" ") : id;
       return `<li>${escape(`${label}: ${workflowNeedStates[state]}; ${workflowNextWords(next)}.`)}</li>`;
     }).join("");
@@ -928,7 +940,9 @@ function renderWorkflowRound({ n, actions, enough, restricted }, items) {
     ? restricted.filter((row) => row != null && workflowRestrictionFields.every((key) => Object.hasOwn(row, key)))
       .map(renderWorkflowRestriction).join(" ")
     : "";
-  return `<li>${escape(`Round ${n}: ${words}. Searched: ${searched}.`)}${restrictions ? ` ${restrictions}` : ""}${rows ? `<ul>${rows}</ul>` : ""}</li>`;
+  const limitLine = explainLimit
+    ? `<p>${escape(rows ? `Round ${n} limit reached. Another round would have looked for:` : `Round ${n}: all needs covered.`)}</p>` : "";
+  return `<li>${escape(`Round ${n}: ${words}. Searched: ${searched}.`)}${restrictions ? ` ${restrictions}` : ""}${limitLine}${rows ? `<ul>${rows}</ul>` : ""}</li>`;
 }
 
 const workflowStoppedReasons = {
@@ -952,7 +966,7 @@ function renderWorkflowStopped(workflow) {
 }
 
 function renderWorkflow(workflow) {
-  const rounds = (workflow?.rounds ?? []).filter(({ enough }) => enough != null);
+  const rounds = Array.isArray(workflow?.rounds) ? workflow.rounds.filter(({ enough }) => enough != null) : [];
   const note = workflow?.settings?.helpers?.note;
   const helpers = typeof note === "string" && note.length
     ? `<p class="workflow-helpers">${escape(note)}</p>`
@@ -962,9 +976,25 @@ function renderWorkflow(workflow) {
   const afterRounds = stop ? "" : helpers;
   if (!rounds.length) return beforeRounds + afterRounds;
   const items = workflow.needs?.items ?? [];
-  const rows = rounds.map((round) => renderWorkflowRound(round, items)).join("");
+  const last = workflow.rounds.at(-1);
+  const limit = workflow.settings?.bounds?.rounds;
+  const atLimit = workflow.stopped === "bounds" || (limit != null && last.n === limit);
+  const rows = rounds.map(round => renderWorkflowRound(round, items,
+    atLimit && round === last && Array.isArray(workflow.needs?.items))).join("");
   return `${beforeRounds}<section class="workflow-rounds"><ul>${rows}</ul></section>`
     + afterRounds + renderWorkflowStopped(workflow);
+}
+
+function searchRounds(workflow) {
+  const rounds = workflow?.rounds;
+  const used = Array.isArray(rounds) ? rounds.length : rounds;
+  if (!Number.isSafeInteger(used) || used < 0) return null;
+  const limit = workflow.settings?.bounds?.rounds;
+  const count = used.toLocaleString("en-US");
+  const total = Number.isSafeInteger(limit) && limit >= 0 ? `${count} of ${limit.toLocaleString("en-US")}` : count;
+  // The workflow records round exhaustion as "bounds" without a separate stop cause.
+  const reached = workflow.stop?.cause === "rounds" || (workflow.stop == null && workflow.stopped === "bounds");
+  return reached ? total + " (limit reached)" : total;
 }
 
 export function renderBody(record) {
@@ -978,7 +1008,8 @@ export function renderBody(record) {
     const [label, tone] = Object.hasOwn(outcomeBadges, badge) ? outcomeBadges[badge] : outcomeBadges.not_found;
     const { companies, notice } = reportCompanyScope(record);
     const rows = [["Companies", companies], ["Filings", scope.forms.join(", ")], ["Asked", askedAt(created)],
-      ["Model", model], ["Instructions", instructions_version]].filter(([, value]) => value != null && value !== "");
+      ["Model", model], ["Instructions", instructions_version], ["Search rounds", searchRounds(record.workflow)]]
+      .filter(([, value]) => value != null && value !== "");
     const header = `<header><h1>${escape(question)}</h1><span class="badge ${tone}">${label}</span>`
       + (rows.length ? `<table class="details"><tbody>${rows.map(([key, value]) =>
         `<tr><th scope="row">${key}</th><td>${escape(value)}</td></tr>`).join("")}</tbody></table>` : "")
@@ -1096,12 +1127,14 @@ main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: borde
 }
 .report-nav-top {
   display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%) minmax(0, 1fr); align-items: center;
+  grid-auto-rows: auto; gap: 0;
 }
 .report-nav-title { grid-column: 2; text-align: center; overflow-wrap: anywhere; font-weight: 700; }
-.report-nav .logo { grid-column: 1; justify-self: start; display: inline-flex; max-width: 100%; }
+.report-nav .logo { grid-column: 1; justify-self: start; align-self: end; display: inline-flex; padding: 0; max-width: 100%; }
 .report-nav .logo svg { height: var(--logo-height); width: auto; max-width: 100%; }
-.report-nav-links { display: flex; gap: 18px; overflow-x: auto; }
+.report-nav-links { display: flex; justify-content: center; justify-content: safe center; gap: 30px; overflow-x: auto; margin: 0; }
 .report-nav a { color: var(--color-navLink); text-decoration: none; white-space: nowrap; font-size: 12px; padding: 4px 0; }
+.report-nav-links a { color: #d88fa6; }
 .report-nav a:hover { text-decoration: underline; }
 .report > header, .report section {
   background: var(--color-surface); border: 1px solid var(--color-border);
@@ -1214,14 +1247,18 @@ export function sectionLinkLabel(headingText) {
   switch (text) {
     case "Across companies": return "Comparison";
     case "Figures cited": return "Figures";
-    case "Key figures": return "Key figures";
-    case "Not available, and why": return "Not available";
+    case "Key figures": return "Key Figures";
+    case "Not available, and why": return "Not Available";
     case "Filings cited": return "Sources";
     case "Data lineage": return "Lineage";
     case "What was looked up": return "Lookup";
   }
   const ticker = /^.+? \(([A-Z0-9.-]+)\)(?: · |$)/u.exec(text);
-  return ticker?.[1] ?? Array.from(text.split(" · ", 1)[0]).slice(0, 24).join("");
+  const label = text.split(" · ", 1)[0];
+  if (ticker) return ticker[1];
+  const titled = /^[A-Z0-9.-]+$/u.test(label) ? label
+    : label.toLowerCase().replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
+  return Array.from(titled).slice(0, 24).join("");
 }
 
 function metricCost(value) {
@@ -1240,6 +1277,7 @@ function renderMetrics(record) {
     ["Time taken", duration == null ? undefined : `${Math.round(duration)} s`],
     ...costs.map(([label, value]) => [label, metricCost(value)]),
     ["Model calls", Array.isArray(provider_calls) ? provider_calls.length : provider_calls],
+    ["Search rounds", searchRounds(workflow)],
     ["Tokens in", tokens?.input_tokens],
     ["Tokens out", tokens?.output_tokens],
   ];
@@ -1250,13 +1288,44 @@ function renderMetrics(record) {
   return tiles ? `<section id="metrics"><h2>Metrics</h2><dl class="metric-tiles">${tiles}</dl></section>` : "";
 }
 
-function keyFigureCell(value, missing) {
-  if (value?.display == null) return `<td class="missing">${escape(missing ?? "—")}</td>`;
-  const display = escape(value.display);
+const groupedFigure = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
+const decimalFigure = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const ratioFigure = new Intl.NumberFormat("en-US", {
+  style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1, roundingMode: "halfEven",
+});
+
+function figureValue(figure) {
+  const { value, unit } = figure;
+  if (value == null || value === "" || !unit) return printedFigure(figure);
+  if (unit === "USD") {
+    const magnitude = Math.abs(Number(value));
+    const prefix = Number(value) < 0 ? "-$" : "$";
+    if (magnitude >= 1e9) return prefix + decimalFigure.format(magnitude / 1e9) + "B";
+    if (magnitude >= 1e6) return prefix + decimalFigure.format(magnitude / 1e6) + "M";
+    return prefix + groupedFigure.format(magnitude);
+  }
+  if (unit === "ratio") return ratioFigure.format(value);
+  if (unit === "percent" || unit === "%") return decimalFigure.format(value) + "%";
+  return [groupedFigure.format(value), unit].filter(Boolean).join(" ");
+}
+
+function keyFigureYear(value) {
+  const period = String(value.period_end || value.period || "");
+  const year = period.match(/\d{4}(?!\d)/g)?.at(-1);
+  return year ? "FY" + year : "";
+}
+
+function hasKeyFigure(figure) {
+  return figure != null && [figure.value, figure.display].some(part => part != null && part !== "");
+}
+
+function keyFigureCell(value, showYear) {
+  const display = escape(figureValue(value));
   const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
     ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
-  const period = value.period ?? [value.period_start, value.period_end].filter(Boolean).join(" to ");
-  return `<td>${figure}${period ? `<small>${escape(period)}</small>` : ""}</td>`;
+  const title = figureDescription(value);
+  const year = showYear && keyFigureYear(value);
+  return `<td title="${escape(title)}">${figure}${year ? `<small>${escape(year)}</small>` : ""}</td>`;
 }
 
 function renderKeyFigures(figures) {
@@ -1264,22 +1333,42 @@ function renderKeyFigures(figures) {
   const labels = { revenue: "Revenue", net_income: "Net income", ebitda: "EBITDA",
     ebitda_margin: "EBITDA margin", operating_margin: "Operating margin" };
   const groups = new Map();
+  const years = [new Set(), new Set()];
   for (const figure of figures) {
     if (!figure) continue;
     if (!groups.has(figure.ticker)) groups.set(figure.ticker, []);
     groups.get(figure.ticker).push(figure);
+    years.forEach((column, index) => {
+      const value = figure.values?.[index];
+      if (hasKeyFigure(value)) column.add(keyFigureYear(value));
+    });
   }
+  const sharedYears = years.every(column => column.size === 1 && !column.has(""));
+  const headers = sharedYears ? years.map(column => [...column][0]) : ["Latest", "Prior"];
   let body = "";
+  let needsFootnote = false;
   for (const [ticker, entries] of groups) {
     const rows = entries.map(({ metric, values, missing }, index) => {
       const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
       const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
-      return `<tr>${company}<td>${escape(label)}</td>${keyFigureCell(values?.[0], missing)}${keyFigureCell(values?.[1], missing)}</tr>`;
+      const cells = headers.map((_, i) => {
+        const value = values?.[i];
+        if (hasKeyFigure(value)) return keyFigureCell(value, !sharedYears);
+        if (["ebitda", "ebitda_margin", "operating_margin"].includes(metric)) {
+          needsFootnote = true;
+          return '<td class="missing">not computable<sup>*</sup></td>';
+        }
+        return `<td class="missing">${escape(missing ?? "—")}</td>`;
+      }).join("");
+      return `<tr>${company}<td>${escape(label)}</td>${cells}</tr>`;
     });
     body += `<tbody>${rows.join("")}</tbody>`;
   }
+  const footnote = needsFootnote
+    ? "<p><small><sup>*</sup> EBITDA is computed as operating income plus depreciation and amortisation from the filing's tagged data. Some companies do not tag consolidated operating income (or D&amp;A), so EBITDA and margins cannot be computed for them.</small></p>"
+    : "";
   return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
-    + `<th>Metric</th><th>Latest</th><th>Prior</th></tr></thead>${body}</table></section>`;
+    + `<th>Metric</th>${headers.map(label => `<th>${escape(label)}</th>`).join("")}</tr></thead>${body}</table>${footnote}</section>`;
 }
 
 export function renderDocument(record, theme, graph) {
