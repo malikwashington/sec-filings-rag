@@ -348,14 +348,14 @@ class GatheringTests(WorkflowCase):
                 searches = self.calls("search_text")
                 facts = self.calls("get_facts")
                 if members:
-                    sizing, *facts = facts
-                    self.assertCountEqual(sizing["arguments"]["tickers"], members)
-                    self.assertEqual(sizing["arguments"], {"tickers": sizing["arguments"]["tickers"],
-                                                           "metric": "revenue", "span": "year"})
-                    self.assertEqual(self.trace["rounds"][0]["actions"][0], {
-                        "need": None, "tool": "get_facts", "arguments": sizing["arguments"],
-                        "sequence": sizing["sequence"],
-                    })
+                    sizing, facts = facts[:len(members)], facts[len(members):]
+                    self.assertCountEqual([e["arguments"] for e in sizing], [
+                        {"tickers": [t], "metric": "revenue", "span": "year"} for t in members
+                    ])
+                    self.assertEqual(self.trace["rounds"][0]["actions"][:len(members)], [
+                        {"need": None, "tool": "get_facts", "arguments": e["arguments"],
+                         "sequence": e["sequence"]} for e in sizing
+                    ])
                     order = list(reversed(members))[:8]
                     scope = self.trace["scope"]
                     self.assertEqual((scope["how"], scope["tickers"], scope["candidates"]),
