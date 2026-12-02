@@ -150,11 +150,18 @@ def _helper_spend_today(records, now) -> Decimal:
     for path in records.glob("*.json"):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(record, dict) or not isinstance(record.get("workflow"), dict):
-                continue
+        except Exception:
+            continue
+        if not isinstance(record, dict) or not isinstance(record.get("workflow"), dict):
+            continue
+        cost_usd = record["workflow"].get("cost_usd")
+        if not isinstance(cost_usd, str):
+            continue
+        try:
             created = datetime.fromisoformat(record["created"])
-            cost = Decimal(record["workflow"]["cost_usd"])
-            if cost.is_finite() and created.astimezone(now.tzinfo).date() == today:
+            cost = Decimal(cost_usd)
+            # astimezone interprets a naive timestamp as machine-local time.
+            if cost.is_finite() and cost >= 0 and created.astimezone(now.tzinfo).date() == today:
                 total += cost
         except (OSError, ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
             continue
