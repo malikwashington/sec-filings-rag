@@ -98,11 +98,11 @@ class RecordKeysTests(unittest.TestCase):
         self.assertIn(param.kind, (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY))
         self.assertIsNone(param.default)
 
-    def test_30_keys_and_previous_values(self):
+    def test_31_keys_and_previous_values(self):
         response = s4.provider_response(EMPTY_REPLY, [])
         response["usage"] = {"input_tokens": 41, "output_tokens": 7}
         built = build(response)
-        self.assertEqual(len(built), 30)
+        self.assertEqual(len(built), 31)
         keys = list(built)
         self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 5],
                          ["scope_requested", "scope_note", "resolution", "workflow"])
@@ -122,7 +122,7 @@ class RecordKeysTests(unittest.TestCase):
                 "total_usd": None, "mismatch": None,
                 "total_excludes": [],
             },
-            "scope_requested": None, "scope_note": None, "key_figures": None,
+            "scope_requested": None, "scope_note": None, "key_figures": None, "not_searched": [],
             "ledger": [], "reply": EMPTY_REPLY, "sections": [], "rejected": [], "not_found": [],
             "unavailable": [], "provenance": {"v": 1, "setup": {"fingerprint": None, "parts": {},
                 "errors": {"setup": "not given to build_record"}}, "sources": []}, "key_figures": None,
