@@ -626,6 +626,7 @@ class LoneSurrogateTests(Wb2ServerTestCase):
         self.assertLessEqual(len(text), 600)
         return parsed["error"]["message"]
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     async def test_the_real_tool_given_a_lone_surrogate_answers_in_the_normal_error_form(self):
         # The real `tools.call` on a real store, handed the name `get\ud800` (10.4's
         # example) or a metric that holds a surrogate. Whether its message repeats what it

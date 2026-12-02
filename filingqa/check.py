@@ -73,12 +73,14 @@ _CALC_FIELDS = {
     "kind", "handle", "ticker", "metric", "span", "period_start", "period_end",
     "unit", "value", "rule", "version", "places", "accession", "filed", "inputs",
 }
+# Calculations with more than one route (EBITDA) name the route they took.
+_CALC_LABEL_FIELDS = {"basis", "label"}
 _DECIMAL_VALUE = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 
 
 def _calculation_matches(handle: str, item: dict) -> bool:
     try:
-        if not isinstance(item, dict) or item.keys() != _CALC_FIELDS:
+        if not isinstance(item, dict) or item.keys() - _CALC_LABEL_FIELDS != _CALC_FIELDS:
             return False
         if item["kind"] != "evidence" or item["handle"] != handle:
             return False
