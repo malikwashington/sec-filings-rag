@@ -4,7 +4,7 @@ import json
 import sqlite3
 from contextlib import closing
 
-from filingqa import ask
+from filingqa import ask, retrieve_first
 from tests.seams.workflow_record.test_front_s8 import (
     MarketCase, NAMES, NOW, QUESTION, RATINGS, RETRY, RETRY_MARKERS, SCOPE, SECTOR, TOKEN, URL, need, state,
 )
@@ -16,6 +16,16 @@ def refs_in(record):
 
 
 class WorkflowRecordTests(MarketCase):
+    def assert_answer_blocks(self, entries, missing):
+        # Both forms are always in scope now, whatever the page asked for. The shared check
+        # still expects the old one-form line, so state the new line and hand it the old one.
+        sent = self.answer.inputs[0]
+        self.assertIn("\nForms in scope: 10-K, 10-Q.", sent["input"])
+        sent["input"] = sent["input"].replace("Forms in scope: 10-K, 10-Q.", "Forms in scope: 10-K.", 1)
+        # The fixture store has revenue and no other key figure, and each company is asked for all five.
+        key_gaps = [f"{t}: {m}" for t in NAMES for m in retrieve_first.KEY_METRICS[1:]]
+        super().assert_answer_blocks(entries, [*missing, *key_gaps])
+
     def ask_market(self):
         records = self.root / "records"
         result = ask.ask(QUESTION, SCOPE, "market", self.provider, self.path, self.ledger, records,
@@ -65,7 +75,6 @@ class WorkflowRecordTests(MarketCase):
         self.assertCountEqual(refs_in(result), [h for handles in self.forward.values() for h in handles])
         self.assertEqual((result["provider_calls"], self.answer.calls), (1, 1))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_cannot_answer_carries_both_unmet_needs_to_the_saved_record(self):
         topic = "lithography shortages"
         self.helpers.needs = [need("n1", "ALP"), need("n2", "BIR", topic), need("n3", "BIR", metric="capex")]
@@ -75,19 +84,19 @@ class WorkflowRecordTests(MarketCase):
         trace = result["workflow"]
         only_round, = trace["rounds"]
         self.assertEqual((only_round["enough"]["verdict"], trace["stopped"]), ("cannot_answer", "cannot_answer"))
-        self.assertCountEqual(trace["unmet"], [dict(need="n2", ticker="BIR", topic=topic, metric=None),
-                                               dict(need="n3", ticker="BIR", topic=None, metric="capex")])
+        self.assertCountEqual([u for u in trace["unmet"] if not u["need"].startswith("k")],
+                              [dict(need="n2", ticker="BIR", topic=topic, metric=None),
+                               dict(need="n3", ticker="BIR", topic=None, metric="capex")])
         entries = self.ledger.entries(result["question_id"])
         self.assert_answer_blocks(entries, ["BIR: " + topic, "BIR: capex"])
         self.assertEqual(result["reply"]["not_found"], [])
         self.assertEqual(result["not_found"], [dict(reason="no evidence served", subject="BIR", need=topic,
                                                     wording="No evidence was found for this.")])
-        fact, = [e for e in entries if e["tool"] == "get_facts"]
+        fact, = [e for e in entries if e["tool"] == "get_facts" and e["arguments"]["metric"] == "capex"]
         self.assertEqual(json.loads(fact["payload"])["items"], [])
-        self.assertEqual(result["unavailable"], [dict(ticker="BIR", metric="capex", span="year", period_end=None,
+        self.assertEqual([u for u in result["unavailable"] if u["metric"] == "capex"], [dict(ticker="BIR", metric="capex", span="year", period_end=None,
                                                       status="not found in the filings searched", sequence=fact["sequence"])])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_rounds_share_one_six_passage_selection(self):
         self.helpers.needs = [need("n1", "ALP"), need("n2", "BIR", metric="revenue")]
         self.helpers.ratings = tuple((m, "related") for m, _ in RATINGS[:4]) + tuple(
