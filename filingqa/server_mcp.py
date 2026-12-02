@@ -400,6 +400,12 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                         ledger.log_late(name if isinstance(name, str) and name else "unknown",
                                         state, clock())
                 status = 403
+                if state != "spent":
+                    reason = "unknown_key" if state == "unknown" else state
+                    await send({"type": "http.response.start", "status": status,
+                                "headers": [(b"content-type", b"application/json")]})
+                    await send({"type": "http.response.body", "body": canonical({"error": reason})})
+                    return
 
         await send({"type": "http.response.start", "status": status, "headers": []})
         await send({"type": "http.response.body", "body": b""})
