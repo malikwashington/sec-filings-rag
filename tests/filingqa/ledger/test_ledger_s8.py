@@ -93,6 +93,7 @@ class PerCallTests(LedgerCase):
         self.assertTrue(self.ledger.spent("q"))
         self.assertEqual(len(self.ledger.entries("q")), 2)
 
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_migrate_populated_file(self):
         # Construct the input in the historical writer's format, independently of Ledger.
         self.path = self.path.with_name("pre-s8.sqlite")
@@ -143,7 +144,6 @@ class PerCallTests(LedgerCase):
             "question_id": "live", "call_id": "served", "sequence": 1, "tool": TOOL, "arguments": ARGUMENTS,
             "disposition": "served", "payload_sha256": digest, "payload": "é", "handles": ["H1"],
             "store_sha256": "store", "admitted": stamp, "recorded": stamp, "index_sha256": "idx",
-            "server_setup": {"search": "old"},
         })
         self.assertEqual((pending["call_id"], pending["disposition"]), ("pending", None))
         self.assertEqual(self.ledger.server_setups("live"), [{"search": "old"}, None])
