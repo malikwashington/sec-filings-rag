@@ -212,10 +212,18 @@ _COUNT_WORDS = {
         start=1,
     )
 }
-_COUNT = r"[0-9]+|" + "|".join(_COUNT_WORDS)
+for tens, word in ((20, "twenty"), (30, "thirty"), (40, "forty")):
+    for unit, value in tuple(_COUNT_WORDS.items())[:9]:
+        _COUNT_WORDS[f"{word} {unit}"] = tens + value
+    _COUNT_WORDS[word] = tens
+_COUNT_WORDS["fifty"] = 50
+
+_COUNT = r"[1-4][0-9]|50|[1-9]|" + "|".join(
+    word.replace(" ", r"[\s-]+") for word in sorted(_COUNT_WORDS, key=len, reverse=True)
+)
 _RANKING = re.compile(
-    rf"\b(?:(?P<before>{_COUNT})\s+)?"
-    rf"(?:(?:largest|biggest)\b|top\b(?:[\s-]+(?P<after>{_COUNT})\b)?)",
+    rf"\b(?:(?P<before>{_COUNT})[\s-]+)?"
+    rf"(?:largest|biggest|top)\b(?:[\s-]+(?P<after>{_COUNT})\b)?",
     re.IGNORECASE,
 )
 
@@ -291,13 +299,13 @@ def resolve(table, question) -> dict:
         "table_sha256": table.sha256,
     }
     if not hits and (ranking := _RANKING.search(question)):
-        count = ranking["before"] or ranking["after"]
+        count = ranking["after"] or ranking["before"]
         if count is None:
             resolution["largest"] = True
         elif count.isdecimal():
             resolution["largest"] = int(count)
         else:
-            resolution["largest"] = _COUNT_WORDS[count.lower()]
+            resolution["largest"] = _COUNT_WORDS[re.sub(r"[\s-]+", " ", count.lower())]
     return resolution
 
 
