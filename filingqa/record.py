@@ -460,6 +460,50 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
     return list(rows.values())
 
 
+def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
+    if not isinstance(workflow, dict):
+        return None
+
+    from filingqa import retrieve_first
+
+    annual = {}
+    not_reported = set()
+    for entry, receipt in zip(entries, ledger):
+        if entry["tool"] != "get_facts" or not receipt["matched"]:
+            continue
+        payload = _ledger_payload(entry)
+        items = payload.get("items")
+        if not isinstance(items, list):
+            continue
+        arguments = entry["arguments"]
+        if not items and payload.get("left_out") is None and arguments.get("span") == "year":
+            not_reported.update((ticker, arguments["metric"]) for ticker in arguments["tickers"])
+        for item in items:
+            if not isinstance(item, dict) or item.get("span") != "year":
+                continue
+            key = (item["ticker"], item["metric"])
+            if item["kind"] == "status":
+                not_reported.add(key)
+            elif item["kind"] == "evidence" and item["handle"].startswith(("F-", "C-")):
+                annual.setdefault(key, {}).setdefault(item["period_end"], item)
+
+    rows = []
+    for ticker in workflow.get("scope", {}).get("tickers", []):
+        for metric in retrieve_first.KEY_METRICS:
+            key = (ticker, metric)
+            periods = annual.get(key, {})
+            values = []
+            for end in sorted(periods, reverse=True)[:2]:
+                item = periods[end]
+                render = render_calc if item["handle"].startswith("C-") else render_fact
+                values.append(render(db, item))
+            missing = None
+            if not values:
+                missing = "not reported" if key in not_reported else "not served"
+            rows.append({"ticker": ticker, "metric": metric, "values": values, "missing": missing})
+    return rows
+
+
 def build_record(question: str, question_id: str, scope: Scope, provider_request: dict,
                  provider_response: dict | None, status: str, failure: str | None,
                  entries: Sequence[dict], evidence: dict[str, dict], checked: dict | None,
@@ -619,6 +663,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "ledger": ledger,
         "reply": extract_reply(provider_response),
         "sections": sections,
+        "key_figures": _key_figures(db, workflow, ordered_entries, ledger),
         "rejected": rejected,
         "not_found": not_found,
         "unavailable": unavailable,

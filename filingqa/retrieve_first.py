@@ -10,7 +10,10 @@ from importlib.resources import files
 
 from . import canonical, companies, model_steps, standin
 from .facts import load_metrics
-from .search import _FILING_PERIOD, query_words, read_period
+from .search import _FILING_PERIOD, query_words, read_latest, read_period
+
+
+KEY_METRICS = ("revenue", "net_income", "ebitda", "ebitda_margin", "operating_margin")
 
 
 @dataclass(frozen=True)
@@ -83,7 +86,9 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             candidate_searches = bounds.candidate_searches
 
     company_count = min(company_count, bounds.companies)
-    max_tool_calls = sizing_calls + candidate_searches + company_count * (bounds.rounds * bounds.needs_per_company + 1)
+    max_tool_calls = sizing_calls + candidate_searches + company_count * (
+        bounds.rounds * bounds.needs_per_company + 1 + len(KEY_METRICS)
+    )
     return {
         "companies": company_count,
         "candidate_searches": candidate_searches,
@@ -412,7 +417,9 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
-            if counts[ticker] >= bounds.needs_per_company:
+            if need.get("standard") is True:
+                allowed.append(ticker)
+            elif counts[ticker] >= bounds.needs_per_company:
                 needs.setdefault("dropped", []).append({
                     "need": need["id"],
                     "company": ticker,
@@ -934,6 +941,10 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
         if row["state"] not in {"partly", "not_met"} or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
+        if need.get("standard") is True:
+            enough["dropped"].append(row.copy())
+            row["next"] = None
+            continue
         tickers = _need_targets(state, need) if ticker is None else [ticker]
         key = (need_id, ticker)
         if key in retries:
@@ -1239,6 +1250,27 @@ class WorkflowProvider:
                 needs["items"] = model_steps.code_needs(
                     question, tickers[:bounds.companies], metrics, resolution=resolution,
                 )
+            in_scope = set(tickers[:bounds.companies])
+            if in_scope:
+                restriction = read_latest(question)
+                standard_count = 0
+                for metric in KEY_METRICS:
+                    covered = {need["company"] for need in needs["items"] if need["metric"] == metric}
+                    if "each" in covered or in_scope <= covered:
+                        continue
+                    standard_count += 1
+                    need = {
+                        "id": f"k{standard_count}",
+                        "kind": model_steps._metric_kind(metrics[metric]),
+                        "company": "each",
+                        "topic": None,
+                        "metric": metric,
+                        "period": period,
+                        "standard": True,
+                    }
+                    if restriction is not None:
+                        need["restriction"] = restriction.copy()
+                    needs["items"].append(need)
             step = "gather"
             gather_state = {**state, "settings": {**settings, "filings": self.settings.get("filings")}}
             actions = gather_actions(gather_state, needs, resolution, self.table, bounds)
