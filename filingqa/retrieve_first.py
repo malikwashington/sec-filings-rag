@@ -821,7 +821,7 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
     for ticker, row in rows:
         suggestion = row["next"]
         need_id = row["id"]
-        if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
+        if row["state"] not in {"partly", "not_met"} or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
         tickers = _need_targets(state, need) if ticker is None else [ticker]
@@ -831,6 +831,14 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
             enough["dropped"].append(row.copy())
             continue
         action, value = suggestion["action"], suggestion["value"]
+        if action == "other_form" and value in {"10-K", "10-Q"} and value in state["scope"]["forms"]:
+            prior_search = next((
+                entry["arguments"]["query"] for entry in evidence["actions"]
+                if entry["need"] == need_id and entry["tool"] == "search_text"
+            ), None)
+            if prior_search is not None:
+                value = restriction_query(need["topic"] or prior_search, {"form": value}, None)
+                action = "search"
         retry = None
         if action == "search" and tickers and not any(
             entry["need"] == need_id and entry["tool"] == "search_text"
@@ -910,9 +918,11 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         else:
             company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
             rows = [row for _, row in company_rows]
-            verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
+            verdict = "gather_more" if any(row["state"] in {"partly", "not_met"} for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
+        enough.setdefault("model_verdict", None)
+        enough.setdefault("overridden", False)
         round_state["enough"] = enough
         set_step("loop")
         verdict = enough["verdict"]
@@ -927,15 +937,15 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
             break
-        if not new_handles - seen:
-            state["stopped"] = "nothing_new"
-            break
         expired = clock() - started >= bounds.seconds
         if expired or cost >= ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
             break
         if not rounds_left:
             state["stopped"] = "bounds"
+            break
+        if not new_handles - seen:
+            state["stopped"] = "nothing_new"
             break
         actions = _retry_actions(state, enough, evidence, bounds, company_rows)
         if not actions:
