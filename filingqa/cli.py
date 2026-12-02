@@ -184,10 +184,13 @@ def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
     metrics = list(json.loads((resources / "metrics.json").read_text(encoding="utf-8")))
     instructions = json.loads((resources / "instructions.json").read_text(encoding="utf-8"))
     suffix = "1r" if args.mode == "retrieve" else "1"
-    version = f"s4-{suffix}"
     if args.mode == "workflow":
         version = "s8-1w"
-    elif version not in instructions:
+    elif f"s8-{suffix}" in instructions:
+        version = f"s8-{suffix}"
+    elif f"s4-{suffix}" in instructions:
+        version = f"s4-{suffix}"
+    else:
         version = f"s3-{suffix}"
     prompt = instructions[version]["text"].replace("{metrics}", ", ".join(metrics))
     prompt = prompt.replace("{max_tool_calls}", str(args.max_tool_calls))
