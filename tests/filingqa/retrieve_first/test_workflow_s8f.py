@@ -84,6 +84,30 @@ class ModelRetryTests(s8c.WorkflowCase):
         self.assertEqual([entry["arguments"]["query"] for entry in self.calls("search_text")],
                          [s8c.REFETCH_TOPIC, s8c.REFETCH_QUERY])
 
+    def test_all_judged_passages_rejected_retries_a_model_met_need(self):
+        # The fact adds a relevant handle, so W8's nothing_new stop does not apply.
+        met = s8.verdict("enough", s8.row(1), s8.row(2))
+        helpers = s8.Helpers(
+            [s8.need(1, "ZX", s8c.REFETCH_TOPIC), s8.need(2, "ZX", None, "fact", "revenue")],
+            [met, met],
+            rank=lambda _: {"items": [], "none_answer": True},
+        )
+        with self.force_search():
+            self.workflow("Zinnia office exposure.", ["ZX"], helpers)
+        first = self.trace["rounds"][0]
+        batch, = first["judged"]
+        self.assertEqual({g["grade"] for g in batch["grades"]}, {"not relevant"})
+        self.assertEqual(batch["forward"], [])
+        fact, = self.calls("get_facts")
+        self.assertTrue(fact["handles"])
+        row = next(row for row in first["enough"]["needs"] if row["id"] == "n1")
+        self.assertEqual(row["state"], "not_met")
+        self.assertEqual(row["next"], {"action": "search", "value": s8c.REFETCH_QUERY})
+        self.assertEqual((first["enough"]["verdict"], first["enough"]["model_verdict"],
+                          first["enough"]["overridden"]), ("gather_more", "enough", True))
+        self.assertEqual([e["arguments"]["query"] for e in self.calls("search_text")],
+                         [s8c.REFETCH_TOPIC, s8c.REFETCH_QUERY])
+
     def test_partly_fact_need_retries_its_valid_other_period_action(self):
         needs = [
             s8.need(1, "ZX"),
@@ -118,6 +142,7 @@ class ModelRetryTests(s8c.WorkflowCase):
         self.assertEqual(self.trace["stopped"], "enough")
 
     def test_partly_other_form_runs_a_second_gather_for_the_same_need(self):
+        """DELIBERATE PIN. The ledger records a new search targeting the requested form."""
         retry = s8.row(1, "partly", "other_form", "10-Q")
         helpers = s8.Helpers([s8.need(1, "ZX")], [
             s8.verdict("gather_more", retry), s8.verdict("enough", s8.row(1)),
@@ -128,6 +153,11 @@ class ModelRetryTests(s8c.WorkflowCase):
         action, = self.trace["rounds"][1]["actions"]
         self.assertEqual(action["need"], "n1")
         self.assert_logged_actions()
+        first, retry_search = self.calls("search_text")
+        self.assertEqual(retry_search["arguments"]["tickers"], ["ZX"])
+        query = retry_search["arguments"]["query"]
+        self.assertNotEqual(query, first["arguments"]["query"])
+        self.assertRegex(query.lower(), r"\b(?:10-q|quarterly)\b")
 
     def test_give_up_never_retries_even_with_a_fresh_refetch_query(self):
         """DELIBERATE PIN. give_up remains a valid terminal action for this need."""
