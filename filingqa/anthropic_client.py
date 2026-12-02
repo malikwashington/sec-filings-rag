@@ -31,11 +31,25 @@ def _validate_schema(schema):
     for keyword in schema:
         if keyword in _UNSUPPORTED_SCHEMA_KEYWORDS:
             raise ValueError(f"Unsupported schema keyword: {keyword}")
-    for subschema in schema.get("properties", {}).values():
-        _validate_schema(subschema)
-    for keyword in ("items", "additionalProperties"):
+    for keyword in ("properties", "patternProperties", "dependentSchemas", "definitions"):
+        for subschema in schema.get(keyword, {}).values():
+            _validate_schema(subschema)
+    for keyword in (
+        "additionalProperties", "contains", "propertyNames", "additionalItems",
+        "unevaluatedProperties", "unevaluatedItems",
+    ):
         if keyword in schema:
             _validate_schema(schema[keyword])
+    if "items" in schema:
+        items = schema["items"]
+        if isinstance(items, list):
+            for subschema in items:
+                _validate_schema(subschema)
+        else:
+            _validate_schema(items)
+    for dependency in schema.get("dependencies", {}).values():
+        if isinstance(dependency, (dict, bool)):
+            _validate_schema(dependency)
     for subschema in schema.get("anyOf", ()):
         _validate_schema(subschema)
 
