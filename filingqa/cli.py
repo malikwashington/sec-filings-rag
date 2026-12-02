@@ -206,6 +206,8 @@ def _live_ask_provider(args, api_key, tickers, *, table=None, workflow=None):
         "fingerprint": store.cached_fingerprint,
     }
     extra = {"parallel_tool_calls": False, "reasoning": {"effort": "medium"}}
+    if args.mode == "loop":
+        extra["max_tool_calls"] = args.max_tool_calls + 4
     if not args.no_output_cap:
         extra["max_output_tokens"] = 8000
     settings.update(ask_mode=args.mode, provider_extra=extra.copy(), retrieve=None)
