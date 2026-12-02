@@ -108,6 +108,17 @@ class WorkflowCase(s8.WorkflowCase):
     def calls(self, name):
         return [entry for entry in self.entries if entry["tool"] == name]
 
+    def passage_unmet(self):
+        """Unmet needs other than the key-figure lookups the workflow adds for every
+        in-scope company (needs k1...): the fixture store holds revenue and little else, so
+        those are unmet in most of these runs."""
+        return [item for item in self.trace["unmet"] if not item["need"].startswith("k")]
+
+    def passages_missing(self):
+        """The lines of the answer input's missing list that are not key figures."""
+        lines = self.sent.split(s8.MISSING)[1].strip().splitlines()
+        return [line for line in lines if line.split(": ", 1)[-1] not in rf.KEY_METRICS]
+
     def force_search(self, query=s8.TOPIC):
         real_call = tools.call
 
@@ -150,19 +161,18 @@ class BoundsAndBudgetTests(WorkflowCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(json.loads(proc.stdout), [7, 5])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_workflow_budget_for_every_scope_shape(self):
         cases = [
-            ("What changed?", ["ZX"], None, 1, 0, 9, 288000),
-            ("Compare Yarrow and Willow.", ["ZX"], None, 1, 0, 9, 288000),
-            ("Who discusses tariffs?", s8.TICKERS, None, 8, 0, 72, 2304000),
-            ("Compare Zinnia, Yarrow and Willow.", [], None, 3, 0, 27, 864000),
+            ("What changed?", ["ZX"], None, 1, 0, 18, 576000),
+            ("Compare Yarrow and Willow.", ["ZX"], None, 2, 0, 36, 1152000),
+            ("Who discusses tariffs?", s8.TICKERS, None, 8, 0, 144, 4608000),
+            ("Compare Zinnia, Yarrow and Willow.", [], None, 3, 0, 54, 1728000),
             ("Compare " + ", ".join(s8.NAMES[t] for t in s8.TICKERS[:8]) + ".", [], None,
-             8, 0, 72, 2304000),
-            ("What about a small sector?", [], s8.TICKERS[:3], 3, 0, 27, 864000),
-            ("What about Semiconductors?", [], None, 8, 0, 72, 2304000),
-            ("What about a large sector?", [], [f"T{i:02}" for i in range(15)], 8, 3, 90, 2880000),
-            ("Who discusses tariffs?", [], [], 8, 3, 75, 2400000),
+             8, 0, 144, 4608000),
+            ("What about a small sector?", [], s8.TICKERS[:3], 3, 0, 54, 1728000),
+            ("What about Semiconductors?", [], None, 8, 0, 144, 4608000),
+            ("What about a large sector?", [], [f"T{i:02}" for i in range(15)], 8, 3, 162, 5184000),
+            ("Who discusses tariffs?", [], [], 8, 3, 147, 4704000),
         ]
         for question, given, sector, n, c, calls, chars in cases:
             with self.subTest(question=question, sector=sector):
@@ -176,16 +186,14 @@ class BoundsAndBudgetTests(WorkflowCase):
                 self.assertEqual(result, {"companies": n, "candidate_searches": c,
                                           "max_tool_calls": calls, "max_result_chars": chars})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_overlapping_sectors_count_each_member_once(self):
         resolution = {"companies": [], "not_in_corpus": [],
                       "sectors": [{"tickers": s8.TICKERS[:5]}, {"tickers": s8.TICKERS[3:8]}]}
         with patch.object(companies, "resolve", return_value=resolution):
             result = rf.workflow_budget(self.table, "Which sectors discuss tariffs?", [], rf.Bounds())
         self.assertEqual(result, {"companies": 8, "candidate_searches": 0,
-                                  "max_tool_calls": 72, "max_result_chars": 2304000})
+                                  "max_tool_calls": 144, "max_result_chars": 4608000})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_budget_is_pure_and_follows_the_configured_bounds(self):
         signature = inspect.signature(rf.workflow_budget)
         self.assertEqual(list(signature.parameters), ["table", "question", "scope_tickers", "bounds", "per_call"])
@@ -197,11 +205,11 @@ class BoundsAndBudgetTests(WorkflowCase):
         self.assertFalse(run.called)
         self.assertEqual(self.table, before)
         self.assertEqual(result, {"companies": 100, "candidate_searches": 20,
-                                  "max_tool_calls": 920, "max_result_chars": 92000})
+                                  "max_tool_calls": 1820, "max_result_chars": 182000})
         result = rf.workflow_budget(self.table, "What changed at Zinnia?", [],
                                     rf.Bounds(rounds=1, needs_per_company=2))
         self.assertEqual(result, {"companies": 1, "candidate_searches": 0,
-                                  "max_tool_calls": 3, "max_result_chars": 96000})
+                                  "max_tool_calls": 8, "max_result_chars": 256000})
 
 
 class NeedBoundTests(WorkflowCase):
@@ -215,12 +223,12 @@ class NeedBoundTests(WorkflowCase):
             {"need": "n5", "company": "ZX", "reason": "bound: 4 needs per company"},
         ])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_fifth_need_is_dropped_with_the_exact_item(self):
         needs = [s8.need(i, "ZX", f"topic {i}") for i in range(1, 6)]
         with self.force_search():
             self.workflow(helpers=s8.Helpers(needs), judge_model="none", enough_model="none")
-        self.assertEqual([need["id"] for need in self.trace["needs"]["items"]], ["n1", "n2", "n3", "n4"])
+        self.assertEqual([need["id"] for need in self.trace["needs"]["items"] if not need.get("standard")],
+                         ["n1", "n2", "n3", "n4"])
         self.assertEqual(self.trace["needs"]["dropped"], [
             {"need": "n5", "company": "ZX", "reason": "bound: 4 needs per company"},
         ])
@@ -237,20 +245,22 @@ class NeedBoundTests(WorkflowCase):
 
 
 class FallbackTests(WorkflowCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_unjudged_evidence_is_enough_and_not_found_is_none(self):
         """Tests recommendation M2: no extra not-judged line in the answering input."""
         self.workflow(s8.TOPIC, ["ZX"], needs_model="none", judge_model="none", enough_model="none")
         only_round, = self.trace["rounds"]
-        self.assertEqual(only_round["enough"]["verdict"], "enough")
-        self.assertEqual([row["state"] for row in only_round["enough"]["needs"]], ["not_judged"])
-        self.assertEqual(self.trace["stopped"], "enough")
-        self.assertEqual(self.trace["unmet"], [])
-        self.assertEqual(self.sent.split(s8.MISSING)[1].strip(), "(none)")
+        rows = only_round["enough"]["needs"]
+        self.assertEqual([row["state"] for row in rows if row["id"] == "n1"], ["not_judged"])
+        # The passage need is not unmet. The round is "gather_more" only because the fixture
+        # store lacks four of the five key figures, which are always asked for.
+        self.assertEqual(only_round["enough"]["verdict"], "gather_more")
+        self.assertEqual({row["id"] for row in rows if row["state"] == "not_met"}, {"k2", "k3", "k4", "k5"})
+        self.assertEqual(self.trace["stopped"], "nothing_new")
+        self.assertEqual(self.passage_unmet(), [])
+        self.assertEqual(self.passages_missing(), [])
         self.assertNotIn("not judged", self.sent.casefold())
         self.assertNotIn("not_judged", self.sent.casefold())
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_company_with_nothing_gathered_is_the_only_unmet_company(self):
         real_call = tools.call
 
@@ -262,12 +272,12 @@ class FallbackTests(WorkflowCase):
         with patch.object(tools, "call", empty_yarrow):
             self.workflow(s8.TOPIC, ["ZX", "YX"], needs_model="none", judge_model="none", enough_model="none")
         rows = self.trace["rounds"][0]["enough"]["needs"]
-        self.assertEqual([row["state"] for row in rows], ["not_judged", "not_met"])
-        self.assertEqual(self.trace["unmet"], [
+        self.assertEqual([row["state"] for row in rows[:2]], ["not_judged", "not_met"])
+        self.assertEqual(self.passage_unmet(), [
             {"need": "n2", "ticker": "YX", "topic": s8.TOPIC, "metric": None},
         ])
-        self.assertEqual(self.sent.split(s8.MISSING)[1].strip(), "YX: " + s8.TOPIC)
-        self.assertNotIn("ZX: ", self.sent.split(s8.MISSING)[1])
+        self.assertEqual(self.passages_missing(), ["YX: " + s8.TOPIC])
+        self.assertNotIn("ZX: " + s8.TOPIC, self.sent.split(s8.MISSING)[1])
 
 
 class CandidateSearchTests(WorkflowCase):
@@ -463,23 +473,21 @@ class StopTests(WorkflowCase):
         self.assertEqual(stop["chars"], len(self.calls("search_text")[0]["payload"]))
         self.assertEqual(self.inner.calls, 1)
         self.assertEqual(self.trace["stopped"], "bounds")
-        self.assertEqual(self.trace["unmet"], [
+        self.assertEqual(self.passage_unmet(), [
             {"need": "n2", "ticker": "YX", "topic": s8.TOPIC, "metric": None},
         ])
-        self.assertEqual(self.sent.split(s8.MISSING)[1].strip(), "YX: " + s8.TOPIC)
+        self.assertEqual(self.passages_missing(), ["YX: " + s8.TOPIC])
         zinnia = self.sent.split("Evidence for Zinnia (ZX):")[1].split("Evidence for Yarrow (YX):")[0]
         selected, = self.calls("select_evidence")
         self.assertTrue(selected["handles"])
         self.assertIn(selected["payload"], zinnia)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_tool_call_budget_stops_before_unreserved_gather_call(self):
         self.check_gather_budget_stop(
             {"max_tool_calls": 3, "max_result_chars": 576000}, "max_tool_calls",
             "The tool-call budget (3) leaves no slot for this call and one selection per company.",
         )
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_character_budget_stops_before_unreserved_gather_call(self):
         self.check_gather_budget_stop(
             {"max_tool_calls": 18, "max_result_chars": 52000}, "max_result_chars",
@@ -541,15 +549,14 @@ class StopTests(WorkflowCase):
                 if not gather_stop:
                     self.assertEqual(self.trace["stopped"], "bounds")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_judge_cost_bound_fills_stop(self):
-        self.workflow(helpers=s8.Helpers(needs_cost="0.7499"))
+        self.workflow(helpers=s8.Helpers(needs_cost="4.9999"))
         self.assertFalse(self.helpers.calls["judge"])
         stop = self.trace["stop"]
         self.assertEqual(set(stop), STOP_KEYS)
         self.assertEqual((stop["step"], stop["cause"], stop["tool"], stop["answer_sent"]),
                          ("judge", "cost_usd", None, True))
-        self.assertEqual(stop["detail"], "The judge's cost bound ($0.75) was reached.")
+        self.assertEqual(stop["detail"], "The judge's cost bound ($5.00) was reached.")
         self.assertEqual(self.trace["stopped"], "bounds")
         self.assertEqual(len(self.calls("select_evidence")), 1)
 
@@ -637,7 +644,6 @@ class RefetchTests(WorkflowCase):
         return {"items": [{"n": 1, "grade": "answers"}, {"n": 2, "grade": "answers"}],
                 "none_answer": False}
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_code_rule_refetches_only_a_company_below_two_graded_answers(self):
         """Tests recommendation M7: N=2. This case does not wait for RF8 or RF9."""
         needs = [s8.need(1, "ZX", REFETCH_TOPIC), s8.need(2, "YX", REFETCH_TOPIC)]
@@ -651,9 +657,9 @@ class RefetchTests(WorkflowCase):
         self.assertEqual(retry["arguments"]["tickers"], ["ZX"])
         self.assertEqual(sum(entry["arguments"]["tickers"] == ["YX"] for entry in searches), 1)
         self.assertEqual(self.trace["settings"]["budget"]["derived"], {
-            "companies": 2, "candidate_searches": 0, "max_tool_calls": 18, "max_result_chars": 576000,
+            "companies": 2, "candidate_searches": 0, "max_tool_calls": 36, "max_result_chars": 1152000,
         })
-        self.assertLessEqual(len(self.entries), 18)
+        self.assertLessEqual(len(self.entries), 36)
 
     def test_fallback_not_judged_never_refetches(self):
         self.workflow(s8.TOPIC, ["ZX"], needs_model="none", judge_model="none", enough_model="none")
@@ -661,16 +667,15 @@ class RefetchTests(WorkflowCase):
         self.assertEqual(len(self.trace["rounds"]), 1)
         self.assertEqual(self.trace["rounds"][0]["enough"]["needs"][0]["state"], "not_judged")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_single_allowed_round_finishes_met_with_one_part(self):
         """DELIBERATE PIN. At the configured last round one part is enough."""
         helpers = s8.Helpers([s8.need(1, "ZX", REFETCH_TOPIC)], rank=self.weak_zinnia)
         with self.force_search():
             self.workflow("Zinnia office exposure.", ["ZX"], helpers, enough_model="none", bounds={"rounds": 1})
         only_round, = self.trace["rounds"]
-        row, = only_round["enough"]["needs"]
+        row, = [row for row in only_round["enough"]["needs"] if row["id"] == "n1"]
         self.assertEqual((row["state"], row["next"]), ("met", None))
-        self.assertEqual(self.trace["unmet"], [])
+        self.assertEqual(self.passage_unmet(), [])
         self.assertEqual(len(self.calls("search_text")), 1)
 
     def test_never_a_third_round_even_with_more_configured_rounds(self):
@@ -682,11 +687,13 @@ class RefetchTests(WorkflowCase):
         self.assertEqual(len(self.trace["rounds"]), 2)
         self.assertEqual(len(self.calls("search_text")), 2)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_repeated_round_two_passages_keep_grades_without_a_judge_call(self):
         helpers = s8.Helpers([s8.need(1, "ZX", REFETCH_TOPIC)], rank=self.weak_zinnia)
         with self.force_search():
-            self.workflow("Zinnia office exposure.", ["ZX"], helpers, enough_model="none")
+            # Two rounds: with the default three, round two still has a round left and one
+            # graded part keeps asking for a refetch.
+            self.workflow("Zinnia office exposure.", ["ZX"], helpers, enough_model="none",
+                          bounds={"rounds": 2})
         self.assertEqual(len(self.trace["rounds"]), 2)
         first, second = self.trace["rounds"]
         self.assertEqual(len(self.helpers.calls["judge"]), 1)
@@ -695,10 +702,10 @@ class RefetchTests(WorkflowCase):
         self.assertEqual(first_grades[0]["grade"], "part")
         selected, = self.trace["selected"]
         self.assertIn(first_grades[0]["handle"], selected["handles"])
-        row, = second["enough"]["needs"]
+        row, = [row for row in second["enough"]["needs"] if row["id"] == "n1"]
         self.assertEqual((row["state"], row["next"]), ("met", None))
-        self.assertEqual(self.trace["unmet"], [])
-        self.assertEqual(self.sent.split(s8.MISSING)[1].strip(), "(none)")
+        self.assertEqual(self.passage_unmet(), [])
+        self.assertEqual(self.passages_missing(), [])
 
     def test_round_two_judges_only_new_passages(self):
         real_call = tools.call
