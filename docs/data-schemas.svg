@@ -1,0 +1,627 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2180" height="2538" viewBox="0 0 2180 2538" font-family="Helvetica, Arial, sans-serif">
+  <title>sec-filings-rag data schemas: store, index file, ledger, catalog</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="2180" height="2538" fill="#FAFAF7"/>
+  <text x="40" y="46" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: data schemas</text>
+  <text x="40" y="74" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Every SQLite table with its columns, types and keys, from the CREATE statements on main. PK = primary key column. FK = declared REFERENCES. → = joins on this column (not declared).</text>
+  <text x="40" y="96" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Dashed boxes are a virtual table or a view. Types are SQLite declared types; TEXT columns marked JSON hold canonical JSON.</text>
+  <rect x="20" y="120" width="2140" height="768" rx="8" fill="#EEF2F6" stroke="none"/>
+  <text x="40" y="150" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">store.sqlite  (filingqa/store.py)  written once by filingqa load, then opened read-only</text>
+  <text x="40" y="174" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4,507 filings of 228 companies, 13 GB. Filled from the checked extraction JSON and from catalog.sqlite (company names, form, dates, sec.gov URL). Nothing in it is edited after loading.</text>
+  <rect x="40" y="196" width="515" height="249" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="196" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="219" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">filing</text>
+  <text x="52" y="251" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="214" y="251" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="251" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="52" y="271" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ticker</text>
+  <text x="214" y="271" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="271" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ company</text>
+  <text x="52" y="291" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">form</text>
+  <text x="214" y="291" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="291" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">10-K | 10-Q</text>
+  <text x="52" y="311" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filed</text>
+  <text x="214" y="311" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="311" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">date</text>
+  <text x="52" y="331" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_end</text>
+  <text x="214" y="331" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="331" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">date</text>
+  <text x="52" y="351" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">is_amendment</text>
+  <text x="214" y="351" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="291" y="351" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">0/1</text>
+  <text x="52" y="371" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sec_url</text>
+  <text x="214" y="371" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="291" y="371" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">page on sec.gov</text>
+  <text x="52" y="391" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">page_sha256</text>
+  <text x="214" y="391" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="52" y="411" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">extraction_sha256</text>
+  <text x="214" y="411" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="52" y="430" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one row per filing; every other table joins here on accession</text>
+  <rect x="573" y="196" width="515" height="149" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="196" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="219" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">block</text>
+  <text x="585" y="251" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="679" y="251" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="756" y="251" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → filing</text>
+  <text x="585" y="271" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ordinal</text>
+  <text x="679" y="271" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="756" y="271" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, page order</text>
+  <text x="585" y="291" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">kind</text>
+  <text x="679" y="291" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="756" y="291" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">CHECK prose | table</text>
+  <text x="585" y="311" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text</text>
+  <text x="679" y="311" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="756" y="311" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">prose text</text>
+  <text x="585" y="330" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">a prose paragraph or a table, in page order</text>
+  <rect x="1106" y="196" width="515" height="110" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1106" y="196" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1118" y="219" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">row</text>
+  <text x="1118" y="251" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1212" y="251" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1289" y="251" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → block</text>
+  <text x="1118" y="271" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">block</text>
+  <text x="1212" y="271" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1289" y="271" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → block.ordinal</text>
+  <text x="1118" y="291" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">row</text>
+  <text x="1212" y="291" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1289" y="291" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <rect x="1639" y="196" width="515" height="209" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1639" y="196" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1651" y="219" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">cell</text>
+  <text x="1651" y="251" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1745" y="251" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1822" y="251" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → row</text>
+  <text x="1651" y="271" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">block</text>
+  <text x="1745" y="271" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1822" y="271" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → row</text>
+  <text x="1651" y="291" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">row</text>
+  <text x="1745" y="291" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1822" y="291" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → row</text>
+  <text x="1651" y="311" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">position</text>
+  <text x="1745" y="311" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1822" y="311" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1651" y="331" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">colspan</text>
+  <text x="1745" y="331" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="351" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rowspan</text>
+  <text x="1745" y="351" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="371" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text</text>
+  <text x="1745" y="371" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1822" y="371" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">as printed</text>
+  <text x="1651" y="390" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">every cell as the page has it, spans kept</text>
+  <rect x="1106" y="324" width="515" height="349" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1106" y="324" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1118" y="347" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">figure</text>
+  <text x="1118" y="379" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1246" y="379" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="379" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → filing</text>
+  <text x="1118" y="399" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ordinal</text>
+  <text x="1246" y="399" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1323" y="399" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1118" y="419" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">block</text>
+  <text x="1246" y="419" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1323" y="419" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ cell or prose block</text>
+  <text x="1118" y="439" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">row</text>
+  <text x="1246" y="439" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1323" y="439" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ cell</text>
+  <text x="1118" y="459" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">position</text>
+  <text x="1246" y="459" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1323" y="459" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ cell</text>
+  <text x="1118" y="479" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">list_position</text>
+  <text x="1246" y="479" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1118" y="499" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">name</text>
+  <text x="1246" y="499" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="499" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">XBRL tag, e.g. us-gaap:Revenues</text>
+  <text x="1118" y="519" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit_id</text>
+  <text x="1246" y="519" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="519" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ unit</text>
+  <text x="1118" y="539" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">visible</text>
+  <text x="1246" y="539" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1323" y="539" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">0/1</text>
+  <text x="1118" y="559" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">value</text>
+  <text x="1246" y="559" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="559" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">exact decimal</text>
+  <text x="1118" y="579" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">skip</text>
+  <text x="1246" y="579" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="579" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">why unread</text>
+  <text x="1118" y="599" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_start</text>
+  <text x="1246" y="599" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="619" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_end</text>
+  <text x="1246" y="619" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="639" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">members</text>
+  <text x="1246" y="639" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1323" y="639" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON dimensions</text>
+  <text x="1118" y="658" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one inline-XBRL tagged figure where it sits on the page</text>
+  <rect x="573" y="363" width="515" height="170" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="363" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="386" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">unit</text>
+  <text x="585" y="418" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="696" y="418" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="418" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → filing</text>
+  <text x="585" y="438" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit_id</text>
+  <text x="696" y="438" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="438" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="585" y="458" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">numerator</text>
+  <text x="696" y="458" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="458" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON</text>
+  <text x="585" y="478" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">denominator</text>
+  <text x="696" y="478" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="478" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON</text>
+  <text x="585" y="498" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label</text>
+  <text x="696" y="498" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="498" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">USD, shares ...</text>
+  <text x="585" y="518" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">conflict</text>
+  <text x="696" y="518" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="773" y="518" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">0/1</text>
+  <rect x="1639" y="423" width="515" height="328" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1639" y="423" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1651" y="446" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">fact</text>
+  <text x="1651" y="478" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">fact_id</text>
+  <text x="1771" y="478" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="478" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, F- + 16 hex: the handle</text>
+  <text x="1651" y="498" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1771" y="498" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="498" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ filing</text>
+  <text x="1651" y="518" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">name</text>
+  <text x="1771" y="518" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="518" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">XBRL tag</text>
+  <text x="1651" y="538" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">numerator</text>
+  <text x="1771" y="538" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="538" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON</text>
+  <text x="1651" y="558" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">denominator</text>
+  <text x="1771" y="558" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="558" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON</text>
+  <text x="1651" y="578" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">unit_label</text>
+  <text x="1771" y="578" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="598" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_start</text>
+  <text x="1771" y="598" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="598" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">NULL for an instant</text>
+  <text x="1651" y="618" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_end</text>
+  <text x="1771" y="618" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="638" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">span</text>
+  <text x="1771" y="638" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="638" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">year | quarter | instant | other</text>
+  <text x="1651" y="658" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">members</text>
+  <text x="1771" y="658" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="658" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON, [] = whole company</text>
+  <text x="1651" y="678" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">value</text>
+  <text x="1771" y="678" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1847" y="678" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">NULL when figures disagree</text>
+  <text x="1651" y="698" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">conflict</text>
+  <text x="1771" y="698" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1847" y="698" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">1 = never served</text>
+  <text x="1651" y="717" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">figures of one filing grouped by tag, unit, period</text>
+  <text x="1651" y="736" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">and members; INDEX fact_by_name(name, span, period_end)</text>
+  <rect x="40" y="463" width="515" height="128" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="463" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="486" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">fact_figure</text>
+  <text x="52" y="518" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">fact_id</text>
+  <text x="129" y="518" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="206" y="518" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → fact</text>
+  <text x="52" y="538" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ordinal</text>
+  <text x="129" y="538" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="206" y="538" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK → figure.ordinal</text>
+  <text x="52" y="557" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">the figures a fact was made from</text>
+  <text x="52" y="576" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">(figure of the fact&#x27;s accession)</text>
+  <rect x="573" y="551" width="515" height="208" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="551" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="574" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">passage</text>
+  <text x="585" y="606" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">passage_id</text>
+  <text x="687" y="606" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="764" y="606" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, P- + 16 hex</text>
+  <text x="585" y="626" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="687" y="626" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="764" y="626" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ filing</text>
+  <text x="585" y="646" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">block</text>
+  <text x="687" y="646" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="764" y="646" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">→ block.ordinal</text>
+  <text x="585" y="666" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">start</text>
+  <text x="687" y="666" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="764" y="666" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">offset in block.text</text>
+  <text x="585" y="686" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">end</text>
+  <text x="687" y="686" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="764" y="686" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">exclusive</text>
+  <text x="585" y="706" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text_key</text>
+  <text x="687" y="706" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="764" y="706" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">K- + hash of folded text</text>
+  <text x="585" y="725" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">prose cut at sentence ends, at most 1,500 characters;</text>
+  <text x="585" y="744" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">INDEX passage_by_key(text_key) finds repeats</text>
+  <rect x="40" y="609" width="515" height="109" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="40" y="609" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="632" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">passage_fts  (FTS5)</text>
+  <text x="52" y="664" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">passage_id</text>
+  <text x="172" y="664" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">UNINDEXED → passage</text>
+  <text x="52" y="684" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text</text>
+  <text x="172" y="684" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">full text, BM25 ranked</text>
+  <text x="52" y="703" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">keyword search: modes all, any, hybrid</text>
+  <rect x="1106" y="691" width="515" height="128" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1106" y="691" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1118" y="714" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">company</text>
+  <text x="1118" y="746" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ticker</text>
+  <text x="1186" y="746" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1238" y="746" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1118" y="766" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">name</text>
+  <text x="1186" y="766" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1238" y="766" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1118" y="785" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">names per ticker; their words are dropped</text>
+  <text x="1118" y="804" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">from a search already scoped to the company</text>
+  <rect x="40" y="736" width="515" height="128" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="736" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="759" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">meta</text>
+  <text x="52" y="791" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">key</text>
+  <text x="112" y="791" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="163" y="791" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="52" y="811" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">value</text>
+  <text x="112" y="811" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="52" y="830" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">store_version, extractions_sha256,</text>
+  <text x="52" y="849" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">pins_sha256, created</text>
+  <rect x="20" y="908" width="640" height="735" rx="8" fill="#F2EFE9"/>
+  <text x="40" y="938" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Vector index file  (filingqa/index.py)</text>
+  <text x="40" y="962" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Not SQLite: one binary file, 1.9 GB, written by filingqa index.</text>
+  <rect x="40" y="980" width="600" height="388" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="1016" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Layout, in order</text>
+  <text x="56" y="1042" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">header line  JSON</text>
+  <text x="56" y="1062" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">{&quot;store_sha256&quot;, &quot;embedder&quot;, &quot;dims&quot;}  + newline</text>
+  <text x="56" y="1084" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">then, per batch of up to 256 passages</text>
+  <text x="56" y="1104" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">uint32 LE   rows</text>
+  <text x="56" y="1124" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON line   [[passage_id, accession], ...]</text>
+  <text x="56" y="1144" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">rows x dims float16 LE   one vector per passage</text>
+  <text x="56" y="1166" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">then the end mark</text>
+  <text x="56" y="1186" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">uint32 0, uint64 LE passage count</text>
+  <text x="56" y="1205" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start"></text>
+  <text x="56" y="1226" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">voyage-4-large, dims 1,024, 919,557 passages.</text>
+  <text x="56" y="1247" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Embedded text: &#x27;&lt;ticker&gt; &lt;form&gt; period ending</text>
+  <text x="56" y="1268" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">&lt;period_end&gt;. &#x27; + the passage text.</text>
+  <text x="56" y="1289" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">It holds no passage text: a hit is a passage_id,</text>
+  <text x="56" y="1310" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">read back from store.passage and block.text.</text>
+  <text x="56" y="1331" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">open_index refuses a file whose store_sha256 is</text>
+  <text x="56" y="1352" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">not the fingerprint of the store being served.</text>
+  <rect x="680" y="908" width="1480" height="735" rx="8" fill="#EDF3EE"/>
+  <text x="700" y="938" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ledger.sqlite  (filingqa/ledger.py)  written by the tool server, one per run folder</text>
+  <text x="700" y="962" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">What was served to each question. Answer checks and select_evidence read it back.</text>
+  <rect x="700" y="980" width="709" height="349" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="700" y="980" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="712" y="1003" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">calls</text>
+  <text x="712" y="1035" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">call_id</text>
+  <text x="849" y="1035" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1035" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="712" y="1055" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question_id</text>
+  <text x="849" y="1055" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1055" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">FK → questions</text>
+  <text x="712" y="1075" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sequence</text>
+  <text x="849" y="1075" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="926" y="1075" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">UNIQUE with question_id</text>
+  <text x="712" y="1095" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">tool</text>
+  <text x="849" y="1095" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1095" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">search_text | get_facts | select_evidence</text>
+  <text x="712" y="1115" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">arguments</text>
+  <text x="849" y="1115" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1115" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON, validated</text>
+  <text x="712" y="1135" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">allowance</text>
+  <text x="849" y="1135" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="926" y="1135" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">characters left</text>
+  <text x="712" y="1155" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">disposition</text>
+  <text x="849" y="1155" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1155" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">served | error | stopped ...</text>
+  <text x="712" y="1175" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">payload_sha256</text>
+  <text x="849" y="1175" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1175" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">FK → payloads</text>
+  <text x="712" y="1195" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">handles</text>
+  <text x="849" y="1195" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1195" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON list served</text>
+  <text x="712" y="1215" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">store_sha256</text>
+  <text x="849" y="1215" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1215" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">store fingerprint</text>
+  <text x="712" y="1235" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">admitted</text>
+  <text x="849" y="1235" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1235" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">time</text>
+  <text x="712" y="1255" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">recorded</text>
+  <text x="849" y="1255" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1255" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">time</text>
+  <text x="712" y="1275" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">index_sha256</text>
+  <text x="849" y="1275" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1275" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">index fingerprint</text>
+  <text x="712" y="1295" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">server_setup</text>
+  <text x="849" y="1295" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="926" y="1295" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON search settings</text>
+  <text x="712" y="1314" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one row per tool call, committed before the result is sent</text>
+  <rect x="1431" y="980" width="709" height="249" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1431" y="980" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1443" y="1003" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">questions</text>
+  <text x="1443" y="1035" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question_id</text>
+  <text x="1554" y="1035" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1035" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1443" y="1055" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">key_hash</text>
+  <text x="1554" y="1055" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1055" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">UNIQUE, SHA-256 of key</text>
+  <text x="1443" y="1075" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scope</text>
+  <text x="1554" y="1075" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1075" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON tickers, forms</text>
+  <text x="1443" y="1095" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">max_calls</text>
+  <text x="1554" y="1095" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1443" y="1115" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">max_chars</text>
+  <text x="1554" y="1115" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1443" y="1135" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">expires_at</text>
+  <text x="1554" y="1135" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1135" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">key valid 300 s</text>
+  <text x="1443" y="1155" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">closed_at</text>
+  <text x="1554" y="1155" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1443" y="1175" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">per_call</text>
+  <text x="1554" y="1175" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1631" y="1175" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">default 6000</text>
+  <text x="1443" y="1195" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">quota</text>
+  <text x="1554" y="1195" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1631" y="1195" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">default 1</text>
+  <text x="1443" y="1214" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one per question key</text>
+  <rect x="1431" y="1251" width="709" height="90" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1431" y="1251" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1443" y="1274" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">payloads</text>
+  <text x="1443" y="1306" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">payload_sha256</text>
+  <text x="1580" y="1306" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1306" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1443" y="1326" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">payload</text>
+  <text x="1580" y="1326" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1631" y="1326" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">canonical JSON sent</text>
+  <rect x="700" y="1351" width="709" height="129" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="700" y="1351" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="712" y="1374" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">submissions</text>
+  <text x="712" y="1406" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">submission_id</text>
+  <text x="849" y="1406" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="900" y="1406" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="712" y="1426" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">record</text>
+  <text x="849" y="1426" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="712" y="1446" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">binding_sha256</text>
+  <text x="849" y="1446" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="712" y="1465" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one per answer request</text>
+  <rect x="1431" y="1363" width="709" height="89" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1431" y="1363" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1443" y="1386" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">spent_questions</text>
+  <text x="1443" y="1418" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question_id</text>
+  <text x="1554" y="1418" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1605" y="1418" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1443" y="1437" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">a key used once cannot reopen</text>
+  <rect x="1431" y="1474" width="709" height="149" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1431" y="1474" width="709" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1443" y="1497" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">late_call</text>
+  <text x="1443" y="1529" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sequence</text>
+  <text x="1528" y="1529" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1605" y="1529" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1443" y="1549" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">when</text>
+  <text x="1528" y="1549" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1443" y="1569" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">tool</text>
+  <text x="1528" y="1569" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1443" y="1589" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">reason</text>
+  <text x="1528" y="1589" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1605" y="1589" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">closed | expired | after_stop</text>
+  <text x="1443" y="1608" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">calls refused after the question ended</text>
+  <rect x="20" y="1663" width="2140" height="855" rx="8" fill="#F3EEF5"/>
+  <text x="40" y="1693" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">data/catalog.sqlite  (scripts/build_catalog.py, fetch_filings.py, section_filings.py, reconcile_oec.py)  build time only</text>
+  <text x="40" y="1717" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">What the SEC lists for each company and which documents were fetched. filingqa load reads companies and filings from it; scripts/build_companies.py builds resources/companies.json from it. No question reads it.</text>
+  <rect x="40" y="1739" width="515" height="170" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="1739" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="1762" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">companies</text>
+  <text x="52" y="1794" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cik</text>
+  <text x="257" y="1794" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="334" y="1794" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="52" y="1814" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">name</text>
+  <text x="257" y="1814" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="334" y="1814" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">NOT NULL</text>
+  <text x="52" y="1834" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">tickers</text>
+  <text x="257" y="1834" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="334" y="1834" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">comma-separated</text>
+  <text x="52" y="1854" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">fiscal_year_end</text>
+  <text x="257" y="1854" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="334" y="1854" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">MMDD</text>
+  <text x="52" y="1874" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filer_category</text>
+  <text x="257" y="1874" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="52" y="1894" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">state_of_incorporation</text>
+  <text x="257" y="1894" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <rect x="573" y="1739" width="515" height="189" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="1739" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="1762" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">classifications</text>
+  <text x="585" y="1794" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cik</text>
+  <text x="653" y="1794" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="730" y="1794" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → companies</text>
+  <text x="585" y="1814" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scheme</text>
+  <text x="653" y="1814" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="730" y="1814" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  SIC | SEC_OFFICE | GICS</text>
+  <text x="585" y="1834" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">level</text>
+  <text x="653" y="1834" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="730" y="1834" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  industry, sector ...</text>
+  <text x="585" y="1854" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">code</text>
+  <text x="653" y="1854" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="585" y="1874" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">label</text>
+  <text x="653" y="1874" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="730" y="1874" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">NOT NULL</text>
+  <text x="585" y="1894" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">source</text>
+  <text x="653" y="1894" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="730" y="1894" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">NOT NULL</text>
+  <text x="585" y="1913" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">INDEX class_by_label(scheme, level, label)</text>
+  <rect x="1106" y="1739" width="515" height="309" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1106" y="1739" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1118" y="1762" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">filings</text>
+  <text x="1118" y="1794" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1272" y="1794" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1349" y="1794" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1118" y="1814" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cik</text>
+  <text x="1272" y="1814" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1349" y="1814" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">FK → companies</text>
+  <text x="1118" y="1834" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">form</text>
+  <text x="1272" y="1834" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1349" y="1834" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">base form</text>
+  <text x="1118" y="1854" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">is_amendment</text>
+  <text x="1272" y="1854" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1118" y="1874" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filing_date</text>
+  <text x="1272" y="1874" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="1894" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">period_of_report</text>
+  <text x="1272" y="1894" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="1914" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">primary_document</text>
+  <text x="1272" y="1914" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="1934" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">source_url</text>
+  <text x="1272" y="1934" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="1954" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">size_bytes</text>
+  <text x="1272" y="1954" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1118" y="1974" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text_path</text>
+  <text x="1272" y="1974" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="1994" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text_status</text>
+  <text x="1272" y="1994" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1349" y="1994" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">pending | fetched | failed</text>
+  <text x="1118" y="2014" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">items</text>
+  <text x="1272" y="2014" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1349" y="2014" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">8-K items</text>
+  <text x="1118" y="2033" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">INDEX filings_by_company(cik, form, period_of_report)</text>
+  <rect x="1639" y="1739" width="515" height="309" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1639" y="1739" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1651" y="1762" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">documents</text>
+  <text x="1651" y="1794" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1762" y="1794" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1794" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → filings</text>
+  <text x="1651" y="1814" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filename</text>
+  <text x="1762" y="1814" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1814" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1651" y="1834" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sequence</text>
+  <text x="1762" y="1834" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="1854" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">doc_type</text>
+  <text x="1762" y="1854" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1854" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">10-K, EX-13.1 ...</text>
+  <text x="1651" y="1874" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">description</text>
+  <text x="1762" y="1874" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="1894" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">size_bytes</text>
+  <text x="1762" y="1894" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="1914" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">is_main</text>
+  <text x="1762" y="1914" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="1934" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">wanted</text>
+  <text x="1762" y="1934" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="1954" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">status</text>
+  <text x="1762" y="1954" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1954" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">pending|fetched|failed|skipped</text>
+  <text x="1651" y="1974" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">raw_path</text>
+  <text x="1762" y="1974" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1974" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">gzip of the bytes served</text>
+  <text x="1651" y="1994" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sha256</text>
+  <text x="1762" y="1994" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1839" y="1994" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">of the uncompressed bytes</text>
+  <text x="1651" y="2014" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">text_path</text>
+  <text x="1762" y="2014" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2033" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">written by fetch_filings.py</text>
+  <rect x="40" y="1927" width="515" height="130" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="40" y="1927" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="1950" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">filing_relations</text>
+  <text x="52" y="1982" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">from_accession</text>
+  <text x="189" y="1982" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="240" y="1982" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → filings</text>
+  <text x="52" y="2002" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">to_accession</text>
+  <text x="189" y="2002" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="240" y="2002" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → filings</text>
+  <text x="52" y="2022" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">relation</text>
+  <text x="189" y="2022" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="240" y="2022" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  amends | previous_period |</text>
+  <text x="52" y="2042" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start"></text>
+  <text x="240" y="2042" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">    prior_year_same_period</text>
+  <rect x="573" y="1946" width="515" height="110" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="1946" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="1969" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">company_relations</text>
+  <text x="585" y="2001" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cik</text>
+  <text x="696" y="2001" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="773" y="2001" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → companies</text>
+  <text x="585" y="2021" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">related_cik</text>
+  <text x="696" y="2021" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="773" y="2021" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → companies</text>
+  <text x="585" y="2041" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">relation</text>
+  <text x="696" y="2041" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="773" y="2041" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  predecessor_of</text>
+  <rect x="1106" y="2066" width="515" height="209" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1106" y="2066" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1118" y="2089" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sections</text>
+  <text x="1118" y="2121" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1220" y="2121" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1297" y="2121" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, FK → filings</text>
+  <text x="1118" y="2141" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">part</text>
+  <text x="1220" y="2141" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1297" y="2141" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  I | II | &#x27;&#x27;</text>
+  <text x="1118" y="2161" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">item</text>
+  <text x="1220" y="2161" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1297" y="2161" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK  1A, 7 ...</text>
+  <text x="1118" y="2181" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">title</text>
+  <text x="1220" y="2181" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1118" y="2201" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">start_line</text>
+  <text x="1220" y="2201" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1118" y="2221" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">end_line</text>
+  <text x="1220" y="2221" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1297" y="2221" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">exclusive</text>
+  <text x="1118" y="2241" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">chars</text>
+  <text x="1220" y="2241" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1118" y="2260" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">written by section_filings.py</text>
+  <rect x="1639" y="2066" width="515" height="428" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="1639" y="2066" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1651" y="2089" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">oec_filings</text>
+  <text x="1651" y="2121" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="1847" y="2121" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1924" y="2121" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK</text>
+  <text x="1651" y="2141" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">oec_file</text>
+  <text x="1847" y="2141" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2161" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ticker</text>
+  <text x="1847" y="2161" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2181" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">form</text>
+  <text x="1847" y="2181" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2201" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filing_date</text>
+  <text x="1847" y="2201" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2221" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">url</text>
+  <text x="1847" y="2221" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2241" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">original_path</text>
+  <text x="1847" y="2241" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2261" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">original_sha256</text>
+  <text x="1847" y="2261" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2281" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">status</text>
+  <text x="1847" y="2281" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1924" y="2281" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">confirmed | differs | ...</text>
+  <text x="1651" y="2301" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">oec_in_original</text>
+  <text x="1847" y="2301" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">REAL</text>
+  <text x="1651" y="2321" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">original_in_oec</text>
+  <text x="1847" y="2321" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">REAL</text>
+  <text x="1651" y="2341" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">contained</text>
+  <text x="1847" y="2341" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="2361" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">page_extra_share</text>
+  <text x="1847" y="2361" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">REAL</text>
+  <text x="1651" y="2381" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">company_name_near_top</text>
+  <text x="1847" y="2381" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="2401" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">in_catalog</text>
+  <text x="1847" y="2401" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="1651" y="2421" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">header_disagreements</text>
+  <text x="1847" y="2421" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1924" y="2421" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">JSON</text>
+  <text x="1651" y="2441" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">checked_at</text>
+  <text x="1847" y="2441" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="1651" y="2460" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">the supplied corpus files matched to sec.gov pages</text>
+  <text x="1651" y="2479" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">(reconcile_oec.py)</text>
+  <rect x="573" y="2074" width="515" height="149" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <rect x="573" y="2074" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="585" y="2097" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">oec_reconciliation</text>
+  <text x="585" y="2129" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">id</text>
+  <text x="687" y="2129" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="764" y="2129" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">PK, CHECK id = 1</text>
+  <text x="585" y="2149" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">checked_at</text>
+  <text x="687" y="2149" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">TEXT</text>
+  <text x="585" y="2169" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">oec_files</text>
+  <text x="687" y="2169" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="585" y="2189" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">confirmed</text>
+  <text x="687" y="2189" font-size="14" font-weight="normal" fill="#52606D" font-family="Menlo, Consolas, monospace" text-anchor="start">INTEGER</text>
+  <text x="585" y="2208" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one row: a reconciliation was stored</text>
+  <rect x="40" y="2075" width="515" height="129" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="40" y="2075" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="2098" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">company_classes  (view)</text>
+  <text x="52" y="2130" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">cik, name, tickers</text>
+  <text x="52" y="2150" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">sic, sic_label, sec_office</text>
+  <text x="52" y="2170" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">gics_sector, gics_sub_industry</text>
+  <text x="52" y="2189" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">companies joined to classifications</text>
+  <rect x="40" y="2222" width="515" height="109" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="40" y="2222" width="515" height="34" rx="6" fill="#E4E7EB" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="52" y="2245" font-size="16" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">filing_origin  (view)</text>
+  <text x="52" y="2277" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">accession</text>
+  <text x="52" y="2297" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">origin</text>
+  <text x="163" y="2297" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Menlo, Consolas, monospace" text-anchor="start">OEC | OEC (unconfirmed) | added</text>
+  <text x="52" y="2316" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">filings left-joined to oec_filings</text>
+</svg>
