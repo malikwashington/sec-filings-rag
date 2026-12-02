@@ -617,8 +617,8 @@ def _add_live_options(parser):
     parser.add_argument("--judge-candidates", type=int)
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
-    parser.add_argument("--max-tool-calls", type=int, default=12)
-    parser.add_argument("--max-result-chars", type=int, default=40000)
+    parser.add_argument("--max-tool-calls", type=int, default=8)
+    parser.add_argument("--max-result-chars", type=int, default=48000)
     parser.add_argument("--no-output-cap", action="store_true")
     parser.add_argument("--all-words", action="store_true")
 
