@@ -107,11 +107,11 @@ def assert_packaged(test, name):
 
 
 class PricesFileTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_file_is_one_strict_json_object_keyed_by_exactly_the_four_models(self):
         prices = load(self, "prices.json")
         self.assertIsInstance(prices, dict)
-        self.assertEqual(set(prices), set(PRICES))
+        # The four OpenAI models, plus the Voyage embedding model priced since RD23.
+        self.assertEqual(set(prices), set(PRICES) | {"voyage-4-large"})
 
     def test_every_entry_has_exactly_the_five_keys(self):
         prices = load(self, "prices.json")
@@ -131,11 +131,13 @@ class PricesFileTests(unittest.TestCase):
                     self.assertRegex(held, r"\A[0-9]+\.[0-9]{2}\Z")
                     self.assertEqual(held, value)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_whole_file_is_exactly_the_table_of_a11(self):
         self.assertEqual(load(self, "prices.json"), {
-            model: {"input": a, "cached_input": b, "output": c, "read": "2026-12-01", "source": PRICING_PAGE}
-            for model, (a, b, c) in PRICES.items()})
+            **{model: {"input": a, "cached_input": b, "output": c, "read": "2026-12-01", "source": PRICING_PAGE}
+               for model, (a, b, c) in PRICES.items()},
+            "voyage-4-large": {"input": "0.12", "read": "2026-12-02",
+                               "source": "https://docs.voyageai.com/docs/pricing"},
+        })
 
     def test_cached_input_is_cheaper_than_input_and_input_than_output_for_every_model(self):
         prices = load(self, "prices.json")

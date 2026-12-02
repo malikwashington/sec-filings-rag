@@ -73,7 +73,6 @@ class CitedRecordTests(unittest.TestCase):
             keys = list(source)
             self.assertEqual(keys.index(CANONICAL), keys.index("document_sha256") + 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_loaded_preserves_record(self):
         for parts in ({}, {"source_digests_sha256": self.loaded["sha256"]}, {"source_digests_sha256": None}):
             with self.subTest(parts=parts):
@@ -84,7 +83,6 @@ class CitedRecordTests(unittest.TestCase):
                 self.assert_record(built, expected_setup)
                 self.assertEqual(setup, expected_setup)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_failed_without_store(self):
         unknown = {"sha256": None, "filings": None, "reason": READER_REASONS[2]}
         for reader in (unknown, self.loaded):
@@ -95,13 +93,11 @@ class CitedRecordTests(unittest.TestCase):
                 self.assertEqual(built["failure"], "store_mismatch")
                 self.assertEqual(built["provenance"], {"v": 1, "setup": s6.DEFAULT_SETUP, "sources": []})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_mismatched_document(self):
         self.loaded["filings"][s4.ACC1]["document_sha256"] = self.case.filings[s4.ACC2]["document_sha256"]
         self.assert_record(self.build(source_digests=self.loaded), s6.DEFAULT_SETUP,
                            {s4.ACC1: "the source digests file names another document"})
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_missing_accession(self):
         del self.loaded["filings"][s4.ACC2]
         self.assert_record(self.build(source_digests=self.loaded), s6.DEFAULT_SETUP,
@@ -111,21 +107,18 @@ class CitedRecordTests(unittest.TestCase):
         built = self.case.cited_record([self.case.fact], source_digests=self.loaded)
         self.assertEqual([row["accession"] for row in built["provenance"]["sources"]], [s4.ACC1])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_omitted_or_none(self):
         reasons = dict.fromkeys(HASHES, "no source digests given")
         for keywords in ({}, {"source_digests": None}):
             with self.subTest(keywords=keywords):
                 self.assert_record(self.build(**keywords), s6.DEFAULT_SETUP, reasons)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_reader_reasons(self):
         for reason in READER_REASONS:
             with self.subTest(reason=reason):
                 reader = {"sha256": None, "filings": None, "reason": reason}
                 self.assert_record(self.build(source_digests=reader), s6.DEFAULT_SETUP, dict.fromkeys(HASHES, reason))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_forwards_reader_without_reopening_file(self):
         path = Path(self.case.db.execute("PRAGMA database_list").fetchone()[2])
         side_file = Path(f"{path}.source-digests.json")
