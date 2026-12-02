@@ -343,6 +343,14 @@ def _readable_enough(value):
     )
 
 
+def _already_searched(query, need_id, evidence_by_need):
+    return any(
+        entry["need"] == need_id and entry["tool"] == "search_text"
+        and entry["arguments"]["query"] == query
+        for entry in evidence_by_need.get("actions", ())
+    )
+
+
 def _valid_enough_action(suggestion, need_id, evidence_by_need):
     if not isinstance(suggestion, dict) or suggestion.keys() != {"action", "value"}:
         return False
@@ -352,17 +360,25 @@ def _valid_enough_action(suggestion, need_id, evidence_by_need):
     if not isinstance(value, str):
         return False
     if action == "search":
-        return 2 <= len(value) <= 80 and not any(
-            entry["need"] == need_id and entry["tool"] == "search_text"
-            and entry["arguments"]["query"] == value
-            for entry in evidence_by_need.get("actions", ())
-        )
+        return 2 <= len(value) <= 80 and not _already_searched(value, need_id, evidence_by_need)
     if action == "other_period":
         return read_period(value) is not None
     if action == "other_form":
         return value in evidence_by_need.get("scope", {}).get("forms", ()) and not any(
             item.get("form") == value for item in evidence_by_need.get(need_id, ())
         )
+    return False
+
+
+def _has_weak_company(need, evidence_by_need):
+    items = evidence_by_need.get(need["id"], ())
+    for ticker in evidence_by_need.get("scope", {}).get("tickers", ()):
+        if need["company"] not in ("each", ticker):
+            continue
+        grades = [item.get("grade") for item in items if item.get("ticker") == ticker]
+        if grades and "unscored" not in grades:
+            if sum(grade in ("answers", "part") for grade in grades) < REFETCH_BELOW:
+                return True
     return False
 
 
@@ -382,29 +398,40 @@ def enough(client_call, model, question, needs, evidence_by_need, round_no, roun
     reply = client_call(model, rubric["text"], user, rubric["schema"])
     status, reason = reply["status"], reply["reason"]
     rows, dropped = [], []
-    verdict = None
+    verdict = model_verdict = None
     if status == "ok":
         value = reply["value"]
         if _readable_enough(value):
-            status, verdict = "scored", value["verdict"]
-            remaining_ids = {need["id"] for need in needs}
+            status, model_verdict = "scored", value["verdict"]
+            remaining_needs = {need["id"]: need for need in needs}
             for row in value["needs"]:
                 need_id, state, suggestion = row["id"], row["state"], row["next"]
-                if need_id not in remaining_ids:
+                need = remaining_needs.pop(need_id, None)
+                if need is None:
                     dropped.append(row)
                     continue
-                remaining_ids.remove(need_id)
+                can_refetch = rounds_left >= 1 and need["kind"] == "passage"
+                if can_refetch and _has_weak_company(need, evidence_by_need):
+                    state = "not_met"
                 if suggestion is not None and (
                     state == "met" or not _valid_enough_action(suggestion, need_id, evidence_by_need)
                 ):
                     dropped.append(row)
                     suggestion = None
+                if can_refetch and state != "met" and suggestion is None and need["topic"] is not None:
+                    query = refetch_query(need["topic"])
+                    if not _already_searched(query, need_id, evidence_by_need):
+                        suggestion = {"action": "search", "value": query}
                 rows.append({"id": need_id, "state": state, "next": suggestion})
+            verdict = model_verdict
+            if verdict != "cannot_answer":
+                verdict = "enough" if all(row["state"] == "met" for row in rows) else "gather_more"
         else:
             status, reason = "unscored", reason or "invalid enough reply"
 
     return {
-        "status": status, "needs": rows, "verdict": verdict, "dropped": dropped,
+        "status": status, "needs": rows, "verdict": verdict,
+        "model_verdict": model_verdict, "overridden": verdict != model_verdict, "dropped": dropped,
         "usage": reply["usage"], "cost_usd": reply["cost_usd"], "reason": reason,
     }
 
