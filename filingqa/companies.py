@@ -218,17 +218,18 @@ for tens, word in ((20, "twenty"), (30, "thirty"), (40, "forty")):
     _COUNT_WORDS[word] = tens
 _COUNT_WORDS["fifty"] = 50
 
+_SCALE_WORD = "hundred|thousand|million|billion|trillion"
 _NUMBER_WORD = (
     "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
     "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|"
-    "fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion"
+    f"fifty|sixty|seventy|eighty|ninety|{_SCALE_WORD}"
 )
 _COUNT = (
-    rf"(?>[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)"
-    rf"|(?:{_NUMBER_WORD})\b(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD})\b)*"
+    rf"(?>[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?(?:[\s-]+(?:{_SCALE_WORD})\b)*)"
+    rf"|(?>(?:{_NUMBER_WORD})\b(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD})\b)*)"
 )
-_COUNT_BEFORE = re.compile(rf"\b(?<![\d,.])({_COUNT})[\s-]+\Z", re.IGNORECASE)
-_COUNT_AFTER = re.compile(rf"[\s-]+({_COUNT})\b", re.IGNORECASE)
+_COUNT_BEFORE = re.compile(rf"\b(?<!\w[-./])(?<![\d,.])({_COUNT})[\s-]+\Z", re.IGNORECASE)
+_COUNT_AFTER = re.compile(rf"[\s-]+({_COUNT})\b(?![-./]\w)", re.IGNORECASE)
 _RANKING = re.compile(r"\b(?:largest|biggest|top)\b", re.IGNORECASE)
 
 
