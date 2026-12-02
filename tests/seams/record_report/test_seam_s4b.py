@@ -1,6 +1,5 @@
 """A tagged revenue citation takes its heading and row label from the filing to the report."""
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +22,6 @@ NODE = shutil.which("node")
 
 @unittest.skipUnless(NODE, "record/report crossing needs Node.js")
 class RecordReportCrossingS4bTests(unittest.TestCase):
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_saved_fact_carries_its_printed_heading_and_row_to_all_three_consumers(self):
         table = """<table><tr><td>Net revenues</td></tr><tr><td>Total</td><td>
 <ix:nonFraction name="us-gaap:Revenues" contextRef="current" unitRef="usd"
@@ -71,8 +69,8 @@ class RecordReportCrossingS4bTests(unittest.TestCase):
                 console.log(JSON.stringify([renderBody(record), figureRows(record), lineageRows(record)]));
             """, str(saved)], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30)
         html, figures, lineage = json.loads(run.stdout)
-        text = unescape(re.sub(r"<[^>]+>", "", html))
-        self.assertIn('revenue, printed as "Net revenues: Total"', text)
+        # The printed heading is in the figure's hover title.
+        self.assertIn('revenue, printed as "Net revenues: Total"', unescape(html))
         figure, = figures
         self.assertEqual((figure["measure"], figure["label"]), ("revenue", "Net revenues: Total"))
         row, = lineage
