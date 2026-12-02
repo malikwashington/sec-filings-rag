@@ -52,11 +52,6 @@
       gap: .5rem;
     }
     #company-chips button { border-radius: 1rem; }
-    #report { overflow-wrap: anywhere; }
-    @media print {
-      body { margin: 0; padding: 0; background: white; }
-      body > :not(#report) { display: none; }
-    }
   </style>
 </head>
 <body>
@@ -96,21 +91,6 @@
     <p id="model-line"></p>
   </form>
   <p id="status" role="status"></p>
-  <section id="resolved" hidden>
-    <h2>Companies in this answer</h2>
-    <div id="resolved-chips"></div>
-  </section>
-  <div>
-    <button id="print" type="button" hidden>Print</button>
-    <button id="download-html" type="button" hidden>Download report (HTML)</button>
-    <button id="download-csv" type="button" hidden>Download lineage (CSV)</button>
-    <button id="download-graph" type="button" hidden>Download lineage graph (HTML)</button>
-  </div>
-  <main id="report"></main>
-  <section>
-    <label class="field-label" for="records">Earlier reports</label>
-    <select id="records"></select>
-  </section>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
