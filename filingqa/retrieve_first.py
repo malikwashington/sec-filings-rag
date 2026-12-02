@@ -10,7 +10,7 @@ from importlib.resources import files
 
 from . import canonical, companies, model_steps, standin
 from .facts import load_metrics
-from .search import query_words, read_period
+from .search import _FILING_PERIOD, query_words, read_period
 
 
 @dataclass(frozen=True)
@@ -250,6 +250,51 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
     return chosen_tickers
 
 
+def largest_by_revenue(state, tool, members, limit) -> dict:
+    action = {
+        "need": None,
+        "tool": "get_facts",
+        "arguments": {"tickers": members[:20], "metric": "revenue", "span": "year"},
+    }
+    sequence = _last_sequence(state)
+    _, result = standin.run_calls(tool, [action])
+    _count_tool_result(state, result)
+    if not state["rounds"]:
+        state["rounds"].append({"n": 1, "actions": [], "judged": []})
+    state["rounds"][0]["actions"].append({**action, "sequence": _call_sequence(result, sequence)})
+
+    latest = {}
+    if result["status"] == "completed":
+        for item in json.loads(result["output"])["items"]:
+            if item["kind"] != "evidence":
+                continue
+            ticker = item["ticker"]
+            period_end = item["period_end"]
+            value = item["value"]
+            rank = (period_end, Decimal(value))
+            if ticker not in latest or rank > latest[ticker][:2]:
+                latest[ticker] = (*rank, value)
+    else:
+        code = result["error"]["code"]
+        state["stop"] = {
+            "step": "candidates", "cause": "tool_error", "tool": "get_facts",
+            "sequence": sequence + 1, "calls": 1, "chars": len(result["output"] or ""),
+            "limits": {}, "detail": f"The candidate search failed: {code}.", "answer_sent": False,
+        }
+
+    measured = sorted(ticker for ticker in members if ticker in latest)
+    measured.sort(key=lambda ticker: latest[ticker][1], reverse=True)
+    ranked = [
+        {"ticker": ticker, "revenue": latest[ticker][2], "period_end": latest[ticker][0]}
+        for ticker in measured
+    ]
+    ranked.extend(
+        {"ticker": ticker, "revenue": None, "period_end": None}
+        for ticker in sorted(ticker for ticker in members if ticker not in latest)
+    )
+    return {"measure": "revenue", "of": len(members), "kept": ranked[:limit], "dropped": ranked[limit:]}
+
+
 def _gather_scope(scope, needs, resolution, table):
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
@@ -289,6 +334,18 @@ def _passage_fallback(question, needs):
     return (phrases[0] if phrases else fallback_query or question)[:200]
 
 
+def restriction_query(query, restriction, period) -> str:
+    if restriction:
+        suffix = {
+            "10-K": " annual report 10-K",
+            "10-Q": " quarterly report 10-Q",
+        }[restriction["form"]]
+    else:
+        suffix = f" {period}" if period else ""
+    suffix = suffix[:200].rstrip()
+    return (query[:200 - len(suffix)] + suffix).rstrip()
+
+
 def gather_actions(state, needs, resolution, table, bounds) -> list:
     scope = state["scope"]
     tickers, how = _gather_scope(scope, needs, resolution, table)
@@ -315,6 +372,7 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
     counts = Counter()
     retained = []
     for need in needs["items"]:
+        latest = {}
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
@@ -340,6 +398,10 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
             period = need["period"] or default_period or ""
             parsed = read_period(period) or ""
             span = "quarter" if _QUARTER.search(f"{question} {period} {parsed}".lower()) else "year"
+            restriction = need.get("restriction")
+            if restriction:
+                form = restriction["form"]
+                span = {"10-K": "year", "10-Q": "quarter"}[form]
             tool = "get_facts"
             arguments = {"metric": need["metric"], "span": span}
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", period):
@@ -347,10 +409,16 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
                     arguments["period_end"] = date.fromisoformat(period).isoformat()
                 except ValueError:
                     pass
-        actions.extend(
-            {"need": need["id"], "tool": tool, "arguments": {**arguments, "tickers": [ticker]}}
-            for ticker in allowed
-        )
+            if restriction and allowed and not (need["period"] and "period_end" in arguments):
+                lookup = (state["settings"].get("filings") or {}).get("latest")
+                if lookup is not None:
+                    latest = lookup(allowed, form)
+        for ticker in allowed:
+            ticker_arguments = {**arguments, "tickers": [ticker]}
+            period_end = latest.get(ticker, {}).get("period_end")
+            if period_end is not None:
+                ticker_arguments["period_end"] = period_end
+            actions.append({"need": need["id"], "tool": tool, "arguments": ticker_arguments})
     needs["items"] = retained
     return actions
 
@@ -411,7 +479,9 @@ def _judge_stop(state, bounds, sequence, expired):
 def _gather_batches(state, round_state, actions, tool, bounds):
     sequence = _last_sequence(state)
     fact_calls = state.get("_fact_calls")
-    topics = {need["id"]: need["topic"] for need in state["needs"]["items"]}
+    needs = {need["id"]: need for need in state["needs"]["items"]}
+    filings = state["settings"].get("filings") or {}
+    restrictions = {(row["need"], row["ticker"]): row for row in round_state.get("restricted", [])}
     limit = min(bounds.candidates, 20)
     graded = set()
     if round_state["n"] == 2:
@@ -425,8 +495,10 @@ def _gather_batches(state, round_state, actions, tool, bounds):
     for batch in round_state["judged"]:
         admitted[batch["ticker"]] += len(batch["grades"])
 
-    batches = []
-    for action in actions:
+    halted = False
+
+    def gather(action, restriction_row=None):
+        nonlocal sequence, halted
         name = action["tool"]
         budget = state["settings"].get("budget")
         if budget is not None:
@@ -445,7 +517,8 @@ def _gather_batches(state, round_state, actions, tool, bounds):
             if cause is not None:
                 _record_stop(state, "gather", cause, name, sequence + 1, detail)
                 state["stopped"] = "bounds"
-                break
+                halted = True
+                return None, None
         _, result = standin.run_calls(tool, [action])
         _count_tool_result(state, result)
         next_sequence = sequence + 1
@@ -453,32 +526,106 @@ def _gather_batches(state, round_state, actions, tool, bounds):
         if admitted_sequence is not None:
             sequence = admitted_sequence
         round_state["actions"].append({**action, "sequence": admitted_sequence})
+        if restriction_row is not None:
+            restriction_row["refetched"] = True
         payload = json.loads(result["output"]) if result["status"] == "completed" else None
         stop = _result_stop(name, result, payload)
         if stop is not None:
             _record_stop(state, "gather", stop[0], name, next_sequence, stop[1])
             if stop[0] == "tool_error" and result["error"]["code"] != "search_error":
-                continue
+                return None, None
             state["_gather_stopped"] = True
+            halted = True
+            return None, None
+        return result, payload
+
+    batches = []
+    for action in actions:
+        name = action["tool"]
+        result, payload = gather(action)
+        if halted:
             break
+        if result is None:
+            continue
+        first_sequence = sequence
         if fact_calls is not None and name == "get_facts":
             fact_calls.append((action, result))
         if name != "search_text" or action["need"] is None:
             continue
 
+        need = needs.get(action["need"], {})
+        restriction = need.get("restriction")
+        form = restriction["form"] if restriction else None
+        period = need.get("period")
+        if form:
+            period = None
+        elif period and not _FILING_PERIOD.fullmatch(period):
+            period = read_period(period)
+        lookup = filings.get("latest" if form else "period")
+        rows = {}
+        if lookup is not None and (form or period):
+            tickers = action["arguments"]["tickers"]
+            missing = [ticker for ticker in tickers if (action["need"], ticker) not in restrictions]
+            matches = lookup(missing, form or period) if missing else {}
+            for ticker in missing:
+                match = matches.get(ticker)
+                row = {
+                    "need": action["need"], "ticker": ticker,
+                    "accessions": ([match["accession"]] if match else []) if form else (match or []),
+                    "form": form, "filed": match["filed"] if form and match else None,
+                    "which": "latest" if form else None, "period": period,
+                    "kept": 0, "left_out": 0, "refetched": False,
+                }
+                restrictions[action["need"], ticker] = row
+                round_state.setdefault("restricted", []).append(row)
+            rows = {ticker: restrictions[action["need"], ticker] for ticker in tickers}
+
         by_ticker = {}
-        for passage in payload["items"]:
-            if passage["kind"] != "evidence":
-                continue
-            ticker = passage["ticker"]
-            if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
-                by_ticker.setdefault(ticker, []).append(passage)
-                admitted[ticker] += 1
+        seen = set()
+
+        def merge(items, applicable_rows):
+            for passage in items:
+                if passage["kind"] != "evidence":
+                    continue
+                ticker = passage["ticker"]
+                if applicable_rows:
+                    row = applicable_rows.get(ticker)
+                    if row is None:
+                        continue
+                    if passage["accession"] not in row["accessions"]:
+                        row["left_out"] += 1
+                        continue
+                    handle = passage["handle"]
+                    if handle in seen:
+                        continue
+                    seen.add(handle)
+                    row["kept"] += 1
+                if (ticker, passage["handle"]) not in graded and admitted[ticker] < limit:
+                    by_ticker.setdefault(ticker, []).append(passage)
+                    admitted[ticker] += 1
+
+        if payload is not None:
+            merge(payload["items"], rows)
+            for ticker, row in rows.items():
+                if row["refetched"] or row["kept"] >= bounds.per_company:
+                    continue
+                arguments = action["arguments"]
+                retry = {**action, "arguments": {
+                    **arguments, "tickers": [ticker],
+                    "query": restriction_query(arguments["query"], restriction, period),
+                }}
+                _, retry_payload = gather(retry, row)
+                if halted:
+                    break
+                if retry_payload is not None:
+                    merge(retry_payload["items"], {ticker: row})
         evidence = state.get("_passages")
         if evidence is not None:
-            evidence[sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
-        topic = topics.get(action["need"]) or action["arguments"]["query"]
-        batches.extend((ticker, sequence, topic, passages) for ticker, passages in by_ticker.items())
+            evidence[first_sequence] = {item["handle"]: item for items in by_ticker.values() for item in items}
+        topic = need.get("topic") or action["arguments"]["query"]
+        batches.extend((ticker, first_sequence, topic, passages) for ticker, passages in by_ticker.items())
+        if halted:
+            break
     return batches
 
 
@@ -719,7 +866,7 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
     for ticker, row in rows:
         suggestion = row["next"]
         need_id = row["id"]
-        if row["state"] != "not_met" or suggestion is None or suggestion["action"] == "give_up":
+        if row["state"] not in {"partly", "not_met"} or suggestion is None or suggestion["action"] == "give_up":
             continue
         need = needs[need_id]
         tickers = _need_targets(state, need) if ticker is None else [ticker]
@@ -729,6 +876,14 @@ def _retry_actions(state, enough, evidence, bounds, company_rows=None):
             enough["dropped"].append(row.copy())
             continue
         action, value = suggestion["action"], suggestion["value"]
+        if action == "other_form" and value in {"10-K", "10-Q"} and value in state["scope"]["forms"]:
+            prior_search = next((
+                entry["arguments"]["query"] for entry in evidence["actions"]
+                if entry["need"] == need_id and entry["tool"] == "search_text"
+            ), None)
+            if prior_search is not None:
+                value = restriction_query(need["topic"] or prior_search, {"form": value}, None)
+                action = "search"
         retry = None
         if action == "search" and tickers and not any(
             entry["need"] == need_id and entry["tool"] == "search_text"
@@ -808,9 +963,11 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         else:
             company_rows = _sufficiency_by_company(state, evidence, bounds.rounds - round_no, fallback_topic)
             rows = [row for _, row in company_rows]
-            verdict = "gather_more" if any(row["state"] == "not_met" for row in rows) else "enough"
+            verdict = "gather_more" if any(row["state"] in {"partly", "not_met"} for row in rows) else "enough"
             enough = {"status": "code", "needs": rows, "verdict": verdict, "dropped": [], "usage": None}
 
+        enough.setdefault("model_verdict", None)
+        enough.setdefault("overridden", False)
         round_state["enough"] = enough
         set_step("loop")
         verdict = enough["verdict"]
@@ -825,15 +982,15 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         if enough["status"] == "unscored":
             state["stopped"] = "enough_unscored"
             break
-        if not new_handles - seen:
-            state["stopped"] = "nothing_new"
-            break
         expired = clock() - started >= bounds.seconds
         if expired or cost >= ceiling:
             _judge_stop(state, bounds, _last_sequence(state), expired)
             break
         if not rounds_left:
             state["stopped"] = "bounds"
+            break
+        if not new_handles - seen:
+            state["stopped"] = "nothing_new"
             break
         actions = _retry_actions(state, enough, evidence, bounds, company_rows)
         if not actions:
@@ -969,12 +1126,18 @@ class WorkflowProvider:
             tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
             tickers, how = _gather_scope(scope, needs, resolution, self.table)
             tickers = list(dict.fromkeys(tickers))
-            if not tickers or (how == "sector" and len(tickers) > bounds.companies):
+            oversized_sector = how == "sector" and len(tickers) > bounds.companies
+            if not tickers or oversized_sector:
                 step = "candidates"
-                phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
-                fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
-                tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
-                scope.update(tickers=tickers, how="candidate_search")
+                if oversized_sector:
+                    largest = largest_by_revenue(state, tool, tickers, bounds.companies)
+                    tickers = [row["ticker"] for row in largest["kept"]]
+                    scope.update(tickers=tickers, how="sector_largest", largest=largest, candidates=[])
+                else:
+                    phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
+                    fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+                    tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
+                    scope.update(tickers=tickers, how="candidate_search")
                 if state["stop"] is not None and budget is not None:
                     state["stop"]["limits"] = {
                         key: budget[key] for key in ("max_tool_calls", "max_result_chars")
@@ -992,7 +1155,8 @@ class WorkflowProvider:
                     question, tickers[:bounds.companies], metrics, resolution=resolution,
                 )
             step = "gather"
-            actions = gather_actions(state, needs, resolution, self.table, bounds)
+            gather_state = {**state, "settings": {**settings, "filings": self.settings.get("filings")}}
+            actions = gather_actions(gather_state, needs, resolution, self.table, bounds)
 
             def judge_call(ticker, topic, passages):
                 company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
@@ -1000,9 +1164,11 @@ class WorkflowProvider:
                 return model_steps.judge(self.helpers, settings["judge_model"], question, company, topic, passages, rubric)
 
             state["_set_step"] = set_step
+            state["settings"] = gather_state["settings"]
             fact_calls = _run_workflow_rounds(
                 state, actions, tool, judge_call, bounds, self.helpers, question, clock, started,
             )
+            state["settings"] = settings
             del state["_set_step"]
             step = "select"
             evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]

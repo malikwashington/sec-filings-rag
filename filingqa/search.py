@@ -12,6 +12,12 @@ _COMPANY_FORM_WORDS = frozenset(
     "ltd plc llc lp sa nv de new ny com".split()
 )
 _PERIOD_YEAR = re.compile(r"\b(?:fy)?(?P<year>20[0-3][0-9])\b", re.IGNORECASE)
+_LATEST_FILING = re.compile(
+    r"\b(?:latest|most\s+recent|newest|last|current)\s+(?:\w+\s+){0,2}?"
+    r"(?:(?P<annual>annual\s+(?:report|filing)|(?:form\s+)?10-K|fiscal\s+year|full-year\s+report)"
+    r"|quarter|quarterly\s+(?:report|filing)|(?:form\s+)?10-Q)\b",
+    re.IGNORECASE,
+)
 _FILING_PERIOD = re.compile(
     r"(?:FY(?P<fiscal_year>20[0-3][0-9])(?:-Q(?P<fiscal_quarter>[1-4]))?"
     r"|(?P<from>from-)?(?P<month_year>20[0-3][0-9])-(?P<month>0[1-9]|1[0-2])"
@@ -191,6 +197,44 @@ def read_period(text: str) -> str | None:
             first_year = period
         previous_end = match.end()
     return first_year
+
+
+def read_latest(text: str) -> dict[str, str] | None:
+    if read_period(text) is not None:
+        return None
+
+    match = _LATEST_FILING.search(text)
+    if match is None:
+        return None
+    return {"form": "10-K" if match["annual"] else "10-Q", "which": "latest"}
+
+
+def latest_filing(db, tickers, form):
+    tickers = tuple(tickers)
+    if not tickers:
+        return {}
+
+    placeholders = ", ".join("?" for _ in tickers)
+    rows = db.execute(
+        f"""
+        WITH ranked AS (
+            SELECT ticker, accession, filed, period_end,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY ticker ORDER BY filed DESC, accession DESC
+                   ) AS filing_rank
+            FROM filing
+            WHERE form = ? AND ticker IN ({placeholders})
+        )
+        SELECT ticker, accession, filed, period_end
+        FROM ranked
+        WHERE filing_rank = 1
+        """,
+        (form, *tickers),
+    )
+    return {
+        ticker: {"accession": accession, "filed": filed, "period_end": period_end}
+        for ticker, accession, filed, period_end in rows
+    }
 
 
 def _fiscal_period_ranges(db, ticker, year, quarter):

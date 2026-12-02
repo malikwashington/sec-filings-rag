@@ -435,7 +435,7 @@ class EnoughTests(StepCase):
         result = steps().enough(client, MODEL, QUESTION, needs, evidence, round_no, rounds_left, rubric("enough"))
         message = self.check_call(client, "enough")
         status = "scored" if client.result["status"] == "ok" else client.result["status"]
-        self.check_result(result, "needs verdict dropped", status)
+        self.check_result(result, "needs verdict model_verdict overridden dropped", status)
         return result, message
 
     def test_independent_sufficiency_call_uses_short_evidence(self):
@@ -570,7 +570,7 @@ class EnoughTests(StepCase):
                 client = Client(value)
                 result = steps().enough(client, MODEL, QUESTION, [need()], {"n1": []}, 1, 1, rubric("enough"))
                 self.check_call(client, "enough")
-                self.check_result(result, "needs verdict dropped", "unscored")
+                self.check_result(result, "needs verdict model_verdict overridden dropped", "unscored")
                 self.assertTrue(result["reason"])
                 self.check_no_verdict(result)
 

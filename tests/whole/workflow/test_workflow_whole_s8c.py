@@ -339,7 +339,7 @@ class WholeWorkflowTests(unittest.TestCase):
             entries=entries, answer=answer, receipts=receipt_calls, helpers=helpers,
         )
 
-    def assert_whole_path(self, run):
+    def assert_whole_path(self, run, *, sizing_sequence=None):
         record = run.record
         detail = {"stderr": run.stderr, "forbidden": self.forbidden, "failure": record.get("failure")}
         self.assertEqual(run.status, 0, detail)
@@ -357,6 +357,7 @@ class WholeWorkflowTests(unittest.TestCase):
         expected_handles = {
             handle for entry in run.entries
             if entry["disposition"] == "served" and entry["tool"] in ("select_evidence", "get_facts")
+            if entry["sequence"] != sizing_sequence
             for handle in entry["handles"]
         }
         self.assertEqual(set(received.evidence), expected_handles)
@@ -500,41 +501,28 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(run.record["not_found"], [])
 
     def test_03_ten_member_sector(self):
-        """B: the candidate call asks for 40 passages and is refused before a valid scope is built."""
+        """One annual-revenue call sizes the sector before per-company gathering."""
         run = self.run_question(REGIONAL_QUESTION)
-        self.assert_whole_path(run)
+        sizing, = self.calls(run, "get_facts")
+        self.assert_whole_path(run, sizing_sequence=sizing["sequence"])
         workflow = run.record["workflow"]
-        actions = [action for action in workflow["rounds"][0]["actions"] if action["need"] is None]
-        passes = [entry for entry in self.calls(run, "search_text")
-                  if len(entry["arguments"].get("tickers", [])) != 1 or entry["arguments"]["chars"] == 300]
-        self.assertEqual([action["sequence"] for action in actions], [entry["sequence"] for entry in passes])
-        self.assertGreaterEqual(len(passes), 1)
-        self.assertLessEqual(len(passes), 3)
-        ranked = []
-        members = set(TICKERS[:-1])
-        remaining = set(members)
-        for number, (entry, action) in enumerate(zip(passes, actions), 1):
-            args = entry["arguments"]
-            self.assertEqual((action["tool"], action["arguments"]), ("search_text", args))
-            self.assertEqual((args["k"], args["chars"], args["tickers"]), (20, 300, sorted(remaining)[:20]))
-            self.assertEqual(entry["disposition"], "served")
-            self.assertLess(len(ranked), 8)
-            ranks = defaultdict(list)
-            for position, item in enumerate(json.loads(entry["payload"])["items"], 1):
-                ranks[item["ticker"]].append((number - 1) * 20 + position)
-            self.assertLessEqual(set(ranks), remaining)
-            for ticker in sorted(ranks, key=lambda t: (-len(ranks[t]), ranks[t][0], t)):
-                ranked.append({"ticker": ticker, "hits": len(ranks[ticker]), "best_rank": ranks[ticker][0],
-                               "pass": number})
-            remaining.difference_update(ranks)
-        chosen = ranked[:8]
-        tickers = [row["ticker"] for row in chosen]
-        self.assertEqual(len(tickers), 8)
-        self.assertEqual(workflow["scope"]["tickers"], tickers)
-        self.assertEqual(workflow["scope"]["candidates"], chosen + [
-            {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
-            for ticker in sorted(members.difference(tickers))
-        ])
+        members = sorted(TICKERS[:-1])
+        arguments = {"tickers": members, "metric": "revenue", "span": "year"}
+        self.assertEqual(sizing["arguments"], arguments)
+        self.assertEqual(sizing["disposition"], "served")
+        self.assertEqual([a for a in workflow["rounds"][0]["actions"] if a["need"] is None],
+                         [{"need": None, "tool": "get_facts", "sequence": sizing["sequence"], "arguments": arguments}])
+
+        # The tool can truncate its payload. Only returned annual values can rank a member.
+        items = json.loads(sizing["payload"])["items"]
+        measured = {item["ticker"]: item["value"] for item in items if item["period_end"] == "2026-01-25"}
+        self.assertTrue(measured)
+        ranked = sorted(measured, key=lambda t: (-int(measured[t]), t)) + sorted(set(members) - measured.keys())
+        rows = [{"ticker": t, "revenue": measured.get(t), "period_end": "2026-01-25" if t in measured else None}
+                for t in ranked]
+        scope = workflow["scope"]
+        self.assertEqual((scope["how"], scope["tickers"], scope["candidates"]), ("sector_largest", ranked[:8], []))
+        self.assertEqual(scope["largest"], {"measure": "revenue", "of": 10, "kept": rows[:8], "dropped": rows[8:]})
         self.assertFalse([e for e in run.entries if e["disposition"] == "error"])
         self.assert_budget(run, 75, 2400000)
 

@@ -737,6 +737,14 @@ function reportCompanyScope(record) {
         : "",
     };
   }
+  if (how === "sector_largest") {
+    const { kept, dropped, of } = scope.largest;
+    const largest = kept.map(({ ticker }) => ticker).join(", ");
+    return {
+      companies: `${largest} (the ${kept.length} largest of ${of} companies in ${labels} by latest annual revenue)`,
+      notice: dropped.length ? `Not included: ${dropped.map(({ ticker }) => ticker).join(", ")}.` : "",
+    };
+  }
   return { companies: chosen };
 }
 
@@ -770,7 +778,28 @@ function workflowNextWords(next) {
   }
 }
 
-function renderWorkflowRound({ n, actions, enough }, items) {
+const workflowRestrictionFields = [
+  "need", "ticker", "form", "which", "period", "accessions", "filed", "kept", "left_out", "refetched",
+];
+
+function renderWorkflowRestriction(row) {
+  const { ticker, form, which, period, filed, left_out, refetched } = row;
+  let words = `Restricted to filings covering ${period} for ${ticker}`;
+  if (which === "latest") {
+    const report = form === "10-Q" ? "quarterly" : "annual";
+    const filing = filed === null ? "not found in the filings searched" : `filed ${filed}`;
+    words = `Restricted to the latest ${report} report of ${ticker} (${filing})`;
+  }
+  if (left_out === 1) {
+    words += "; one passage from another filing was left out";
+  } else if (left_out > 1) {
+    words += `; ${left_out} passages from other filings were left out`;
+  }
+  words += refetched ? ". A second search was made." : ".";
+  return `<span class="workflow-restricted">${escape(words)}</span>`;
+}
+
+function renderWorkflowRound({ n, actions, enough, restricted }, items) {
   const { verdict, status, reason, needs } = enough;
   const words = Object.hasOwn(workflowVerdicts, verdict) ? workflowVerdicts[verdict]
     : `no verdict (the sufficiency step ${status}${reason ? `: ${reason}` : ""})`;
@@ -783,7 +812,11 @@ function renderWorkflowRound({ n, actions, enough }, items) {
       return `<li>${escape(`${label}: ${workflowNeedStates[state]}; ${workflowNextWords(next)}.`)}</li>`;
     }).join("");
   const searched = tickers.length ? tickers.join(", ") : "nothing";
-  return `<li>${escape(`Round ${n}: ${words}. Searched: ${searched}.`)}${rows ? `<ul>${rows}</ul>` : ""}</li>`;
+  const restrictions = Array.isArray(restricted)
+    ? restricted.filter((row) => row != null && workflowRestrictionFields.every((key) => Object.hasOwn(row, key)))
+      .map(renderWorkflowRestriction).join(" ")
+    : "";
+  return `<li>${escape(`Round ${n}: ${words}. Searched: ${searched}.`)}${restrictions ? ` ${restrictions}` : ""}${rows ? `<ul>${rows}</ul>` : ""}</li>`;
 }
 
 const workflowStoppedReasons = {

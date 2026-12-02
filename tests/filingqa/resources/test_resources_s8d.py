@@ -114,7 +114,7 @@ class WorkflowSchemaTests(unittest.TestCase):
 
 
 class EnoughReplyTests(unittest.TestCase):
-    def check_reply(self, state, suggestion, verdict, *, dropped):
+    def check_reply(self, state, suggestion, verdict, *, dropped, expected_next=None):
         row = {"id": "n1", "state": state, "next": suggestion}
         expected_dropped = [row.copy()] if dropped else []
         helper = Mock(return_value={
@@ -129,7 +129,7 @@ class EnoughReplyTests(unittest.TestCase):
         self.assertEqual(helper.call_args.args[3], rubric["schema"])
         self.assertEqual(result["status"], "scored")
         self.assertEqual(result["verdict"], verdict)
-        self.assertEqual(result["needs"], [{"id": "n1", "state": state, "next": None}])
+        self.assertEqual(result["needs"], [{"id": "n1", "state": state, "next": expected_next}])
         self.assertEqual(result["dropped"], expected_dropped)
 
     def test_met_drops_valid_search(self):
@@ -137,12 +137,14 @@ class EnoughReplyTests(unittest.TestCase):
         self.check_reply("met", {"action": "search", "value": "oil prices"}, "enough", dropped=True)
 
     def test_not_met_keeps_null(self):
-        """DELIBERATE PIN. A not_met row with null next is retained without a drop."""
-        self.check_reply("not_met", None, "gather_more", dropped=False)
+        """A null model suggestion is accepted and code supplies the passage search."""
+        self.check_reply("not_met", None, "gather_more", dropped=False,
+                         expected_next={"action": "search", "value": "oil prices"})
 
     def test_malformed_action_drops_only_the_suggestion(self):
-        """DELIBERATE PIN. An action missing value is dropped while its need is scored."""
-        self.check_reply("not_met", {"action": "search"}, "gather_more", dropped=True)
+        """An action missing its value is dropped before code supplies the passage search."""
+        self.check_reply("not_met", {"action": "search"}, "gather_more", dropped=True,
+                         expected_next={"action": "search", "value": "oil prices"})
 
 
 if __name__ == "__main__":
