@@ -458,9 +458,13 @@ function lineageLink(address, label) {
     : "";
 }
 
+function isLineageDigest(digest) {
+  return typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest);
+}
+
 function lineageDocumentDigest(digest) {
   if (digest === "not recorded") return " · SHA-256 not recorded";
-  if (typeof digest === "string" && digest.length === 64 && !/[^0-9a-f]/i.test(digest)) {
+  if (isLineageDigest(digest)) {
     return ` · SHA-256 <code title="${escape(digest)}">${escape(digest.slice(0, 12))}</code>`;
   }
   return "";
@@ -516,17 +520,26 @@ export function renderLineage(record) {
   try {
     const headings = lineageHeadings.map((heading) => `<th>${heading}</th>`).join("");
     const body = rows.map(renderLineageRow).join("");
-    return '<p class="lineage-check">Each figure can be checked against the SEC\'s own copy. '
-      + "Download the filing from the address in its row with a plain HTTP client, not a browser's Save As, "
-      + 'for example <code>curl -A "your-name your-email" ADDRESS | shasum -a 256</code>, '
-      + "and compare the result with the SHA-256 in the row. <code>filingqa verify-source --record FILE</code> "
-      + "does this for every filing this answer cites. A matching digest shows the answer was read from that "
-      + "exact document. It is not a signature and does not show that this report was not edited.</p>"
+    const check = rows.some((row) => isLineageDigest(row.document_sha256))
+      ? "Each figure can be checked against the SEC's copy of its filing. The SEC adds one script tag, "
+        + "whose address changes over time, just before the end of every HTML page it serves, so a digest "
+        + "of the page as downloaded does not repeat. The SHA-256 in each row is of the filing's document "
+        + "with that tag removed: <code>filingqa verify-source --record FILE</code> downloads each filing "
+        + "this answer cites, removes the tag and compares. A row with no SHA-256 cannot be checked this way. "
+        + "A matching digest shows the answer was read from that exact document. It is not a signature "
+        + "and does not show that this report was not edited."
+      : "This answer's filings cannot be checked by digest: its record holds no SHA-256 of the filings' "
+        + "documents with the SEC's injected script tag removed. The SEC adds that tag, whose address "
+        + "changes over time, to every HTML page it serves, so a digest of the page as served cannot be "
+        + "reproduced. <code>filingqa verify-source --record FILE</code> reports such filings as not checked.";
+    return `<p class="lineage-check">${check}</p>`
       + `<p class="lineage-setup">Setup fingerprint: ${lineageSetup(record.provenance)}</p>`
       + `<table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table>`
       + '<p class="lineage-legend">“not recorded” marks missing filing form, quotation company or fact tag, '
       + "and provenance in records made before it was recorded. The record also omits the choosing rule, "
-      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors.</p>";
+      + "payload text, per-call store fingerprints, restatements and SEC table-cell anchors. "
+      + "The SHA-256 column is of each document with the SEC's injected script tag removed; "
+      + "the record also keeps the digest of the page as served.</p>";
   } catch {
     return '<p class="error">Malformed report record.</p>';
   }
