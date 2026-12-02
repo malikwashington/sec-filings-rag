@@ -117,7 +117,6 @@ class ServerWritesSetupTests(SetupCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["result"]
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_each_admitted_call_has_its_apps_canonical_note_before_service(self):
         fake = embed.FakeEmbedder(64)
         fake.name = "café-64"
@@ -131,13 +130,13 @@ class ServerWritesSetupTests(SetupCase):
         seen = []
         embed_text = fake.embed
 
-        def inspect_note(texts, kind):
+        def inspect_note(texts, kind, **kwargs):
             if kind == "query":
                 with closing(sqlite3.connect(self.path)) as db:
                     db.row_factory = sqlite3.Row
                     rows = db.execute("SELECT * FROM calls WHERE question_id = ? ORDER BY sequence", ("q",))
                     seen.append([(row["call_id"], dict(row).get("server_setup")) for row in rows])
-            return embed_text(texts, kind)
+            return embed_text(texts, kind, **kwargs)
 
         with (patch.object(fake, "embed", side_effect=inspect_note),
               TestClient(self.app()) as first, TestClient(self.app(settings=other)) as second):
@@ -156,9 +155,13 @@ class ServerWritesSetupTests(SetupCase):
         self.assertTrue(seen)
         for observed in seen:
             self.assertEqual(observed, rows[:2])
+        # Once served, a vector search's note is written again with its query embedding's usage.
+        served = {**indexed, "embedding": {"provider": "openai", "model": "café-64", "calls": 1, "tokens": None}}
+        final = [(payload["call_id"], encoded(note).decode())
+                 for payload, note in zip(payloads, [expected_note(), served, indexed])]
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("SELECT call_id, server_setup FROM calls ORDER BY sequence").fetchall(), rows)
-        self.assertEqual(self.reader.server_setups("q"), notes)
+            self.assertEqual(db.execute("SELECT call_id, server_setup FROM calls ORDER BY sequence").fetchall(), final)
+        self.assertEqual(self.reader.server_setups("q"), [expected_note(), served, indexed])
 
     def test_note_failure_leaves_one_missing_slot_and_still_serves(self):
         for error in (OSError("write failed"), ValueError("Unknown call id")):
