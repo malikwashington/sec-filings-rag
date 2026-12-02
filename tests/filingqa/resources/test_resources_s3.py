@@ -155,10 +155,10 @@ class PricesFileTests(unittest.TestCase):
 
 
 class InstructionsFileTests(unittest.TestCase):
-    def test_the_file_is_one_strict_json_object_with_exactly_the_four_versions(self):
+    def test_the_file_is_one_strict_json_object_with_exactly_the_seven_versions(self):
         instructions = load(self, "instructions.json")
         self.assertIsInstance(instructions, dict)
-        self.assertEqual(set(instructions), {"s3-1", "s3-1r", "s4-1", "s4-1r"})
+        self.assertEqual(set(instructions), {"s3-1", "s3-1r", "s4-1", "s4-1r", "s8-1", "s8-1r", "s8-1w"})
 
     def test_each_version_has_exactly_mode_and_text_and_its_own_mode(self):
         instructions = load(self, "instructions.json")
