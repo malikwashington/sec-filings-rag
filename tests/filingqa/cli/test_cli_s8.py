@@ -299,7 +299,10 @@ class WorkflowCommandTests(CommandCase):
         model_settings = dict(zip((s + "_model" for s in STEPS), models, strict=True))
         self.assertEqual(settings["ask_mode"], "workflow")
         self.assertEqual(settings["per_call"], 32000)
-        self.assertEqual(settings["retrieve"], {"mode": "workflow", **model_settings, "candidates": candidates,
+        keyed = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        helpers = {"on": keyed, "reason": "key" if keyed else "no_key", "daily_limit_usd": "20",
+                   "note": None if keyed else "helper steps ran in code: no ANTHROPIC_API_KEY was set"}
+        self.assertEqual(settings["retrieve"], {"mode": "workflow", "helpers": helpers, **model_settings, "candidates": candidates,
                                                "bounds": bounds, "rubric_sha256": digests})
         for key, value in {**model_settings, "candidates": candidates, "bounds": bounds}.items():
             self.assertEqual(provider.settings[key], value, key)
@@ -355,8 +358,9 @@ class WorkflowCommandTests(CommandCase):
                 self.assertEqual(tuple(sent[k] for k in ("model", "system", "user", "schema")), arguments)
                 self.assertEqual((sent["api_key"], sent["effort"]), (ANTHROPIC_KEY, "low"))
 
-    def test_live_workflow_uses_code_fallbacks_even_with_a_key(self):
-        self.install_recorders()
+    def test_live_workflow_uses_default_helpers_with_a_key(self):
+        self.install_recorders(inject_helper=True)
+        self.inject_helper = False  # Patch the module client and exercise main(argv) without injection.
         for command in ("ask", "serve-page"):
             for flags in ([], ["--judge-model", OPUS]):
                 with self.subTest(command=command, flags=flags):
@@ -365,7 +369,8 @@ class WorkflowCommandTests(CommandCase):
                     else:
                         run, _ = self.page_asker("workflow", *flags)
                         given = self.page_question(run, 1)
-                    self.check_workflow(given, ("none",) * 3, 20)
+                    self.check_workflow(given, (OPUS,) * 3, 20)
+                    self.check_helper_calls(given["provider"])
 
     def test_flags_reach_workflow_and_provenance(self):
         self.install_recorders(inject_helper=True)
