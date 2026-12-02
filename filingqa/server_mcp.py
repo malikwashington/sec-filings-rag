@@ -292,8 +292,8 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     options["companies"] = companies
                     if tool == "search_text":
                         options["max_items"] = 20
-                if quota:
-                    options["quota"] = quota
+                if quota and tool in ("search_text", "get_facts"):
+                    options["quota"] = ledger.quota_of(key)
                 try:
                     if tool == "select_evidence" and companies is not None:
                         result = _select_evidence(ledger, key, arguments, call_id, allowance)
