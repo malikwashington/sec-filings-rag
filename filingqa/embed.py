@@ -65,7 +65,8 @@ class _HTTPEmbedder:
     def embed(self, texts, kind, usage=None) -> np.ndarray:
         deadline = time.monotonic() + 8 if kind == "query" else None
         if usage is not None:
-            usage.update(calls=0, tokens=0)
+            usage.setdefault("calls", 0)
+            usage.setdefault("tokens", 0)
         rows = np.empty((len(texts), self.dims), dtype=np.float32)
         if len(texts) == 0:
             return rows
