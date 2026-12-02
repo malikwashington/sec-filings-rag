@@ -315,6 +315,7 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
     counts = Counter()
     retained = []
     for need in needs["items"]:
+        latest = {}
         targets = _need_targets(state, need, needs)
         allowed = []
         for ticker in targets:
@@ -340,6 +341,10 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
             period = need["period"] or default_period or ""
             parsed = read_period(period) or ""
             span = "quarter" if _QUARTER.search(f"{question} {period} {parsed}".lower()) else "year"
+            restriction = need.get("restriction")
+            if restriction:
+                form = restriction["form"]
+                span = {"10-K": "year", "10-Q": "quarter"}[form]
             tool = "get_facts"
             arguments = {"metric": need["metric"], "span": span}
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", period):
@@ -347,10 +352,16 @@ def gather_actions(state, needs, resolution, table, bounds) -> list:
                     arguments["period_end"] = date.fromisoformat(period).isoformat()
                 except ValueError:
                     pass
-        actions.extend(
-            {"need": need["id"], "tool": tool, "arguments": {**arguments, "tickers": [ticker]}}
-            for ticker in allowed
-        )
+            if restriction and allowed and not (need["period"] and "period_end" in arguments):
+                lookup = (state["settings"].get("filings") or {}).get("latest")
+                if lookup is not None:
+                    latest = lookup(allowed, form)
+        for ticker in allowed:
+            ticker_arguments = {**arguments, "tickers": [ticker]}
+            period_end = latest.get(ticker, {}).get("period_end")
+            if period_end is not None:
+                ticker_arguments["period_end"] = period_end
+            actions.append({"need": need["id"], "tool": tool, "arguments": ticker_arguments})
     needs["items"] = retained
     return actions
 
@@ -992,7 +1003,8 @@ class WorkflowProvider:
                     question, tickers[:bounds.companies], metrics, resolution=resolution,
                 )
             step = "gather"
-            actions = gather_actions(state, needs, resolution, self.table, bounds)
+            gather_state = {**state, "settings": {**settings, "filings": self.settings.get("filings")}}
+            actions = gather_actions(gather_state, needs, resolution, self.table, bounds)
 
             def judge_call(ticker, topic, passages):
                 company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
