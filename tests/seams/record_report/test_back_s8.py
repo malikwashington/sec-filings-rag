@@ -5,6 +5,7 @@ import re
 import subprocess
 import unittest
 from copy import deepcopy
+from decimal import ROUND_HALF_EVEN, Decimal
 from html.parser import HTMLParser
 
 from tests.seams.record_report.test_back_s4b import FIXTURE, NODE, ROOT, TableRows
@@ -142,7 +143,13 @@ def headings(html):
             for m in re.finditer(r"<h([1-6])\b[^>]*>(.*?)</h\1>", html, re.I | re.S)]
 
 
-FIGURE_PRINTED = "$215.9B"   # the fixture's one fact: 215,938 millions USD
+def printed_usd(evidence):
+    """A USD figure as the report prints it: $215.9B, $4.5M, or the whole amount with commas."""
+    value = abs(Decimal(evidence["value"]))
+    for size, letter in ((10 ** 9, "B"), (10 ** 6, "M")):
+        if value >= size:
+            return f"${(value / size).quantize(Decimal('0.1'), rounding=ROUND_HALF_EVEN)}{letter}"
+    return f"${value:,}"
 
 
 def heading(ticker):
@@ -248,7 +255,8 @@ def assert_groups(case, html, data, comparison=True, active="NVDA", *, active_re
         for n, surrounding in zip(wanted, group.cited_text):
             if cited[n - 1]["kind"] != "text":
                 # The figure is printed with units ($215.9B) before its citation.
-                case.assertIn(FIGURE_PRINTED, surrounding, (title, n))
+                case.assertEqual(cited[n - 1]["unit"], "USD")
+                case.assertIn(printed_usd(cited[n - 1]), surrounding, (title, n))
         if not comparison and title == empty_heading:
             for marker in (NO_CLAIM, TOPIC, WORDING, "cash", "not found in the filings searched"):
                 case.assertEqual(text.count(marker), 1, marker)
