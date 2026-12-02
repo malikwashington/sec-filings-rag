@@ -610,7 +610,13 @@ function passageHeadingSuffix(workflow, ledger, ticker) {
   }
 
   if (batches.length && batches.every(({ status }) => status === "unscored")) {
-    return " · judged: no (the judge's reply could not be read)";
+    let reason = "the judge's reply could not be read";
+    if (batches.some((batch) => batch.reason === "bounds")) {
+      reason = "the judge's cost or time bound was reached";
+    } else if (batches.every(({ model }) => model === "none")) {
+      reason = "no judge was configured";
+    }
+    return ` · ${gathered} passages gathered, relevance not judged (${escape(reason)})`;
   }
   return ` · ${gathered} passages gathered, ${relevant} judged relevant`;
 }
