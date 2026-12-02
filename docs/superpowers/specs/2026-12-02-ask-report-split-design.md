@@ -218,3 +218,31 @@ happen at breaks, not breaking up words or numbers"
   (`overflow-wrap: normal; word-break: normal; hyphens: none`). `#`, Company, Filing and
   Position cells `white-space: nowrap` (numbers and ranges like `4266–5466` never split).
   Headers stay one line. The table may scroll sideways on narrow screens.
+
+### Revision 2026-12-02 13:12 (back end, for Malik): Key figures, scope note, not searched
+
+Source of the shapes: `/Users/malik/Documents/Projects/project-docs/sec-filings-rag/docs/plan-s8c.md`
+§13 RD18 (~line 440), §14 RD19 (484), RD20 (502), RD21 (535). Lands in the back-end PR
+(target merge ~14:20). Every field may be absent on older records: render nothing then.
+
+- **Key figures** (`record.key_figures`: null, or `[{ticker, metric, values: [rendered,
+  rendered] (0–2, newest first), missing: null | "not reported" | "not served"}]`, metric
+  in revenue | net_income | ebitda | ebitda_margin | operating_margin). Section
+  `<section id="key-figures"><h2>Key figures</h2>` inserted by `renderDocument` right after
+  the Metrics section. One table: rows = company × metric (company cell = ticker, grouped),
+  columns = `Company`, `Metric` (Revenue, Net income, EBITDA, EBITDA margin, Operating
+  margin), `Latest`, `Prior`. A value cell prints the rendered object's `display` (never
+  reformatted), with its `period` in small text and, when `sec_url` is set, the display as
+  a link to it. Missing value: the `missing` reason in muted text ("not reported", "not
+  served"), else "—". Numbers right-aligned, nowrap. Bar label "Key figures".
+- **Scope note** (`record.scope_note`): when a string, a notice paragraph at the top of the
+  report body (right after the report header, before Metrics), printed as given (escaped).
+- **Not searched** (`record.not_found[].reason == "not searched"`, with `why`): already
+  printed by the existing Not found section if it uses the record's wording; check, and
+  only if it isn't shown, add it in `renderDocument`.
+- **Cost**: as Revision 12:12, shape confirmed. With no helpers the back end sends
+  `helpers: {models: [], calls: 0, cost_usd: "0", by_step: {}}` → only answer and Total rows.
+- All in `renderDocument` / `reportStyles` / new helpers in `render.mjs`; `renderBody`
+  unchanged. Sample: build a hand-made record from an existing record's cited figures
+  (the NVIDIA record q-6fd509447b1b in stores/frontend-live/records, figures section) to
+  check before the PR merges.
