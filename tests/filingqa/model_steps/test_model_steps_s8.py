@@ -114,19 +114,23 @@ class StepCase(unittest.TestCase):
 class SignatureTests(StepCase):
     def test_public_entry_points(self):
         api = steps()
+        defaults = {("code_needs", "resolution"): None, ("code_enough", "rounds_left"): 0}
         for name, params in {
             "judge": "client_call model question company topic passages rubric",
             "needs": "client_call model question resolution metrics labels forms rubric table",
-            "code_needs": "question scope_tickers metrics",
+            "code_needs": "question scope_tickers metrics resolution",
             "enough": "client_call model question needs evidence_by_need round_no rounds_left rubric",
-            "code_enough": "needs evidence_by_need",
+            "code_enough": "needs evidence_by_need rounds_left",
         }.items():
             with self.subTest(name=name):
                 parameters = inspect.signature(getattr(api, name)).parameters
                 self.assertEqual(list(parameters), params.split())
                 for parameter in parameters.values():
                     self.assertEqual(parameter.kind, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-                    self.assertIs(parameter.default, inspect.Parameter.empty)
+                    if (name, parameter.name) in defaults:
+                        self.assertEqual(parameter.default, defaults[name, parameter.name])
+                    else:
+                        self.assertIs(parameter.default, inspect.Parameter.empty)
 
 
 class JudgeTests(StepCase):
