@@ -1250,13 +1250,42 @@ function renderMetrics(record) {
   return tiles ? `<section id="metrics"><h2>Metrics</h2><dl class="metric-tiles">${tiles}</dl></section>` : "";
 }
 
-function keyFigureCell(value, missing) {
-  if (value?.display == null) return `<td class="missing">${escape(missing ?? "—")}</td>`;
-  const display = escape(value.display);
+const groupedFigure = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
+const decimalFigure = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const ratioFigure = new Intl.NumberFormat("en-US", {
+  style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1, roundingMode: "halfEven",
+});
+
+function keyFigureAmount({ value, unit }) {
+  if (unit === "USD") {
+    const magnitude = Math.abs(Number(value));
+    const prefix = Number(value) < 0 ? "-$" : "$";
+    if (magnitude >= 1e9) return prefix + decimalFigure.format(magnitude / 1e9) + "B";
+    if (magnitude >= 1e6) return prefix + decimalFigure.format(magnitude / 1e6) + "M";
+    return prefix + groupedFigure.format(magnitude);
+  }
+  if (unit === "ratio") return ratioFigure.format(value);
+  if (unit === "percent" || unit === "%") return decimalFigure.format(value) + "%";
+  return [groupedFigure.format(value), unit].filter(Boolean).join(" ");
+}
+
+function keyFigureYear(value) {
+  const period = String(value.period_end || value.period || "");
+  const year = period.match(/\d{4}(?!\d)/g)?.at(-1);
+  return year ? "FY" + year : "";
+}
+
+function keyFigureCell(value, missing, showYear) {
+  if (value?.value == null || value.value === "") return `<td class="missing">${escape(missing ?? "—")}</td>`;
+  const display = escape(keyFigureAmount(value));
   const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
     ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
-  const period = value.period ?? [value.period_start, value.period_end].filter(Boolean).join(" to ");
-  return `<td>${figure}${period ? `<small>${escape(period)}</small>` : ""}</td>`;
+  const units = [value.unit, value.scale].filter(Boolean).join(" ");
+  const source = value.kind === "calc" ? "Computed" : "As printed";
+  const title = [value.display != null && `${source}: ${value.display}${units ? ` (${units})` : ""}`,
+    value.label && `label "${value.label}"`, value.filed && `filed ${value.filed}`].filter(Boolean).join(", ");
+  const year = showYear && keyFigureYear(value);
+  return `<td title="${escape(title)}">${figure}${year ? `<small>${escape(year)}</small>` : ""}</td>`;
 }
 
 function renderKeyFigures(figures) {
@@ -1264,22 +1293,30 @@ function renderKeyFigures(figures) {
   const labels = { revenue: "Revenue", net_income: "Net income", ebitda: "EBITDA",
     ebitda_margin: "EBITDA margin", operating_margin: "Operating margin" };
   const groups = new Map();
+  const years = [new Set(), new Set()];
   for (const figure of figures) {
     if (!figure) continue;
     if (!groups.has(figure.ticker)) groups.set(figure.ticker, []);
     groups.get(figure.ticker).push(figure);
+    years.forEach((column, index) => {
+      const value = figure.values?.[index];
+      if (value?.value != null && value.value !== "") column.add(keyFigureYear(value));
+    });
   }
+  const sharedYears = years.every(column => column.size === 1 && !column.has(""));
+  const headers = sharedYears ? years.map(column => [...column][0]) : ["Latest", "Prior"];
   let body = "";
   for (const [ticker, entries] of groups) {
     const rows = entries.map(({ metric, values, missing }, index) => {
       const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
       const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
-      return `<tr>${company}<td>${escape(label)}</td>${keyFigureCell(values?.[0], missing)}${keyFigureCell(values?.[1], missing)}</tr>`;
+      const cells = headers.map((_, i) => keyFigureCell(values?.[i], missing, !sharedYears)).join("");
+      return `<tr>${company}<td>${escape(label)}</td>${cells}</tr>`;
     });
     body += `<tbody>${rows.join("")}</tbody>`;
   }
   return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
-    + `<th>Metric</th><th>Latest</th><th>Prior</th></tr></thead>${body}</table></section>`;
+    + `<th>Metric</th>${headers.map(label => `<th>${escape(label)}</th>`).join("")}</tr></thead>${body}</table></section>`;
 }
 
 export function renderDocument(record, theme, graph) {
