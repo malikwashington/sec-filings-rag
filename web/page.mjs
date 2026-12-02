@@ -165,7 +165,7 @@ export function statusWords(state, poll) {
       const seconds = Math.trunc(poll.seconds);
       const unit = seconds === 1 ? 'second' : 'seconds';
       const rounds = poll.rounds ?? 3;
-      const low = 5 * Math.floor(rounds * lowSecondsPerRound / 5);
+      const low = Math.max(10, 5 * Math.floor(rounds * lowSecondsPerRound / 5));
       const high = 5 * Math.ceil(rounds * highSecondsPerRound / 5);
       return `Asking the model. It is reading the filings. ${seconds} ${unit} so far. `
         + `With ${rounds} ${rounds === 1 ? 'round' : 'rounds'} this usually takes ${low} to ${high} seconds.`;
