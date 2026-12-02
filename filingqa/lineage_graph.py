@@ -18,27 +18,45 @@ _LINEAGE_HEADER = [
     "inputs", "question_id", "document_sha256", "fetched_at", "extraction_sha256",
     "setup_fingerprint",
 ]
+_CSV_FIELD_LIMIT = 2 * 1024 * 1024
+_CSV_LOCK = Lock()
 
 
 def rows_from_csv(text: str) -> list[dict]:
     reader = csv.reader(io.StringIO(text, newline=""))
-    if next(reader, None) != _LINEAGE_HEADER:
-        raise ValueError("the header is not the lineage header")
-
     rows = []
     citation_numbers = set()
-    for row_number, cells in enumerate(reader, start=2):
-        if len(rows) == 500:
-            raise ValueError("more than 500 rows")
-        if len(cells) != len(_LINEAGE_HEADER):
-            raise ValueError(f"row {row_number} does not have 40 cells")
-        number = cells[0]
-        if not re.fullmatch(r"[1-9][0-9]{0,5}", number):
-            raise ValueError(f"row {row_number} has no citation number")
-        if number in citation_numbers:
-            raise ValueError(f"citation number {number} is repeated")
-        citation_numbers.add(number)
-        rows.append(dict(zip(_LINEAGE_HEADER, cells)))
+    row_number = 1
+    # The CSV limit is shared by readers, so serialize lineage parses while raising it.
+    with _CSV_LOCK:
+        previous_limit = csv.field_size_limit()
+        csv.field_size_limit(max(previous_limit, _CSV_FIELD_LIMIT))
+        try:
+            if next(reader, None) != _LINEAGE_HEADER:
+                raise ValueError("the header is not the lineage header")
+
+            row_number = 2
+            for cells in reader:
+                if len(rows) == 500:
+                    raise ValueError("more than 500 rows")
+                if len(cells) != len(_LINEAGE_HEADER):
+                    raise ValueError(f"row {row_number} does not have 40 cells")
+                number = cells[0]
+                if not re.fullmatch(r"[1-9][0-9]{0,5}", number):
+                    raise ValueError(f"row {row_number} has no citation number")
+                if number in citation_numbers:
+                    raise ValueError(f"citation number {number} is repeated")
+                citation_numbers.add(number)
+                rows.append(dict(zip(_LINEAGE_HEADER, cells)))
+                row_number += 1
+        except csv.Error as exc:
+            if row_number == 1:
+                raise ValueError("the header is not the lineage header") from exc
+            if len(rows) == 500:
+                raise ValueError("more than 500 rows") from exc
+            raise ValueError(f"row {row_number} does not have 40 cells") from exc
+        finally:
+            csv.field_size_limit(previous_limit)
     return rows
 
 
