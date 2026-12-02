@@ -275,12 +275,16 @@ export function renderUnavailable(record) {
   const rows = unavailableRows(record);
   if (rows.length === 0) return "";
 
+  return '<section><h2>Not available, and why</h2>' + unavailableTable(rows) + '</section>';
+}
+
+function unavailableTable(rows) {
   const body = rows.map(({ company, metric, period, why, call }) =>
     `<tr><td>${escape(company)}</td><td>${escape(metric)}</td><td>${escape(period)}</td>`
     + `<td>${escape(why)}</td><td>${escape(call)}</td></tr>`).join("");
-  return '<section><h2>Not available, and why</h2><table><thead><tr>'
+  return '<table><thead><tr>'
     + '<th>Company</th><th>Metric</th><th>Period</th><th>Why</th><th>Call</th></tr></thead>'
-    + `<tbody>${body}</tbody></table></section>`;
+    + `<tbody>${body}</tbody></table>`;
 }
 
 export function renderSources(record) {
@@ -586,17 +590,33 @@ function renderUsage(tokens) {
 }
 
 function renderAnswer(record, cited) {
+  const workflow = record.workflow !== null && typeof record.workflow === "object" && !Array.isArray(record.workflow)
+    ? record.workflow : null;
+  const companies = [];
+  const groups = Object.create(null);
+  for (const { rendered: { company } } of cited) {
+    if (company && !Object.hasOwn(groups, company)) {
+      companies.push(company);
+      groups[company] = [];
+    }
+  }
+  const grouped = workflow !== null || companies.length >= 2;
+  const across = [];
   let next = 0;
-  return record.sections.map(({ kind, blocks }) => {
+  const sections = record.sections.map(({ kind, blocks }) => {
     const claims = blocks.map(({ parts }) => {
       let content = "";
       let paragraph = "";
+      const claimCompanies = [];
       for (const part of parts) {
         if (part.ref === undefined) {
           paragraph += escape(part.text);
           continue;
         }
         const { n, rendered } = cited[next++];
+        if (grouped && rendered.company && !claimCompanies.includes(rendered.company)) {
+          claimCompanies.push(rendered.company);
+        }
         const link = `<sup><a href="#L${n}">[${n}]</a></sup>`;
         if (rendered.kind === "fact") {
           paragraph += renderFact(rendered) + link;
@@ -609,11 +629,41 @@ function renderAnswer(record, cited) {
         }
       }
       if (paragraph) content += `<p>${paragraph}</p>`;
-      return `<div class="claim">${content}</div>`;
+      const claim = `<div class="claim">${content}</div>`;
+      if (grouped && kind !== "summary") {
+        const group = claimCompanies.length === 1 ? groups[claimCompanies[0]] : across;
+        group.push(claim);
+        return "";
+      }
+      return claim;
     }).join("");
+    if (grouped && kind !== "summary") return "";
     const title = Object.hasOwn(sectionHeadings, kind) ? sectionHeadings[kind] : "Answer";
     return `<section><h2>${title}</h2>${claims}</section>`;
   }).join("");
+  if (!grouped) return sections;
+
+  const claimless = (workflow?.scope?.tickers ?? []).filter((ticker) => !Object.hasOwn(groups, ticker));
+  const unavailable = claimless.length ? unavailableRows(record) : [];
+  const companySections = companies.concat(claimless).map((ticker) => {
+    const name = record.resolution?.companies?.find((company) => company.ticker === ticker)?.name;
+    const title = name ? `${name} (${ticker})` : ticker;
+    const claims = groups[ticker];
+    let content = claims ? claims.join("") : "<p>Nothing in the filings searched answered this.</p>";
+    if (!claims) {
+      const gaps = record.not_found.filter(({ subject, reason, need }) =>
+        subject === ticker && reason === "no evidence served" && need != null);
+      const rows = unavailable.filter(({ company }) => company === ticker);
+      if (gaps.length) {
+        content += `<ul>${gaps.map(({ need }) =>
+          `<li>${notFoundWordings["no evidence served"]} ${escape(need)}</li>`).join("")}</ul>`;
+      }
+      if (rows.length) content += unavailableTable(rows);
+    }
+    return `<section><h2>${escape(title)}</h2>${content}</section>`;
+  });
+  if (across.length) companySections.push(`<section><h2>Across companies</h2>${across.join("")}</section>`);
+  return sections + companySections.join("");
 }
 
 export function renderBody(record) {
