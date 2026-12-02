@@ -1,234 +1,233 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="980" viewBox="0 0 1600 980" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1682" viewBox="0 0 2000 1682" font-family="Helvetica, Arial, sans-serif">
   <title>sec-filings-rag architecture: build the store, serve evidence, answer one question</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/>
     </marker>
   </defs>
-
-  <rect x="0" y="0" width="1600" height="980" fill="#FAFAF7"/>
-
-  <!-- Title and legend -->
-  <text x="40" y="42" font-size="24" font-weight="bold" fill="#1F2933">sec-filings-rag: how a question becomes a checked report</text>
-  <rect x="1150" y="22" width="26" height="20" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
-  <text x="1186" y="38" font-size="15" fill="#3E4C59">code</text>
-  <rect x="1250" y="22" width="26" height="20" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
-  <text x="1286" y="38" font-size="15" fill="#3E4C59">model call (outside service)</text>
-
-  <!-- Bands -->
-  <rect x="20" y="62" width="1560" height="218" rx="8" fill="#EEF2F6"/>
-  <text x="40" y="88" font-size="16" font-weight="bold" fill="#52606D">1  BUILD THE STORE, ONCE (scripts/, filingqa load, filingqa index)</text>
-  <rect x="20" y="296" width="1560" height="252" rx="8" fill="#F2EFE9"/>
-  <text x="40" y="322" font-size="16" font-weight="bold" fill="#52606D">2  SERVE EVIDENCE (filingqa serve-mcp)</text>
-  <rect x="20" y="560" width="1560" height="400" rx="8" fill="#EDF3EE"/>
-  <text x="40" y="586" font-size="16" font-weight="bold" fill="#52606D">3  ANSWER ONE QUESTION (filingqa ask, or the page)</text>
-
-  <g fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5">
-    <!-- band 1 -->
-    <rect x="40" y="104" width="232" height="140" rx="6"/>
-    <rect x="362" y="104" width="232" height="140" rx="6"/>
-    <rect x="684" y="104" width="232" height="140" rx="6"/>
-    <rect x="1006" y="104" width="232" height="140" rx="6"/>
-    <rect x="1328" y="104" width="232" height="140" rx="6"/>
-    <!-- band 2 -->
-    <rect x="40" y="340" width="380" height="160" rx="6"/>
-    <rect x="560" y="340" width="520" height="160" rx="6"/>
-    <rect x="1220" y="340" width="340" height="160" rx="6"/>
-    <!-- band 3, code -->
-    <rect x="40" y="600" width="200" height="130" rx="6"/>
-    <rect x="40" y="770" width="200" height="100" rx="6"/>
-    <rect x="300" y="600" width="480" height="196" rx="6"/>
-    <rect x="1210" y="600" width="350" height="196" rx="6"/>
-    <rect x="1210" y="840" width="350" height="100" rx="6"/>
-    <rect x="850" y="840" width="290" height="100" rx="6"/>
-  </g>
-  <g fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5">
-    <rect x="300" y="840" width="480" height="100" rx="6"/>
-    <rect x="850" y="620" width="290" height="150" rx="6"/>
-  </g>
-
-  <!-- Box text: titles -->
-  <g font-size="18" font-weight="bold" fill="#1F2933">
-    <text x="56" y="134">Fetch</text>
-    <text x="378" y="134">Extract</text>
-    <text x="700" y="134">Check</text>
-    <text x="1022" y="134">Store (SQLite, 13 GB)</text>
-    <text x="1344" y="134">Vector index (1.9 GB)</text>
-
-    <text x="56" y="630">Company table</text>
-    <text x="56" y="370">Metrics layer, label check</text>
-    <text x="576" y="370">Tool server (MCP over HTTP)</text>
-    <text x="1236" y="370">Ledger (SQLite)</text>
-
-    <text x="56" y="800">Question</text>
-    <text x="316" y="630">Workflow, run by code</text>
-    <text x="1226" y="630">Answer checks</text>
-    <text x="1226" y="870">Answer record (JSON)</text>
-    <text x="866" y="870">Report page (web/)</text>
-    <text x="316" y="870">Helper model: Claude Opus 5.5</text>
-    <text x="866" y="650">Answering model</text>
-  </g>
-
-  <!-- Box text: details -->
-  <g font-size="15" fill="#3E4C59">
-    <text x="56" y="160" font-family="Menlo, monospace" font-size="14">fetch_filings.py</text>
-    <text x="56" y="184">10-K and 10-Q pages</text>
-    <text x="56" y="206">from sec.gov, kept with</text>
-    <text x="56" y="228">their SHA-256</text>
-
-    <text x="378" y="160" font-family="Menlo, monospace" font-size="14">extract_filing.py</text>
-    <text x="378" y="184">prose, every table cell</text>
-    <text x="378" y="206">in page order, tagged</text>
-    <text x="378" y="228">(XBRL) figures</text>
-
-    <text x="700" y="160" font-family="Menlo, monospace" font-size="14">check_extraction.py</text>
-    <text x="700" y="184">independent page reader;</text>
-    <text x="700" y="206">readings pinned by</text>
-    <text x="700" y="228">digest in audit/</text>
-
-    <text x="1022" y="160" font-family="Menlo, monospace" font-size="14">filingqa load</text>
-    <text x="1022" y="184">4,507 filings, 228 cos.</text>
-    <text x="1022" y="206">passages, cells, facts,</text>
-    <text x="1022" y="228">units, as reported</text>
-
-    <text x="1344" y="160" font-family="Menlo, monospace" font-size="14">filingqa index</text>
-    <text x="1344" y="184">voyage-4-large,</text>
-    <text x="1344" y="206">1,024 dimensions,</text>
-    <text x="1344" y="228">919,557 passages</text>
-
-    <text x="56" y="656">names, tickers, share</text>
-    <text x="56" y="678">classes, sectors:</text>
-    <text x="56" y="700">which companies a</text>
-    <text x="56" y="722">question is about</text>
-
-    <text x="56" y="396">12 tagged metrics, 5 computed</text>
-    <text x="56" y="418">by code from them</text>
-    <text x="56" y="440">a figure whose printed label</text>
-    <text x="56" y="462">does not mean the metric is</text>
-    <text x="56" y="484">withheld, with the reason</text>
-
-    <text x="576" y="396">bearer token + a key per question</text>
-    <text x="576" y="418" font-family="Menlo, monospace" font-size="14">search_text  get_facts  select_evidence</text>
-    <text x="576" y="440">results capped; every evidence item</text>
-    <text x="576" y="462">carries a handle (F-, S-, C-)</text>
-    <text x="576" y="484">call and character budget per question</text>
-
-    <text x="1236" y="396">one row per call: arguments,</text>
-    <text x="1236" y="418">payload SHA-256, handles,</text>
-    <text x="1236" y="440">store and index fingerprints</text>
-    <text x="1236" y="462">committed before the result</text>
-    <text x="1236" y="484">is sent</text>
-
-    <text x="56" y="826">from the page</text>
-    <text x="56" y="848">or the command line</text>
-
-    <text x="1226" y="656">receipt: tool outputs match the</text>
-    <text x="1226" y="678">ledger by call id and digest</text>
-    <text x="1226" y="700">every handle cited was served</text>
-    <text x="1226" y="722">no typed digit, number word or</text>
-    <text x="1226" y="744">quote mark: claim rejected</text>
-    <text x="1226" y="766">figures and labels from the store</text>
-
-    <text x="1226" y="896">reply, checks, ledger, labels,</text>
-    <text x="1226" y="918">setup fingerprint, workflow rounds</text>
-
-    <text x="866" y="896">citations, sec.gov links,</text>
-    <text x="866" y="918">lineage table, CSV and graph</text>
-
-    <text x="316" y="896">needs, judge, enough: closed JSON schema;</text>
-    <text x="316" y="918">steers code only, never shown or cited</text>
-
-    <text x="866" y="676">one request per question</text>
-    <text x="866" y="698" font-family="Menlo, monospace" font-size="14">gpt-6.2-sol</text>
-    <text x="866" y="722">writes prose and handles;</text>
-    <text x="866" y="744">types no figure or quote</text>
-  </g>
-
-  <!-- Workflow step chips -->
-  <g font-size="15" text-anchor="middle">
-    <g fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.2">
-      <rect x="316" y="646" width="102" height="30" rx="15"/>
-      <rect x="538" y="646" width="102" height="30" rx="15"/>
-      <rect x="430" y="688" width="102" height="30" rx="15"/>
-      <rect x="538" y="688" width="102" height="30" rx="15"/>
-    </g>
-    <g fill="#FDF3E7" stroke="#B5651D" stroke-width="1.2">
-      <rect x="430" y="646" width="102" height="30" rx="15"/>
-      <rect x="652" y="646" width="102" height="30" rx="15"/>
-      <rect x="316" y="688" width="102" height="30" rx="15"/>
-      <rect x="652" y="688" width="102" height="30" rx="15"/>
-    </g>
-    <g fill="#1F2933">
-      <text x="367" y="666">1 resolve</text>
-      <text x="481" y="666">2 needs</text>
-      <text x="589" y="666">3 gather</text>
-      <text x="703" y="666">4 judge</text>
-      <text x="367" y="708">5 enough</text>
-      <text x="481" y="708">6 loop</text>
-      <text x="589" y="708">7 select</text>
-      <text x="703" y="708">8 answer</text>
-    </g>
-  </g>
-  <g font-size="15" fill="#3E4C59">
-    <text x="316" y="746">bounds: 2 rounds, 8 companies, $0.75, 60 s</text>
-    <text x="316" y="768">no helper model: code stands in for 2, 4, 5</text>
-  </g>
-
-  <!-- Arrows -->
-  <g stroke="#52606D" stroke-width="2" fill="none" marker-end="url(#arrow)">
-    <line x1="272" y1="174" x2="358" y2="174"/>
-    <line x1="594" y1="174" x2="680" y2="174"/>
-    <line x1="916" y1="174" x2="1002" y2="174"/>
-    <line x1="1238" y1="174" x2="1324" y2="174"/>
-
-    <line x1="1050" y1="244" x2="1050" y2="336"/>
-    <line x1="1400" y1="244" x2="1070" y2="336"/>
-
-    <line x1="1080" y1="420" x2="1216" y2="420"/>
-    <line x1="560" y1="420" x2="424" y2="420" marker-start="url(#arrow)"/>
-
-    <line x1="240" y1="665" x2="296" y2="665"/>
-    <line x1="240" y1="785" x2="296" y2="785"/>
-
-    <line x1="640" y1="600" x2="640" y2="504"/>
-    <line x1="690" y1="500" x2="690" y2="596"/>
-
-    <line x1="420" y1="796" x2="420" y2="836" marker-start="url(#arrow)"/>
-    <line x1="780" y1="695" x2="846" y2="695"/>
-    <line x1="1140" y1="695" x2="1206" y2="695"/>
-    <line x1="1390" y1="500" x2="1390" y2="596"/>
-    <line x1="1385" y1="796" x2="1385" y2="836"/>
-    <line x1="1210" y1="890" x2="1144" y2="890"/>
-  </g>
-
-  <!-- Arrow labels -->
-  <g font-size="14" fill="#323F4B" paint-order="stroke" stroke-width="5" stroke-linejoin="round">
-    <g stroke="#EEF2F6">
-      <text x="315" y="164" text-anchor="middle">raw bytes</text>
-      <text x="637" y="164" text-anchor="middle">extraction</text>
-      <text x="959" y="164" text-anchor="middle">passed</text>
-      <text x="959" y="196" text-anchor="middle">runs only</text>
-      <text x="1281" y="164" text-anchor="middle">passages</text>
-    </g>
-    <g stroke="#F2EFE9">
-      <text x="1040" y="322" text-anchor="end">passages, cells, facts</text>
-      <text x="1186" y="314">nearest passages</text>
-      <text x="1150" y="412" text-anchor="middle">every call</text>
-      <text x="492" y="412" text-anchor="middle">get_facts</text>
-      <text x="492" y="442" text-anchor="middle">value, or</text>
-      <text x="492" y="460" text-anchor="middle">a reason</text>
-      <text x="704" y="522">calls, with the question's key</text>
-      <text x="704" y="540">payloads with handles</text>
-      <text x="1402" y="530">what was served</text>
-    </g>
-    <g stroke="#EDF3EE">
-      <text x="268" y="655" text-anchor="middle">tickers</text>
-      <text x="268" y="775" text-anchor="middle">ask</text>
-      <text x="432" y="822">candidates; grades and verdicts back</text>
-      <text x="813" y="685" text-anchor="middle">evidence</text>
-      <text x="1175" y="685" text-anchor="middle">reply</text>
-      <text x="1395" y="822">claims kept and rejected</text>
-      <text x="1177" y="880" text-anchor="middle">record</text>
-    </g>
-  </g>
+  <rect x="0" y="0" width="2000" height="1682" fill="#FAFAF7"/>
+  <text x="40" y="44" font-size="26" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec-filings-rag: how a question becomes a checked report</text>
+  <rect x="1480" y="24" width="26" height="20" rx="2" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1516" y="40" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">code</text>
+  <rect x="1580" y="24" width="26" height="20" rx="2" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="1616" y="40" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">model call (outside service)</text>
+  <text x="40" y="70" font-size="15" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Column lists and JSON shapes: data-schemas.svg (SQLite tables, index file) and json-schemas.svg (tool inputs and outputs, model replies, record, resources).</text>
+  <rect x="20" y="90" width="1960" height="551" rx="8" fill="#EEF2F6"/>
+  <rect x="40" y="138" width="320" height="210" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="174" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Fetch</text>
+  <text x="56" y="198" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scripts/fetch_filings.py</text>
+  <text x="56" y="219" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">10-K and 10-Q pages from</text>
+  <text x="56" y="240" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">sec.gov, kept gzip-compressed</text>
+  <text x="56" y="261" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">with their SHA-256</text>
+  <rect x="440" y="138" width="320" height="210" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="456" y="174" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Extract</text>
+  <text x="456" y="198" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scripts/extract_filing.py</text>
+  <text x="456" y="219" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">prose blocks, every table row</text>
+  <text x="456" y="240" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">and cell in page order with</text>
+  <text x="456" y="261" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">spans, tagged (XBRL) figures</text>
+  <text x="456" y="282" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">with contexts and units</text>
+  <rect x="840" y="138" width="320" height="210" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="856" y="174" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Check</text>
+  <text x="856" y="198" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">scripts/check_extraction.py</text>
+  <text x="856" y="219" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">an independent page reader;</text>
+  <text x="856" y="240" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">readings pinned by digest in</text>
+  <text x="856" y="260" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">audit/page_readings.jsonl</text>
+  <text x="856" y="281" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4,507 of 4,507 filings pass</text>
+  <rect x="1240" y="138" width="320" height="210" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1256" y="174" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Store  (SQLite, 13 GB)</text>
+  <text x="1256" y="198" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filingqa load, read-only after</text>
+  <text x="1256" y="219" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">4,507 filings, 228 companies</text>
+  <text x="1256" y="239" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filing block row cell</text>
+  <text x="1256" y="259" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">figure unit fact fact_figure</text>
+  <text x="1256" y="279" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">passage passage_fts(FTS5)</text>
+  <text x="1256" y="299" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">company meta</text>
+  <rect x="1640" y="138" width="320" height="210" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1656" y="174" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Vector index  (file, 1.9 GB)</text>
+  <text x="1656" y="198" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filingqa index</text>
+  <text x="1656" y="219" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">voyage-4-large, 1,024 dims,</text>
+  <text x="1656" y="240" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">919,557 passage vectors;</text>
+  <text x="1656" y="261" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">per vector only passage_id</text>
+  <text x="1656" y="282" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">and accession: no text; tied</text>
+  <text x="1656" y="303" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">to one store fingerprint</text>
+  <line x1="362" y1="243" x2="438" y2="243" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="400" y="233" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">raw bytes</text>
+  <line x1="762" y1="243" x2="838" y2="243" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="800" y="233" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">extraction</text>
+  <line x1="1162" y1="243" x2="1238" y2="243" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1200" y="233" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">passed run</text>
+  <line x1="1562" y1="243" x2="1638" y2="243" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1600" y="233" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">passages</text>
+  <rect x="40" y="388" width="340" height="233" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="424" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Catalog  (SQLite, build time)</text>
+  <text x="56" y="448" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">data/catalog.sqlite</text>
+  <text x="56" y="468" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">companies classifications</text>
+  <text x="56" y="488" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filings documents sections</text>
+  <text x="56" y="508" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">filing_relations</text>
+  <text x="56" y="528" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">company_relations</text>
+  <text x="56" y="548" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">oec_filings oec_reconciliation</text>
+  <text x="56" y="567" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">views: company_classes, filing_origin</text>
+  <text x="56" y="586" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">load reads company and filing rows;</text>
+  <text x="56" y="605" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">build_companies.py makes the company table</text>
+  <line x1="200" y1="350" x2="200" y2="386" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="210" y="374" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">documents, SHA-256</text>
+  <rect x="440" y="388" width="720" height="220" rx="6" fill="#FFFDF5" stroke="#52606D" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="456" y="424" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Why a store and an index</text>
+  <text x="456" y="449" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">The index finds passages by meaning; the store holds what is served and cited.</text>
+  <text x="456" y="470" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Index: a question in other words than the filing&#x27;s finds the gold passage in the</text>
+  <text x="456" y="491" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">top 5 for 62 of 68 (keyword search on the store&#x27;s FTS5 table: 9 of 68).</text>
+  <text x="456" y="512" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Store: exact passage text, every table cell and tagged figure, read for every</text>
+  <text x="456" y="533" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">payload, label check and citation; checked against each page (4,507 of 4,507).</text>
+  <text x="456" y="554" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Index alone has no text to serve; store alone misses reworded questions.</text>
+  <text x="456" y="573" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Gold set of 68 passages x 3 questions, 50 companies (chunking-log E8, D95);</text>
+  <text x="456" y="592" font-size="13" font-weight="normal" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">whole corpus, built code: 62 of 68 (build-log). Extraction: D75, D76. Not part of this repo.</text>
+  <text x="40" y="118" font-size="17" font-weight="bold" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">1  BUILD THE STORE, ONCE  (scripts/, filingqa load, filingqa index)</text>
+  <rect x="20" y="661" width="1960" height="471" rx="8" fill="#F2EFE9"/>
+  <rect x="40" y="727" width="510" height="385" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="763" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Metrics layer and label check</text>
+  <text x="56" y="787" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">resources/metrics.json, facts.py, calc.py, meaning.py</text>
+  <text x="56" y="808" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">12 tagged: read from the filing&#x27;s XBRL facts</text>
+  <text x="56" y="829" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">revenue  net_income  operating_income</text>
+  <text x="56" y="849" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">operating_cash_flow  capex  income_tax</text>
+  <text x="56" y="869" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">depreciation_amortization  interest_expense</text>
+  <text x="56" y="889" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">stock_compensation  cash  total_assets  equity</text>
+  <text x="56" y="910" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">5 computed by code, exact decimals, one filing</text>
+  <text x="56" y="931" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ebitda = operating_income + D&amp;A</text>
+  <text x="56" y="951" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">ebitda_margin = (operating_income + D&amp;A)/revenue</text>
+  <text x="56" y="971" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">operating_margin = operating_income / revenue</text>
+  <text x="56" y="991" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">free_cash_flow = operating_cash_flow - capex</text>
+  <text x="56" y="1011" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">revenue_growth = (this year - prior) / prior</text>
+  <text x="56" y="1032" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">A figure is withheld, with the reason, when</text>
+  <text x="56" y="1054" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">its printed row label fails the metric&#x27;s rule, it is</text>
+  <text x="56" y="1075" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">outside its statement, or: no tag found, conflict,</text>
+  <text x="56" y="1096" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">wrong sign, wrong unit, inputs missing</text>
+  <rect x="640" y="727" width="700" height="346" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="656" y="763" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Tool server  (MCP over HTTP, filingqa serve-mcp)</text>
+  <text x="656" y="788" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">bearer token on every message + a key per question (300 s)</text>
+  <text x="656" y="810" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">search_text(query, tickers?, k?, chars?)</text>
+  <text x="656" y="830" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">-&gt; S- excerpts: index gives the nearest passage ids</text>
+  <text x="656" y="850" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">   in scope; store gives text, filing, date; repeats</text>
+  <text x="656" y="870" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">   folded, company names dropped, period preferred</text>
+  <text x="656" y="892" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">get_facts(tickers, metric, span, period_end?)</text>
+  <text x="656" y="912" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">-&gt; F- reported or C- computed figures, or a status</text>
+  <text x="656" y="932" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">   saying why there is none (via metrics layer)</text>
+  <text x="656" y="954" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">select_evidence(handles: 1 to 6)</text>
+  <text x="656" y="974" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">-&gt; exact copies of S- items already served to</text>
+  <text x="656" y="994" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">   this question, read back from the ledger</text>
+  <text x="656" y="1015" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Result: {v, call_id, tool, items, left_out, note?}. Arguments</text>
+  <text x="656" y="1036" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">validated; no tool takes SQL, a path or a URL; results capped,</text>
+  <text x="656" y="1057" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">handles minted after the cap; calls and characters budgeted</text>
+  <rect x="1420" y="727" width="540" height="347" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1436" y="763" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Ledger  (SQLite, ledger.sqlite)</text>
+  <text x="1436" y="788" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">written before each result is sent</text>
+  <text x="1436" y="810" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">calls  one row per tool call</text>
+  <text x="1436" y="830" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">call_id question_id sequence tool</text>
+  <text x="1436" y="850" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">arguments allowance disposition</text>
+  <text x="1436" y="870" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">payload_sha256 handles store_sha256</text>
+  <text x="1436" y="890" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">index_sha256 server_setup admitted recorded</text>
+  <text x="1436" y="912" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">questions  one row per question key</text>
+  <text x="1436" y="932" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question_id key_hash scope max_calls</text>
+  <text x="1436" y="952" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">max_chars per_call quota expires_at closed_at</text>
+  <text x="1436" y="974" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">payloads</text>
+  <text x="1436" y="994" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">payload_sha256 payload  (the JSON sent)</text>
+  <text x="1436" y="1016" font-size="15" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">submissions  spent_questions  late_call</text>
+  <text x="1436" y="1037" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">answer requests, keys used up, calls refused</text>
+  <text x="1436" y="1058" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">after the question closed</text>
+  <text x="40" y="689" font-size="17" font-weight="bold" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">2  SERVE EVIDENCE  (filingqa serve-mcp)</text>
+  <path d="M1360,350 L1360,677 L1200,677 L1200,725" fill="none" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M1800,350 L1800,701 L1260,701 L1260,725" fill="none" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1370" y="374" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">text, cells, facts</text>
+  <text x="1810" y="374" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">nearest passage ids</text>
+  <line x1="552" y1="787" x2="638" y2="787" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="595" y="777" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">get_facts</text>
+  <line x1="1342" y1="787" x2="1418" y2="787" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1380" y="777" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">every call</text>
+  <rect x="20" y="1152" width="1960" height="510" rx="8" fill="#EDF3EE"/>
+  <rect x="40" y="1212" width="230" height="150" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="1248" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Company table</text>
+  <text x="56" y="1272" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">companies.json</text>
+  <text x="56" y="1292" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">company_aliases.json</text>
+  <text x="56" y="1313" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">names, tickers, share</text>
+  <text x="56" y="1334" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">classes, sectors</text>
+  <rect x="40" y="1412" width="230" height="100" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="56" y="1448" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Question</text>
+  <text x="56" y="1473" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">from the page</text>
+  <text x="56" y="1494" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">or the command line</text>
+  <rect x="330" y="1212" width="560" height="240" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="346" y="1248" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Workflow, run by code</text>
+  <text x="346" y="1273" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start"></text>
+  <text x="346" y="1294" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start"></text>
+  <text x="346" y="1315" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start"></text>
+  <text x="346" y="1336" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start"></text>
+  <text x="346" y="1357" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">bounds: 2 rounds, 8 companies, 20 candidates a company,</text>
+  <text x="346" y="1378" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">$0.75 helper spend, 60 s; up to 6 passages a company</text>
+  <text x="346" y="1398" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">retrieve_first.py, model_steps.py</text>
+  <rect x="348" y="1262" width="120" height="32" rx="16" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="408" y="1283" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">1 resolve</text>
+  <rect x="480" y="1262" width="120" height="32" rx="16" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="540" y="1283" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">2 needs</text>
+  <rect x="612" y="1262" width="120" height="32" rx="16" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="672" y="1283" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">3 gather</text>
+  <rect x="744" y="1262" width="120" height="32" rx="16" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="804" y="1283" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">4 judge</text>
+  <rect x="348" y="1306" width="120" height="32" rx="16" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="408" y="1327" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">5 enough</text>
+  <rect x="480" y="1306" width="120" height="32" rx="16" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="540" y="1327" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">6 loop</text>
+  <rect x="612" y="1306" width="120" height="32" rx="16" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="672" y="1327" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">7 select</text>
+  <rect x="744" y="1306" width="120" height="32" rx="16" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="804" y="1327" font-size="15" font-weight="normal" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">8 answer</text>
+  <rect x="330" y="1502" width="560" height="140" rx="6" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="346" y="1538" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Helper model: Claude Opus 5.5</text>
+  <text x="346" y="1563" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">needs, judge, enough: each reply fits a closed JSON schema;</text>
+  <text x="346" y="1584" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">steers code only, never shown or cited. On when</text>
+  <text x="346" y="1605" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ANTHROPIC_API_KEY is set, up to $20 a day; with --no-helpers</text>
+  <text x="346" y="1626" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">or no key, code stands in and the record says so</text>
+  <rect x="960" y="1212" width="330" height="180" rx="6" fill="#FDF3E7" stroke="#B5651D" stroke-width="1.5"/>
+  <text x="976" y="1248" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Answering model</text>
+  <text x="976" y="1273" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">one request per question</text>
+  <text x="976" y="1293" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">gpt-6.2-sol</text>
+  <text x="976" y="1314" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">no tools; fixed reply schema;</text>
+  <text x="976" y="1335" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">writes prose and handles,</text>
+  <text x="976" y="1356" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">types no figure or quote</text>
+  <rect x="1360" y="1212" width="600" height="200" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1376" y="1248" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Answer checks</text>
+  <text x="1376" y="1272" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">receipt.py, check.py</text>
+  <text x="1376" y="1293" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">receipt: each tool output the provider lists matches its</text>
+  <text x="1376" y="1314" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ledger row by call_id and payload SHA-256</text>
+  <text x="1376" y="1335" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">every handle cited was served to this question</text>
+  <text x="1376" y="1356" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">a claim with a digit, number word or quote mark is</text>
+  <text x="1376" y="1377" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">rejected whole; figures and labels filled from the store</text>
+  <rect x="1360" y="1462" width="600" height="136" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="1376" y="1498" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Answer record  (JSON, one file per question)</text>
+  <text x="1376" y="1522" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">question status outcome scope resolution</text>
+  <text x="1376" y="1542" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">workflow ledger reply sections rejected</text>
+  <text x="1376" y="1562" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">not_found unavailable tokens</text>
+  <text x="1376" y="1582" font-size="14" font-weight="normal" fill="#1F2933" font-family="Menlo, Consolas, monospace" text-anchor="start">provenance: setup fingerprint, sources</text>
+  <rect x="960" y="1462" width="330" height="140" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
+  <text x="976" y="1498" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Report page  (web/)</text>
+  <text x="976" y="1523" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">rendered from the record</text>
+  <text x="976" y="1544" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">alone: citations, sec.gov</text>
+  <text x="976" y="1565" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">links, lineage table, CSV</text>
+  <text x="976" y="1586" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">and graph</text>
+  <text x="40" y="1180" font-size="17" font-weight="bold" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">3  ANSWER ONE QUESTION  (filingqa ask, or the page)</text>
+  <line x1="272" y1="1287" x2="328" y2="1287" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="300" y="1277" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">tickers</text>
+  <line x1="272" y1="1462" x2="328" y2="1412" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="296" y="1452" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">ask</text>
+  <line x1="470" y1="1454" x2="470" y2="1500" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="482" y="1482" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">candidates and needs; grades and verdicts back</text>
+  <line x1="892" y1="1302" x2="958" y2="1302" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="925" y="1292" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">evidence</text>
+  <line x1="1292" y1="1302" x2="1358" y2="1302" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1325" y="1292" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">reply</text>
+  <line x1="1660" y1="1414" x2="1660" y2="1460" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1672" y="1442" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">claims kept and rejected</text>
+  <line x1="1358" y1="1512" x2="1292" y2="1512" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1325" y="1502" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="middle">record</text>
+  <line x1="700" y1="1075" x2="700" y2="1210" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="780" y1="1210" x2="780" y2="1075" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="792" y="1202" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">calls with the question key; payloads with handles</text>
+  <line x1="1680" y1="1076" x2="1680" y2="1210" stroke="#52606D" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="1692" y="1202" font-size="14" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">what was served</text>
 </svg>
