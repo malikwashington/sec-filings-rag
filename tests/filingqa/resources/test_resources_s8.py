@@ -234,12 +234,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.rubric("judge-1")["text"], JUDGE_TEXT)
         self.assertEqual(self.rubric("enough-1")["text"], ENOUGH_TEXT)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_defaults_and_bounds(self):
         """DELIBERATE PIN on builds with WJ2. Compare the whole defaults object."""
         expected = {
             "effort": "low", "candidates": 20, "chars": 1200, "per_company": 6,
-            "bounds": {"rounds": 2, "companies": 8, "cost_usd": "0.75", "seconds": 60,
+            "bounds": {"rounds": 3, "companies": 8, "cost_usd": "5.00", "seconds": 90,
                        "needs_per_company": 4, "candidate_searches": 3},
         }
         defaults = load(self, "workflow.json")["defaults"]
