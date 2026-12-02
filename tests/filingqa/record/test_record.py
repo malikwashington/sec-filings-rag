@@ -183,7 +183,7 @@ class FactRenderingTests(RecordTestCase):
             built = self.build(db, reply, [entry])
             self.assertEqual(set(built), {
                 "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
-                "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
+                "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
                 "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
                 "unavailable", "provenance",
             })
