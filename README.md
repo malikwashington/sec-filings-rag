@@ -19,7 +19,7 @@ uv sync --frozen --no-install-project
 node --test tests/web/
 ```
 
-On `main` at `d2a1ab5`, 4,367 Python tests pass (2 skipped) in about 3.5 minutes, and 428 Node tests pass. No test needs the network beyond the loopback address, and none needs the filings or a key.
+On `main` at `99518af`, 4,453 Python tests pass (2 skipped) in about 4 minutes, and 441 Node tests pass. No test needs the network beyond the loopback address, and none needs the filings or a key.
 
 ## Try it without the data
 
@@ -87,12 +87,13 @@ Ask a question from a second shell that has the same keys and token:
 
 The command prints one JSON line with the question id, status, outcome and the path of the record. You do not pass a company list: the workflow finds the companies from the question.
 
-Started this way, the helper steps (needs, relevance, sufficiency) run as code fallbacks, and the report shows each round as "not judged". To run them on the helper model, start the same command through `cli.main` with the Anthropic client:
+In workflow mode the helper steps (needs, relevance, sufficiency) run on the helper model whenever `ANTHROPIC_API_KEY` is set. They run as code fallbacks instead, and the report says why in one line ("helper steps ran in code: ..."), when:
 
-```sh
-.venv/bin/python -c 'import sys; from filingqa import cli, anthropic_client; sys.exit(cli.main(sys.argv[1:], helper_call=anthropic_client.call))' \
-  ask --mode workflow ...same arguments as above...
-```
+- `--no-helpers` is given;
+- `ANTHROPIC_API_KEY` is missing or empty (the command also prints a warning);
+- the helper spend already recorded today in the `--records` folder has reached `--helper-daily-limit`, which defaults to $20. Today is the machine's local date. The limit is checked before each question, so the question that crosses it still runs with the helpers.
+
+With the fallbacks, each round shows as "not judged". `serve-page` takes the same two options.
 
 To ask from a browser, start the page:
 
@@ -107,7 +108,7 @@ There are two other modes. `--mode retrieve` runs a fixed plan of searches in co
 
 ### What a run looked like
 
-These six questions ran on 2026-12-02 against `main` at `d2a1ab5`, in workflow mode with the helper model on. Each cost is the OpenAI answer plus the helper calls, estimated from logged tokens.
+These six questions ran on 2026-12-02 against `main` at `d2a1ab5`, in workflow mode with the helper model on. That was before the revenue ranking fix under Known limits, so the two sector rows used the old ranking. Each cost is the OpenAI answer plus the helper calls, estimated from logged tokens.
 
 | Question | Outcome | Companies | Rounds | Seconds (answer / whole) | Cost |
 |---|---|---|---|---|---|
@@ -137,23 +138,22 @@ Changes reach `main` only by pull request, and the first four checks must pass. 
 The architecture document covers each of these with its alternative. In short:
 
 - The answer is one model request. Before that request, code-run steps may call a model for three jobs: say what the question needs, grade passages for relevance, and judge whether enough was found. Their output steers code only and is never shown or cited. Each call is recorded with its rubric hash, its grades and its cost.
-- The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 2 rounds, 8 companies, $0.75 of helper spend and 60 seconds.
+- The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 2 rounds, 8 companies, $0.75 of helper spend and 60 seconds a question.
 - Citations are checked against the ledger of what the tool server served for this question, not against what exists in the store.
 - Computed figures (EBITDA, margins, growth, free cash flow) are defined in `filingqa/resources/metrics.json` and calculated by code. The model has no calculator tool.
-- If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". An audit of every annual report in the store found 301 of 12,080 annual figures withheld this way. A sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone.
+- If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". An audit of every annual report in the store found 301 of 12,080 annual figures withheld this way. A sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone. The audit ran before the two label fixes under Known limits and has not been run again.
 - Extraction was checked before anything was built on it. An independent page reader produced a reading of each filing, its digest is pinned per filing, and 4,507 of 4,507 filings pass.
 - Search uses `voyage-4-large` vectors, chosen on a gold set: for 62 of 68 paraphrased questions it ranked the gold passage in the top 5, against 46 for OpenAI `text-embedding-3-small`.
 
 ## Known limits
 
-- **"The largest N companies of a sector" is ranked wrongly.** When a sector has more companies than the bound, the workflow ranks them by revenue with one `get_facts` call. That tool keeps the first 10 items, sorted by ticker and then period (`filingqa/tools.py`, around line 279), so only the first few companies alphabetically get a revenue. In the runs above, PFE and MRK were left out of pharma and NVDA, QCOM and TXN out of semiconductors, yet the report says "the 8 largest by latest annual revenue". A fix is written and tested on a branch but not merged.
-- The helper model stays off unless the process starts with a helper client, as shown above. The page and the plain `filingqa` command run code fallbacks. A branch turns the helpers on by default when a key is present; it is not merged.
-- A misspelled company name in the answer's prose is not flagged.
-- The label check raises some false alarms: Monster's operating income, "net" capital expenditure lines and W. R. Berkley's "Stock incentive plans". It reads labels only, so a correct label on the wrong column passes. The audit left out quarterly figures and the computed metrics.
+- **The fix for "the largest N companies of a sector" has not been confirmed on a real run.** When a sector has more companies than the bound (8), the workflow now asks `get_facts` for each company's annual revenue in its own call and keeps the 8 with the highest latest value. A company with no revenue served, or whose latest revenue is more than two years older than the newest found, is ranked last and named in the report's company line ("no revenue found for: ..."). The tool-call budget grows by one call per sector member. Before this fix one `get_facts` call served only the first few companies alphabetically, which is why the pharma and semiconductor runs above left out PFE and MRK, and NVDA, QCOM and TXN. The fix is tested on fixtures only; those two questions have not been asked again.
+- A misspelled company name in a kept claim gets a note under the claim: `Spelling: "WORD" should read "EXPECTED".` It covers only the companies the question names, and only words of 6 or more letters within two edits of a word in one of their names. The claim is still kept. A misspelled sector company, or a short name, is not flagged.
+- The label check raises some false alarms. Two are fixed on `main`: Monster's operating income (a statement caption ending in "for the years ended ..." is now read as the statement title) and "Stock incentive plans" for stock compensation. "Net" capital expenditure lines stay refused on purpose. The check reads labels only, so a correct label on the wrong column passes. The audit left out quarterly figures and the computed metrics.
 - Model wording varies between runs. The Apple, Tesla and JPMorgan question has come back both answered and partial, with one claim rejected.
 - There is no segment revenue. A question about data center revenue, for example, gets a "Not available, and why" row for that metric.
 - There is no answer cache, so asking the same question twice costs twice.
 - Keyword and hybrid search take about 15 seconds a query on the whole corpus. Vector search is the default.
 - The page works but has had no design pass.
 - `verify-source` needs network access and `SEC_CONTACT`. It checks only records that carry the canonical source digests.
-- CI runs only the Node tests under `tests/web/report/` (338 of them). The page tests directly under `tests/web/` run locally with the command above.
+- CI runs only the Node tests under `tests/web/report/` (351 of them). The page tests directly under `tests/web/` run locally with the command above.
