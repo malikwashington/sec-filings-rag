@@ -38,7 +38,8 @@ LABEL = "Semiconductors"
 TOPIC = "office exposure"
 RETRY = "reserve changes"
 MISSING = "Not found in the filings searched (say so; do not fill these):"
-ROOT_KEYS = set("v settings needs scope rounds stopped selected unmet cost_usd seconds".split())
+# DELIBERATE PIN on builds with RF15. Checked on initial and completed traces.
+ROOT_KEYS = set("v settings needs scope rounds stopped stop selected unmet cost_usd seconds".split())
 RESOURCE = Path(rf.__file__).with_name("resources") / "workflow.json"
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 USAGE = {"input_tokens": 17, "output_tokens": 3, "total_tokens": 20}
@@ -316,42 +317,67 @@ class GatheringTests(WorkflowCase):
         self.assertCountEqual([e["ticker"] for e in self.trace["selected"]], kept)
 
     def test_theme_and_large_sector_candidate_search(self):
-        # W5 determines the request and ranking. TL9's public maximum is 20. Supply only
-        # the disputed 40/50-item retrieval behind MCP. Admission, serving, receipt and
-        # all subsequent searches and selections still use the question's own server.
-        from filingqa import tools
-        real_call = tools.call
-        ranked = [*TICKERS[:9], "WX", "YX", "WX"]
-        def candidate(db, scope, tool, arguments, call_id, *args, **kwargs):
-            if tool == "search_text" and arguments.get("k") in (40, 50):
-                items = [dict(kind="evidence", ticker=t, text="market theme", form="10-K", filed="2025-02-01",
-                              handle=f"S-0000000001-25-000001/{i}@0-12",
-                              accession="0000000001-25-000001", passage_id=f"P-{i:016x}") for i, t in enumerate(ranked)]
-                return {"items": items, "left_out": None}
-            return real_call(db, scope, tool, arguments, call_id, *args, **kwargs)
+        """DELIBERATE PIN with RF14–15. Scripted NEEDS phrases require S8 RF8."""
+        # Only this test needs discovery passages. Restore the shared class store
+        # after the real MCP server has served the three questions.
+        backup = Path(self.enterContext(tempfile.TemporaryDirectory())) / "store.sqlite"
+        shutil.copyfile(self.store_path, backup)
+        self.addCleanup(shutil.copyfile, backup, self.store_path)
+        with closing(sqlite3.connect(self.store_path)) as db, db:
+            for phrase, counts in [
+                ("market theme tariffs", {"ZX": 1, "YX": 3, "WX": 16, "VX": 2, "UX": 1, "TX": 1, "SX": 1, "RX": 5}),
+                ("import duties", {"VX": 1, "UX": 1, "TX": 1, "SX": 1, "RX": 5, "QX": 1}),
+            ]:
+                for ticker, count in counts.items():
+                    accession, = db.execute("SELECT accession FROM filing WHERE ticker = ?", (ticker,)).fetchone()
+                    first, = db.execute("SELECT MAX(ordinal) + 1 FROM block WHERE accession = ?",
+                                        (accession,)).fetchone()
+                    db.executemany("INSERT INTO block (accession, ordinal, kind, text) VALUES (?, ?, 'prose', ?)",
+                                   [(accession, first + n, f"{phrase} {n}") for n in range(count)])
+            search.build_passages(db)
 
-        for question, k, members, phrases, query in [
-            ("Who discusses tariffs?", 50, [], ["market theme"], "market theme"),
-            ("What are tariffs?", 50, [], [], "tariffs"),
-            ("What about fabricators?", 40, TICKERS[:9], ["market theme"], "market theme"),
+        first_hits = [("WX", 16, 5, 1), ("YX", 3, 2, 1), ("ZX", 1, 1, 1)]
+        second_hits = [("RX", 5, 26, 2), ("VX", 2, 21, 2), ("UX", 1, 23, 2),
+                       ("TX", 1, 24, 2), ("SX", 1, 25, 2)]
+        for question, members, phrases, query in [
+            ("Who discusses tariffs?", [], ["market theme", "import duties"], "market theme"),
+            ("What are tariffs?", [], [], "tariffs"),
+            ("What about fabricators?", TICKERS[:9], ["market theme"], "market theme"),
         ]:
-            with self.subTest(k=k), patch.object(tools, "call", candidate):
+            with self.subTest(question=question):
                 needs = [need(), need(2, kind="fact", metric="revenue", topic=None)]
                 response = self.workflow(question, [], Helpers(needs, phrases=phrases))
-                first, *rest = [e["arguments"] for e in self.calls("search_text")]
-                self.assertEqual((first["k"], first["chars"], first["query"]), (k, 300, query))
-                self.assertCountEqual(first.get("tickers") or [], members)
-                order = ["WX", "YX", "ZX", *TICKERS[3:9]]
-                self.assertEqual(self.trace["scope"]["tickers"], order[:8])
+                passes = [dict(query=query, k=20, chars=300)]
+                rows = first_hits
+                if members:
+                    passes[0]["tickers"] = sorted(members)
+                    passes.append(dict(query=query, k=20, chars=300, tickers=sorted(members[3:])))
+                    rows = first_hits + second_hits
+                elif len(phrases) == 2:
+                    passes.append(dict(query="import duties", k=20, chars=300))
+                    # Nine companies have hits. QX, at rank 30, misses the eight-company cut.
+                    rows = [first_hits[0], ("RX", 5, 25, 2), *first_hits[1:], ("VX", 1, 21, 2),
+                            ("UX", 1, 22, 2), ("TX", 1, 23, 2), ("SX", 1, 24, 2)]
+                order = [t for t, _, _, _ in rows]
+                searches = self.calls("search_text")
+                self.assertEqual([e["arguments"] for e in searches[:len(passes)]], passes)
+                actions = self.trace["rounds"][0]["actions"][:len(passes)]
+                self.assertEqual([(a["need"], a["tool"], a["arguments"], a["sequence"]) for a in actions],
+                                 [(None, "search_text", args, e["sequence"]) for args, e in zip(passes, searches)])
+                self.assertEqual(self.trace["scope"]["tickers"], order)
                 self.assertEqual(self.trace["scope"]["how"], "candidate_search")
-                self.assertEqual(self.trace["scope"]["candidates"], [
-                    dict(ticker=t, hits=ranked.count(t), best_rank=ranked.index(t)+1) for t in order])
-                self.assertCountEqual(rest, [dict(tickers=[t], k=20, chars=1200, query=TOPIC) for t in order[:8]])
+                candidates = [{"ticker": t, "hits": hits, "best_rank": rank, "pass": p}
+                              for t, hits, rank, p in rows]
+                if members:
+                    candidates.append({"ticker": "QX", "hits": 0, "best_rank": None, "pass": None})
+                self.assertEqual(self.trace["scope"]["candidates"], candidates)
+                rest = searches[len(passes):]
+                self.assertCountEqual([e["arguments"] for e in rest],
+                                      [dict(tickers=[t], k=20, chars=1200, query=TOPIC) for t in order])
                 scope_line = ", ".join(f"{t} ({NAMES[t]})" for t in order[:8])
                 self.assertIn(f"Companies in scope: {scope_line} (chosen by the workflow from the question).", self.sent)
                 selects, facts = self.calls("select_evidence"), self.calls("get_facts")
-                searches = self.calls("search_text")
-                self.assertCountEqual([e["handles"] for e in selects], [e["handles"][:1] for e in searches[1:]])
+                self.assertCountEqual([e["handles"] for e in selects], [e["handles"][:1] for e in rest])
                 self.assertCountEqual([e["arguments"]["tickers"] for e in facts], [[t] for t in order[:8]])
                 wire = response["output"][:-1]
                 self.assertEqual(response["output"][-1], MESSAGE)
@@ -613,15 +639,17 @@ class SelectionTests(WorkflowCase):
         self.assertNotIn("zinnia", passage["arguments"]["query"].casefold())
 
     def test_all_helpers_off_still_answers(self):
+        """DELIBERATE PIN on builds with RF13. Unjudged evidence still reaches the answer."""
         self.workflow(TOPIC, ["ZX"], needs_model="none", judge_model="none", enough_model="none")
         self.assertFalse(self.helpers.calls)
         self.assertEqual(self.calls("select_evidence")[0]["handles"], self.calls("search_text")[0]["handles"][:6])
         only_round, = self.trace["rounds"]
-        self.assertEqual(only_round["enough"]["verdict"], "gather_more")
-        self.assertEqual([r["state"] for r in only_round["enough"]["needs"]], ["not_met"])
-        self.assertEqual(self.trace["stopped"], "nothing_new")
-        self.assertEqual(self.trace["unmet"], [dict(need="n1", ticker="ZX", topic=TOPIC, metric=None)])
-        self.assertEqual(self.sent.split(MISSING)[1].strip(), "ZX: " + TOPIC)
+        self.assertEqual(only_round["enough"]["verdict"], "enough")
+        self.assertEqual([r["state"] for r in only_round["enough"]["needs"]], ["not_judged"])
+        self.assertEqual(self.trace["stopped"], "enough")
+        self.assertEqual(self.trace["unmet"], [])
+        self.assertEqual(self.sent.split(MISSING)[1].strip(), "(none)")
+        self.assertNotRegex(self.sent.casefold(), r"not[_ ]judged")
 
     def test_code_enough_counts_a_value_and_a_related_passage(self):
         helpers = Helpers([need(), need(2, kind="fact", topic=None, metric="revenue")],
