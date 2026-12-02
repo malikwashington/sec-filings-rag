@@ -42,7 +42,7 @@ class RecordReportSeamS6Tests(unittest.TestCase):
                             for row in rows:
                                 source = filings[row["accession"]]
                                 self.assertEqual(row["sec_url"], source["sec_url"])
-                                self.assertEqual(row["document_sha256"], source["document_sha256"])
+                                self.assertEqual(row["document_sha256"], source["document_canonical_sha256"] or "")
                                 self.assertEqual(row["extraction_sha256"], source["extraction_sha256"])
                                 self.assertEqual(row["fetched_at"], "")
                                 self.assertEqual(row["setup_fingerprint"], expected["fingerprint"] or "")
