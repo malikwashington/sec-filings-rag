@@ -598,6 +598,8 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "failure": failure,
         "outcome": outcome,
         "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "scope_requested": provider_request.get("scope_requested"),
+        "scope_note": provider_request.get("scope_note"),
         "resolution": resolution,
         "workflow": workflow if isinstance(workflow, dict) else None,
         "instructions_version": provider_request.get("instructions_version"),
