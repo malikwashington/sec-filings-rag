@@ -18,6 +18,7 @@ SCOPE = Scope(("NVDA",), ("10-K",))
 ENTRY_KEYS = {
     "question_id", "call_id", "sequence", "tool", "arguments", "disposition",
     "payload_sha256", "payload", "handles", "store_sha256", "admitted", "recorded", "index_sha256",
+    "server_setup",
 }
 
 
@@ -163,7 +164,6 @@ class QuestionQuotaTests(LedgerCase):
 
 
 class DefaultCompatibilityTests(LedgerCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_budget_and_call_history(self):
         """DELIBERATE PIN. An old caller still reserves, settles, exhausts and closes its question."""
         ledger = Ledger(self.path)
