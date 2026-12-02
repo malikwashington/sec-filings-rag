@@ -378,7 +378,7 @@ class CompatibilityTests(AppCase):
         """DELIBERATE PIN. Existing callers can use the same positional and keyword arguments."""
         params = inspect.signature(server_mcp.build_app).parameters
         self.assertEqual(list(params), ["store_path", "ledger", "bearer_token", "clock",
-                                        "settings", "index_path"])
+                                        "settings", "index_path", "companies", "soft_stop", "quota"])
         for param in params.values():
             self.assertIs(param.kind, inspect.Parameter.POSITIONAL_OR_KEYWORD, param.name)
         for name in ("store_path", "ledger", "bearer_token"):
@@ -386,6 +386,9 @@ class CompatibilityTests(AppCase):
         self.assertTrue(callable(params["clock"].default))
         self.assertIsNone(params["settings"].default)
         self.assertIsNone(params["index_path"].default)
+        self.assertIsNone(params["companies"].default)
+        self.assertIs(params["soft_stop"].default, False)
+        self.assertIs(params["quota"].default, False)
 
     def test_payloads(self):
         """DELIBERATE PIN. Compare the exact served, tool-error and budget-refusal texts."""
