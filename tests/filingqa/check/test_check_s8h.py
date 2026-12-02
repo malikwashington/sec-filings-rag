@@ -54,6 +54,20 @@ class ClaimSpellingTests(unittest.TestCase):
             (0, 0, [finding("Huntingdon", "huntington", "ZZZ"), finding("Bancshare", "bancsharex", "AAA")]),
         ])
 
+    def test_equal_distance_uses_alphabetically_first_expected_word(self):
+        # Each alternative is one edit away. Try both orders under the same ticker.
+        for observed, first, other in (
+            ("Weston", "westin", "westson"),
+            ("Carleton", "carleston", "carlton"),
+            ("Barton", "barston", "bartow"),
+        ):
+            reply = reply_with(claim({"text": observed}, {"ref": FACT}))
+            for words in ([other, first], [first, other]):
+                with self.subTest(observed=observed, words=words):
+                    self.assert_checked(reply, spelling({"AAA": words}), [
+                        (0, 0, [finding(observed, first, "AAA")]),
+                    ])
+
     def test_known_words_correct_names_and_out_of_scope_near_misses(self):
         reply = reply_with(claim({"text": "REGIONS Bancorp REGIONAL and HUNTINGTON, with Goldmann."},
                                  {"ref": FACT}))
