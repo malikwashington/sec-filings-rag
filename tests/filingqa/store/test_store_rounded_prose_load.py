@@ -5,6 +5,9 @@ table's figures again, rounded. MRKX is Merck's 2025 shape: no operating income,
 the pre-tax route, and depreciation 2,104 is repeated as "$2.1 billion". ABBX is AbbVie's shape:
 amortisation of intangibles 7,377 repeated as "$7.4 billion". BADX's paragraph gives a figure
 that is not a rounding of its table value, so that fact stays a conflict and BADX gets no EBITDA.
+REVX rounds the other way: its table prints depreciation as 2,104 (millions) and its text gives
+the exact 2,104,317 thousand, so the fact keeps the table value. REVBADX's text gives 2,105,600
+thousand, which the table's 2,104 is not a rounding of, so that fact stays a conflict.
 """
 import sys
 import tempfile
@@ -13,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import check, facts, store  # noqa: E402
+from filingqa import check, facts, record, store  # noqa: E402
 from scripts.extract_filing import extract  # noqa: E402
 from tests.support.s1 import (CUSTOM, ISO4217, LONG_PROSE, UNIT_DECLARATIONS, XBRLI,  # noqa: E402
                               make_corpus, make_filing)
@@ -24,6 +27,7 @@ OI, REV = G + "OperatingIncomeLoss", G + "Revenues"
 PRETAX = G + "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
 INTEREST = G + "InterestExpense"
 MRK_K, ABB_K, BAD_K = "0000000041-26-000001", "0000000042-26-000001", "0000000043-26-000001"
+REV_K, REVBAD_K = "0000000044-26-000001", "0000000045-26-000001"
 
 
 def figure(tag, text, scale=6):
@@ -68,6 +72,14 @@ def specs():
                [("Revenues", REV, "4,000"), ("Operating income", OI, "1,000")],
                [("Depreciation", DEP, "150"), ("Amortization", AMORT, "50")],
                f"Depreciation expense was {figure(DEP, '0.3', scale=9)} billion in 2025."),
+        filing(REV_K, "REVX",
+               [("Revenues", REV, "40,000"), ("Operating income", OI, "10,000")],
+               [("Depreciation", DEP, "2,104"), ("Amortization", AMORT, "500")],
+               f"Depreciation expense was ${figure(DEP, '2,104,317', scale=3)} thousand in 2025."),
+        filing(REVBAD_K, "REVBADX",
+               [("Revenues", REV, "40,000"), ("Operating income", OI, "10,000")],
+               [("Depreciation", DEP, "2,104"), ("Amortization", AMORT, "500")],
+               f"Depreciation expense was ${figure(DEP, '2,105,600', scale=3)} thousand in 2025."),
     ]
 
 
@@ -100,7 +112,7 @@ class LoadedStoreTests(unittest.TestCase):
 
     def test_prose_that_is_not_a_rounding_stays_a_conflict(self):
         self.assertEqual(self.fact(BAD_K, DEP), (None, 1, 2))
-        self.assertEqual(self.report["conflicts"], 1)
+        self.assertEqual(self.report["conflicts"], 2)
 
     def test_merck_gets_pre_tax_ebitda_that_passes_check(self):
         [item] = self.ebitda("MRKX")
@@ -116,6 +128,32 @@ class LoadedStoreTests(unittest.TestCase):
 
     def test_a_real_disagreement_leaves_no_ebitda(self):
         self.assertEqual(self.ebitda("BADX")[0]["kind"], "status")
+
+    def test_a_table_that_rounds_exact_prose_keeps_the_table_value(self):
+        self.assertEqual(self.fact(REV_K, DEP), ("2104000000", 0, 2))
+        [item] = self.ebitda("REVX")
+        self.assertEqual((item["kind"], item["value"]), ("evidence", "12604000000"))
+        self.assertTrue(check._calculation_matches(item["handle"], item))
+
+    def test_exact_prose_the_table_does_not_round_stays_a_conflict(self):
+        self.assertEqual(self.fact(REVBAD_K, DEP), (None, 1, 2))
+        self.assertEqual(self.ebitda("REVBADX")[0]["kind"], "status")
+
+    def test_the_summed_lines_render_with_their_printed_labels(self):
+        expected = {
+            "MRKX": [("pretax_income", "Income before taxes", "21,067"), ("interest_expense", "Interest expense", "1,357"),
+                     ("depreciation_amortization", "Depreciation", "2,104"),
+                     ("depreciation_amortization", "Amortization", "2,793")],
+            "ABBX": [("operating_income", "Operating earnings", "15,075"),
+                     ("depreciation_amortization", "Depreciation", "762"),
+                     ("depreciation_amortization", "Amortization of intangible assets", "7,377")],
+        }
+        for ticker, lines in expected.items():
+            with self.subTest(ticker=ticker):
+                [item] = self.ebitda(ticker)
+                rendered = record.render_calc(self.db, item)
+                self.assertEqual([(entry["metric"], entry["rendered"]["label"], entry["rendered"]["display"])
+                                  for entry in rendered["inputs"]], lines)
 
 
 if __name__ == "__main__":
