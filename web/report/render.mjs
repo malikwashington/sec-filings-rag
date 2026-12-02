@@ -970,7 +970,7 @@ function themeGroup(values, defaults) {
     [key, themeValue(values?.[key], fallback)]));
 }
 
-function reportStyles(theme) {
+function reportStyles(theme, record) {
   const fonts = themeGroup(theme?.fonts, reportTheme.fonts);
   fonts.heading = themeValue(theme?.fonts?.heading, fonts.body);
   const colors = themeGroup(theme?.colors, reportTheme.colors);
@@ -978,6 +978,14 @@ function reportStyles(theme) {
     .map(([tone, defaults]) => [tone, themeGroup(theme?.tones?.[tone], defaults)])];
   const variables = groups.flatMap(([group, values]) => Object.entries(values)
     .map(([key, value]) => `  --${group}-${key}: ${value};`)).join("\n");
+  const scopeStyles = typeof record?.scope_note === "string"
+    ? ".scope-note { border-left: .25rem solid var(--color-accent); padding: .75rem 1rem; background: var(--color-surfaceTint); }\n"
+    : "";
+  const figureStyles = Array.isArray(record?.key_figures) && record.key_figures.length ? `
+#key-figures thead th:nth-last-child(-n+2), #key-figures td:nth-last-child(-n+2) { text-align: right; white-space: nowrap; }
+#key-figures small { display: block; }
+#key-figures small, #key-figures .missing { color: var(--color-detail); }
+` : "";
   return `
 :root {
 ${variables}
@@ -1006,7 +1014,7 @@ main, footer { max-width: 1100px; margin: auto; padding: 1rem; box-sizing: borde
   box-shadow: 0 2px 8px var(--color-shadow); overflow-x: auto;
 }
 a { color: var(--color-primary); }
-.metric-tiles { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0; }
+${scopeStyles}${figureStyles}.metric-tiles { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0; }
 .metric-tiles > div { padding: .5rem .75rem; border: 1px solid var(--color-border); border-radius: .25rem; }
 .metric-tiles dt { color: var(--color-detail); }
 .metric-tiles dd { margin: .25rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1092,6 +1100,7 @@ export function sectionLinkLabel(headingText) {
   switch (text) {
     case "Across companies": return "Comparison";
     case "Figures cited": return "Figures";
+    case "Key figures": return "Key figures";
     case "Not available, and why": return "Not available";
     case "Filings cited": return "Sources";
     case "Data lineage": return "Lineage";
@@ -1125,6 +1134,38 @@ function renderMetrics(record) {
   return tiles ? `<section id="metrics"><h2>Metrics</h2><dl class="metric-tiles">${tiles}</dl></section>` : "";
 }
 
+function keyFigureCell(value, missing) {
+  if (value?.display == null) return `<td class="missing">${escape(missing ?? "—")}</td>`;
+  const display = escape(value.display);
+  const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
+    ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
+  const period = value.period ?? [value.period_start, value.period_end].filter(Boolean).join(" to ");
+  return `<td>${figure}${period ? `<small>${escape(period)}</small>` : ""}</td>`;
+}
+
+function renderKeyFigures(figures) {
+  if (!Array.isArray(figures) || !figures.length) return "";
+  const labels = { revenue: "Revenue", net_income: "Net income", ebitda: "EBITDA",
+    ebitda_margin: "EBITDA margin", operating_margin: "Operating margin" };
+  const groups = new Map();
+  for (const figure of figures) {
+    if (!figure) continue;
+    if (!groups.has(figure.ticker)) groups.set(figure.ticker, []);
+    groups.get(figure.ticker).push(figure);
+  }
+  let body = "";
+  for (const [ticker, entries] of groups) {
+    const rows = entries.map(({ metric, values, missing }, index) => {
+      const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
+      const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
+      return `<tr>${company}<td>${escape(label)}</td>${keyFigureCell(values?.[0], missing)}${keyFigureCell(values?.[1], missing)}</tr>`;
+    });
+    body += `<tbody>${rows.join("")}</tbody>`;
+  }
+  return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
+    + `<th>Metric</th><th>Latest</th><th>Prior</th></tr></thead>${body}</table></section>`;
+}
+
 export function renderDocument(record, theme, graph) {
   function shortenLineageRow(row, openingTag, content) {
     // Split between adjacent cells so nested markup and cell attributes survive intact.
@@ -1137,15 +1178,18 @@ export function renderDocument(record, theme, graph) {
     return openingTag + [0, 1, 3, 4, 5, 6].map(index => cells[index]).join("") + "</tr>";
   }
 
-  const body = renderBody(record).replace("</header>", header => header + renderMetrics(record)) + renderCost(record);
+  const body = renderBody(record).replace("</header>", header => {
+    const note = typeof record.scope_note === "string" ? `<p class="scope-note">${escape(record.scope_note)}</p>` : "";
+    return header + note + renderMetrics(record) + renderKeyFigures(record.key_figures);
+  }) + renderCost(record);
   let title = "";
   let footer = "";
   let download = "";
   let label = reportTheme.brand.reportLabel;
   let logo = "";
-  let styles = reportStyles();
+  let styles = reportStyles(undefined, record);
   try {
-    const themedStyles = reportStyles(theme);
+    const themedStyles = reportStyles(theme, record);
     label = themeValue(theme?.brand?.reportLabel, label);
     const svg = theme?.brand?.logoSvg;
     if (typeof svg === "string" && svg && !/(?:href|src)\s*=|url\s*\(|@import|<script|\son\w+\s*=/i.test(svg)) {
