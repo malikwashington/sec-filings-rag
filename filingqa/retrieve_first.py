@@ -1089,6 +1089,8 @@ class WorkflowProvider:
 
             state = new_state(question, given, forms)
             settings = state["settings"]
+            if "helpers" in self.settings:
+                settings["helpers"] = self.settings["helpers"].copy()
             bounds = self.settings.get("bounds", {})
             if not isinstance(bounds, Bounds):
                 bounds = replace(Bounds(), **bounds)
