@@ -7,8 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from filingqa import facts, record, store
-from tests.support.s1 import ACC2, make_corpus, make_filing
+from filingqa import facts, record, store  # noqa: E402
+from tests.support.s1 import ACC2, make_corpus, make_filing  # noqa: E402
 
 
 def operating_income_table(label, digits, scale, suffix=""):
