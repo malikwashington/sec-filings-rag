@@ -44,7 +44,7 @@ RECORD_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance", "cost",
-    "scope_requested", "scope_note", "key_figures",
+    "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 # Lone surrogates are built with chr() so that this file itself is plain UTF-8.
 HIGH = chr(0xD83D)
