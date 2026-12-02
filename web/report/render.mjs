@@ -1030,6 +1030,19 @@ footer, .lineage-legend { color: var(--color-detail); }
 #lineage { overflow-x: auto; overflow-wrap: normal; word-break: normal; hyphens: none; }
 #lineage th, #lineage td:first-child, #lineage td:nth-child(3),
 #lineage td:nth-child(4), #lineage td:nth-child(5) { white-space: nowrap; }
+@media screen {
+  #lineage { box-sizing: border-box; width: calc(100vw - 2rem); margin-left: calc(50% - 50vw + 1rem); }
+  #lineage table { table-layout: fixed; min-width: 60rem; }
+  #lineage th { box-sizing: border-box; }
+  #lineage th:nth-child(1) { width: 3.5em; }
+  #lineage th:nth-child(2) { width: 40%; }
+  #lineage th:nth-child(3) { width: 6em; }
+  #lineage th:nth-child(4) { width: 11em; }
+  #lineage th:nth-child(5) { width: 10em; }
+  #lineage td:nth-child(4) a { display: block; }
+  #lineage td:nth-child(5) { white-space: normal; }
+  #lineage .nw { white-space: nowrap; }
+}
 tr:target { background: var(--color-highlight); }
 .badge { display: inline-block; padding: .25rem .5rem; border-radius: .25rem; }
 .badge.green { color: var(--green-fg); background: var(--green-bg); }
@@ -1174,6 +1187,9 @@ export function renderDocument(record, theme, graph) {
     if (cells[4].startsWith("<td>")) {
       const links = cells[4].match(/<a href="https:\/\/www\.sec\.gov\/[^"<>]*">[^<]*<\/a>/g) ?? [];
       cells[4] = `<td>${links.join(" ")}</td>`;
+      // The renderer escapes angle brackets in text and attributes. Keep tags and entities intact.
+      cells[5] = cells[5].replace(/<[^>]*>|&(?:#\d+|#x[\da-fA-F]+|\w+);|(\b\d+(?:[.,]\d+)*(?:[–—-]\d+(?:[.,]\d+)*)*\b)/g,
+        (match, number) => number ? `<span class="nw">${number}</span>` : match);
     }
     return openingTag + [0, 1, 3, 4, 5, 6].map(index => cells[index]).join("") + "</tr>";
   }
