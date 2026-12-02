@@ -52,11 +52,29 @@ export function renderCalc(rendered) {
     + `${escape(metric)}, ${escape(company)}, ${period}; ${formula})</span>`;
 }
 
+function passageUrl({ link, sec_url, url, quote }) {
+  const address = link || sec_url || url;
+  if (typeof address !== "string") return "";
+  const base = address.split("#", 1)[0];
+  let run = [];
+  let best = [];
+  for (const word of (quote ?? "").trim().split(/\s+/u).slice(1)) {
+    if (!/^[\p{L}'’-]+$/u.test(word) || !/\p{L}/u.test(word)) {
+      run = [];
+      continue;
+    }
+    run.push(word);
+    if (run.length > best.length) best = run;
+    if (run.length === 6) break;
+  }
+  if (best.length < 3) return base;
+  const phrase = encodeURIComponent(best.join(" ")).replaceAll("-", "%2D").replaceAll("'", "%27");
+  return base + "#:~:text=" + phrase;
+}
+
 export function renderText(rendered) {
-  const { quote, accession, filed, block, link, context } = rendered;
-  const passageLink = link?.startsWith("https://www.sec.gov/")
-    ? ` <a href="${escape(link)}">open at this passage</a>`
-    : "";
+  const { quote, accession, filed, block, context } = rendered;
+  const passageLink = lineageLink(passageUrl(rendered), "open at this passage");
 
   return `<blockquote>${escape(quote)}</blockquote>`
     + `<p>Filing ${escape(accession)}, filed ${escape(filed)}, block ${escape(block)}${passageLink}</p>`
@@ -542,7 +560,8 @@ function renderLineageRow(row, rendered, brief) {
   return `<tr id="L${number}"${tone}><td>${number}</td>${claimCell}`
     + `<td>${escape(row.kind)} <code>${escape(row.handle)}</code></td><td>${escape(row.company)}</td>`
     + `<td>${escape(row.form)}${filed} · ${escape(row.accession)}`
-    + lineageLink(row.sec_url, "SEC filing") + lineageLink(row.link, "open at this passage")
+    + lineageLink(row.sec_url, "SEC filing")
+    + (rendered.kind === "text" ? lineageLink(passageUrl(rendered), "open at this passage") : "")
     + lineageDocumentDigest(row.document_sha256) + "</td>"
     + `<td>${position}</td><td>${value}</td><td>${call}</td>`
     + `<td title="${escape(row.payload_sha256)}">${escape(digest)}</td>`
@@ -693,7 +712,8 @@ function claimEvidence(rendered, forms) {
     .map(text => `<p>${escape(text)}</p>`).join("")}</details>` : "";
   const form = rendered.form ?? (forms?.length === 1 ? forms[0] : "");
   const source = [escape(form), rendered.kind === "text" && filed && `filed ${escape(filed)}`,
-    lineageLink(link || sec_url, "Open in SEC filing ↗").trim()].filter(part => part).join(" · ");
+    lineageLink(rendered.kind === "text" ? passageUrl(rendered) : link || sec_url,
+      "Open in SEC filing ↗").trim()].filter(part => part).join(" · ");
   return passage + details + (source ? `<p class="claim-source">${source}</p>` : "");
 }
 
