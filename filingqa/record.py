@@ -473,6 +473,20 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             {**item, "wording": wording[item["reason"]]} for item in checked["not_found"]
         ]
         outcome = checked["outcome"]
+        if isinstance(workflow, dict) and workflow.get("unmet"):
+            passage_needs = {
+                need["id"] for need in workflow.get("needs", {}).get("items", [])
+                if need["kind"] == "passage"
+            }
+            reason = "no evidence served"
+            model_subjects = {item["subject"] for item in not_found if item["reason"] == reason}
+            not_found.extend(
+                {"reason": reason, "subject": gap["ticker"], "wording": wording[reason], "need": gap["topic"]}
+                for gap in workflow["unmet"]
+                if gap["need"] in passage_needs and gap["ticker"] not in model_subjects
+            )
+            if outcome == "answered" and not_found:
+                outcome = "partial"
 
     key_sha256 = provider_request.get("key_sha256")
     if "key_sha256" not in provider_request:
