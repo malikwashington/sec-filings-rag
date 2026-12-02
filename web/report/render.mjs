@@ -423,7 +423,7 @@ export function lineageRows(record) {
         accession: rendered.accession ?? "",
         sec_url: rendered.sec_url ?? "",
         link: quote.link ?? "",
-        metric: figure.metric ?? "",
+        metric: (isCalc && figure.basis !== "operating" ? figure.label : null) ?? figure.metric ?? "",
         tag: isFact ? "not recorded" : "",
         label: isCalc ? computedFigureLabel : isFact ? printedLabel(fact) : "",
         period_start: figure.period_start ?? "",
@@ -1383,7 +1383,9 @@ function renderKeyFigures(figures) {
   for (const [ticker, entries] of groups) {
     const rows = entries.map(({ metric, values, missing }, index) => {
       const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
-      const label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
+      // A computed figure that took its fallback route names it ("EBITDA (from pre-tax income)").
+      const routed = values?.find(value => value?.label && value.basis !== "operating");
+      const label = routed ? routed.label : Object.hasOwn(labels, metric) ? labels[metric] : metric;
       const cells = headers.map((_, i) => {
         const value = values?.[i];
         if (hasKeyFigure(value)) return keyFigureCell(value, !sharedYears);
