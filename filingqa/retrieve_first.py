@@ -336,28 +336,9 @@ def largest_by_revenue(state, tool, members, limit) -> dict:
     }
 
 
-def _gather_scope(scope, needs, resolution, table):
-    if scope["tickers"]:
-        return scope["tickers"], scope["how"] or "given"
-    hint = needs.get("scope_hint")
-    if hint is not None:
-        proposal = needs.get("proposed") or {}
-        if resolution["companies"]:
-            return hint, "resolved"
-        if proposal.get("companies"):
-            return hint, "proposed"
-        return hint, "sector" if hint else None
-    if resolution["companies"]:
-        return [company["ticker"] for company in resolution["companies"]], "resolved"
-
-    proposal = needs.get("proposed") or {}
-    proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
-    tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
-    if tickers:
-        return tickers, "proposed"
+def _sector_members(resolution, proposal, table):
     if resolution["sectors"]:
-        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]], "sector"
-
+        return [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
     labels = set(proposal.get("sectors", ()))
     tickers = []
     for company in table.companies:
@@ -365,7 +346,34 @@ def _gather_scope(scope, needs, resolution, table):
             ticker = next((ticker for ticker in company["tickers"] if ticker in table.stored), None)
             if ticker:
                 tickers.append(ticker)
-    return sorted(tickers), "sector" if tickers else None
+    return sorted(tickers)
+
+
+def _gather_scope(scope, needs, resolution, table):
+    if scope["tickers"]:
+        return scope["tickers"], scope["how"] or "given"
+    proposal = needs.get("proposed") or {}
+    # A "largest" question keeps the sector even when the model also proposes companies
+    # (model_steps._needs_scope), so the sector's members can be ranked by revenue.
+    sector_first = bool(resolution.get("largest"))
+    hint = needs.get("scope_hint")
+    if hint is not None:
+        if resolution["companies"]:
+            return hint, "resolved"
+        if proposal.get("companies") and not (sector_first and _sector_members(resolution, proposal, table)):
+            return hint, "proposed"
+        return hint, "sector" if hint else None
+    if resolution["companies"]:
+        return [company["ticker"] for company in resolution["companies"]], "resolved"
+
+    proposed = [companies.lookup(table, name) for name in proposal.get("companies", ())]
+    tickers = [company["ticker"] for company in proposed if company["status"] == "found"]
+    members = _sector_members(resolution, proposal, table)
+    if members and (sector_first or not tickers):
+        return members + [ticker for ticker in tickers if ticker not in members], "sector"
+    if tickers:
+        return tickers, "proposed"
+    return [], None
 
 
 def _passage_fallback(question, needs):
