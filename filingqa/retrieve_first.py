@@ -163,6 +163,61 @@ def candidate_scope(payload_items, limit=8) -> list:
     return ranked[:limit]
 
 
+def candidate_search(state, tool, members, phrases, query, bounds) -> list:
+    remaining = sorted(set(members))
+    sector = bool(remaining)
+    queries = phrases or [query]
+    if sector:
+        queries = [queries[0]] * bounds.candidate_searches
+
+    rows = {}
+    sequence = _last_sequence(state)
+    for pass_number, phrase in enumerate(queries[:bounds.candidate_searches], 1):
+        if not phrase or (sector and (not remaining or len(rows) >= bounds.companies)):
+            break
+        arguments = {"query": phrase[:200], "k": 20, "chars": 300}
+        if sector:
+            arguments["tickers"] = remaining[:20]
+        action = {"need": None, "tool": "search_text", "arguments": arguments}
+        _, result = standin.run_calls(tool, [action])
+        admitted = _call_sequence(result, sequence)
+        if admitted is not None:
+            sequence = admitted
+        if not state["rounds"]:
+            state["rounds"].append({"n": 1, "actions": [], "judged": []})
+        state["rounds"][0]["actions"].append({**action, "sequence": admitted})
+        if result["status"] != "completed":
+            continue
+
+        items = json.loads(result["output"])["items"]
+        hits = candidate_scope(items, None)
+        if sector:
+            hits = [row for row in hits if row["ticker"] in arguments["tickers"]]
+            if not hits:
+                break
+        for hit in hits:
+            ticker = hit["ticker"]
+            row = rows.setdefault(ticker, {
+                "ticker": ticker,
+                "hits": 0,
+                "best_rank": (pass_number - 1) * 20 + hit["best_rank"],
+                "pass": pass_number,
+            })
+            row["hits"] += hit["hits"]
+        if sector:
+            remaining = [ticker for ticker in remaining if ticker not in rows]
+
+    ranked = sorted(rows.values(), key=lambda row: (
+        row["pass"] if sector else 0, -row["hits"], row["best_rank"], row["ticker"],
+    ))
+    chosen = ranked[:bounds.companies]
+    state["scope"]["candidates"] = chosen + [
+        {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
+        for ticker in remaining
+    ]
+    return [row["ticker"] for row in chosen]
+
+
 def _gather_scope(scope, needs, resolution, table):
     if scope["how"] == "candidate_search":
         return [row["ticker"] for row in scope["candidates"]], "candidate_search"
