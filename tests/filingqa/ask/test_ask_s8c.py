@@ -10,12 +10,13 @@ from tests.filingqa.ask import test_ask_wb as wb
 
 
 LIMITS = {"max_tool_calls": 5, "max_result_chars": 41003, "key_ttl_seconds": 73}
+BOTH_FORMS = ("10-K", "10-Q")  # scope always covers both forms since 2026-12-02
 MODES = (None, "loop", "retrieve", "workflow")
 
 
 class QuotaTests(wb.WholeBuildCase):
     def assert_opening(self, mode, quota_setting, cap_setting, expected_cap, *,
-                       scope=wb.SCOPE, question=wb.QUESTION, **other_settings):
+                       scope=wb.SCOPE, question=wb.QUESTION, expected_tickers=None, **other_settings):
         provider = wb.CountingProvider()
         settings = {**LIMITS, **cap_setting, **quota_setting, **other_settings}
         if mode is not None:
@@ -25,20 +26,18 @@ class QuotaTests(wb.WholeBuildCase):
                                   question=question, scope=scope, settings=settings)
         self.assertEqual(result["status"], "ok", result["failure"])
         opened.assert_called_once_with(
-            result["question_id"], self.request_key(provider), scope, 5, 41003, 73, wb.NOW,
+            result["question_id"], self.request_key(provider), Scope(scope.tickers if expected_tickers is None else expected_tickers, BOTH_FORMS), 5, 41003, 73, wb.NOW,
             per_call=expected_cap, **quota_setting,
         )
         if "quota" in quota_setting:
             # Mock call equality alone also accepts the integers 0 and 1.
             self.assertIs(opened.call_args.kwargs["quota"], quota_setting["quota"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_explicit_false(self):
         for mode in MODES:
             with self.subTest(mode=mode):
                 self.assert_opening(mode, {"quota": False}, {"per_call": 7319}, 7319)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_explicit_true(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -58,14 +57,14 @@ class QuotaTests(wb.WholeBuildCase):
                 self.assertIs(type(supplied), type(value))
                 self.assertEqual(supplied, value)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_workflow_then_loop_on_one_ledger(self):
         self.assert_opening("workflow", {"quota": False}, {"per_call": 32000}, 32000,
                             scope=Scope((), wb.SCOPE.forms), companies=companies.load(self.store_path),
-                            scope_in_input=True)
+                            scope_in_input=True,
+                            # The named company is now added to the scope even with no tickers given.
+                            expected_tickers=("NVDA",))
         self.assert_opening("loop", {}, {}, 6000, question="What was NVIDIA net income?")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_absent_quota(self):
         """DELIBERATE PIN. Preserve the seven positional arguments and per_call keyword."""
         for mode in MODES:
@@ -73,7 +72,6 @@ class QuotaTests(wb.WholeBuildCase):
                 with self.subTest(mode=mode, cap=expected_cap):
                     self.assert_opening(mode, {}, cap_setting, expected_cap)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_same_request_and_record(self):
         """DELIBERATE PIN. Only the question's fresh identifiers may differ within a mode."""
         def capture(mode, label, quota_setting):

@@ -17,7 +17,7 @@ TOPIC = "reserves <overseas> &copy; demand"
 METRIC = "segment_<east>&copy;west"
 MENU = ("capex, cash, depreciation_amortization, ebitda, ebitda_margin, equity, free_cash_flow, "
         "income_tax, interest_expense, net_income, operating_cash_flow, operating_income, "
-        "operating_margin, revenue, revenue_growth, stock_compensation, total_assets")
+        "operating_margin, pretax_income, revenue, revenue_growth, stock_compensation, total_assets")
 OVERVIEW = "The filings give this context"
 PASSAGE = "The filing describes <exposure> &copy; demand"
 FIGURE = "Reported sales were"
@@ -168,7 +168,6 @@ class MarketRecordTests(unittest.TestCase):
     def setUp(self):
         _, self.db, self.digest = market_store(self)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_trace_and_resolution(self):
         args = market_inputs(self.db, self.digest)
         trace = args["provider_response"]["workflow"]
@@ -179,16 +178,15 @@ class MarketRecordTests(unittest.TestCase):
         expected = deepcopy((args["resolution"], args["provider_response"]["workflow"]))
         built = record.build_record(**args)
         keys = list(built)
-        self.assertEqual(len(keys), 27)
-        self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 3], ["resolution", "workflow"])
+        self.assertEqual(len(keys), 31)  # includes not_searched
+        self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 5],
+                         ["scope_requested", "scope_note", "resolution", "workflow"])
         self.assertEqual((built["resolution"], built["workflow"]), expected)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_five_unavailable_sources(self):
         built = record.build_record(**market_inputs(self.db, self.digest))
         self.assertEqual(built["unavailable"], expected_rows())
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_unmet_fact_uses_its_served_status_once(self):
         args = market_inputs(self.db, self.digest)
         trace = args["provider_response"]["workflow"]
