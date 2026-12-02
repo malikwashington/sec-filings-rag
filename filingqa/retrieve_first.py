@@ -832,7 +832,8 @@ def _enough_estimate(model, question, needs, evidence, round_no, rounds_left, ru
         "question": question,
         "needs": {
             need["id"]: {**{key: value for key, value in need.items() if key != "id"},
-                         "evidence": evidence[need["id"]]}
+                         "evidence": [item for item in evidence[need["id"]]
+                                      if item.get("grade") != "not relevant"]}
             for need in needs
         },
         "round_no": round_no,
@@ -941,10 +942,10 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
         evidence["actions"].extend(round_state["actions"])
         new_handles = set()
         for need_id, item in _round_evidence(
-            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=not use_model,
+            round_state, state["_passages"], fact_calls[first_fact:], include_rejected=True,
         ):
             evidence[need_id].append(item)
-            if item.get("handle"):
+            if item.get("handle") and (not use_model or item.get("grade") != "not relevant"):
                 new_handles.add(item["handle"])
 
         set_step("enough")
