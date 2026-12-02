@@ -839,12 +839,20 @@ function renderWorkflowStopped(workflow) {
   return `<p class="workflow-stopped">${escape(words)}</p>`;
 }
 
-function renderWorkflowRounds(workflow) {
+function renderWorkflow(workflow) {
   const rounds = (workflow?.rounds ?? []).filter(({ enough }) => enough != null);
-  if (!rounds.length) return "";
+  const note = workflow?.settings?.helpers?.note;
+  const helpers = typeof note === "string" && note.length
+    ? `<p class="workflow-helpers">${escape(note)}</p>`
+    : "";
+  const stop = renderWorkflowStop(workflow?.stop);
+  const beforeRounds = stop ? helpers + stop : "";
+  const afterRounds = stop ? "" : helpers;
+  if (!rounds.length) return beforeRounds + afterRounds;
   const items = workflow.needs?.items ?? [];
   const rows = rounds.map((round) => renderWorkflowRound(round, items)).join("");
-  return `<section class="workflow-rounds"><ul>${rows}</ul></section>` + renderWorkflowStopped(workflow);
+  return `${beforeRounds}<section class="workflow-rounds"><ul>${rows}</ul></section>`
+    + afterRounds + renderWorkflowStopped(workflow);
 }
 
 export function renderBody(record) {
@@ -862,11 +870,10 @@ export function renderBody(record) {
       + ` · Asked: ${escape(created)} · Model: ${escape(model)} · Instructions: ${escape(instructions_version)}</p>`
       + (notice ? `<p>${escape(notice)}</p>` : "")
       + renderUsage(tokens) + "</header>";
-    const workflowStop = renderWorkflowStop(record.workflow?.stop);
-    const workflowRounds = renderWorkflowRounds(record.workflow);
+    const workflow = renderWorkflow(record.workflow);
     const lookup = renderLookup(record);
     if (failed) {
-      return `<article class="report">${header}${workflowStop}${workflowRounds}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
+      return `<article class="report">${header}${workflow}<p>This question failed: ${escape(record.failure)}.</p>${lookup}</article>`;
     }
 
     const count = record.rejected.length;
@@ -874,7 +881,7 @@ export function renderBody(record) {
     const answer = renderAnswer(record, citations(record));
     const sources = renderSources(record);
     const filings = sources ? `<div class="sources">${sources}</div>` : "";
-    return `<article class="report">${header}${workflowStop}${workflowRounds}${answer}${renderFigures(record)}${renderUnavailable(record)}`
+    return `<article class="report">${header}${workflow}${answer}${renderFigures(record)}${renderUnavailable(record)}`
       + `${renderNotFound(record)}${omitted}`
       + `${filings}<section id="lineage"><h2>Data lineage</h2>${renderLineage(record)}</section>`
       + `${lookup}</article>`;
