@@ -1,4 +1,4 @@
-"""WJ4. `defaults.bounds` of workflow.json: rounds 3, cost bound 1.10, seconds 90; nothing else changes."""
+"""WJ4 and WJ5. `defaults.bounds` of workflow.json: rounds 3, seconds 90 (WJ4) and the per-question helper cost bound 5.00 (WJ5, owner ruling: was 1.10); nothing else changes."""
 import json
 import unittest
 from pathlib import Path
@@ -14,22 +14,22 @@ class WorkflowRoundsDefaultsTests(unittest.TestCase):
         self.raw = RESOURCE.read_bytes()
         self.data = json.loads(self.raw)
 
-    def test_bounds_are_three_rounds_1_10_dollars_90_seconds(self):
+    def test_bounds_are_three_rounds_5_dollars_90_seconds(self):
         self.assertEqual(self.data["defaults"]["bounds"], {
-            "rounds": 3, "companies": 8, "cost_usd": "1.10", "seconds": 90,
+            "rounds": 3, "companies": 8, "cost_usd": "5.00", "seconds": 90,
             "needs_per_company": 4, "candidate_searches": 3})
 
     def test_cost_bound_is_the_string_not_a_number(self):
-        self.assertEqual(self.data["defaults"]["bounds"]["cost_usd"], "1.10")
+        self.assertEqual(self.data["defaults"]["bounds"]["cost_usd"], "5.00")
 
     def test_bounds_class_reads_the_new_defaults(self):
         bounds = rf.Bounds()
-        self.assertEqual((bounds.rounds, bounds.cost_usd, bounds.seconds), (3, "1.10", 90))
+        self.assertEqual((bounds.rounds, bounds.cost_usd, bounds.seconds), (3, "5.00", 90))
 
     def test_new_state_carries_the_new_bounds(self):
         state = rf.new_state("What changed?", ["ZX"], ["10-K"])
         bounds = state["settings"]["bounds"]
-        self.assertEqual((bounds["rounds"], bounds["cost_usd"], bounds["seconds"]), (3, "1.10", 90))
+        self.assertEqual((bounds["rounds"], bounds["cost_usd"], bounds["seconds"]), (3, "5.00", 90))
 
     def test_everything_else_in_defaults_is_unchanged(self):
         """DELIBERATE PIN."""
