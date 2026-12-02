@@ -922,7 +922,8 @@ class Serving:
 
         import uvicorn
 
-        self.replace((uvicorn, "run", run), (server_http, "build_app", build_app))
+        self.replace((uvicorn, "run", run), (server_http, "build_app", build_app),
+                     (standin, "run_calls", lambda tool, calls: []))
 
     def arguments(self, *more, mode="loop", store=True, ledger=True, mcp_url=True, model=MODEL):
         argv = ["serve-page", "--records", str(self.records), "--port", "8000"]

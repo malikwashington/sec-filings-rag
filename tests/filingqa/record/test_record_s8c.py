@@ -114,7 +114,7 @@ class UnchangedItemTests(RecordCase):
         reply["not_found"] = [model_item("AMD")]
         built = self.record_for(reply, selection(item))
         self.assertEqual(built["rejected"], [
-            {"section": 0, "block": 0, "reason": "literal_number", "parts": parts}
+            {"section": 0, "block": 0, "reason": "literal_number", "parts": parts, "matched": ["7"]}
         ])
         self.assertEqual(built["sections"], [])
         self.assertEqual(built["not_found"], [{**model_item("AMD"), "wording": s8.NO_EVIDENCE}])
@@ -139,7 +139,7 @@ class UnchangedItemTests(RecordCase):
         kept_block, = built["sections"][0]["blocks"]
         self.assertEqual(kept_block["parts"][0]["rendered"]["company"], "NVDA")
         self.assertEqual(built["rejected"], [
-            {"section": 0, "block": 1, "reason": "literal_number", "parts": rejected_parts}
+            {"section": 0, "block": 1, "reason": "literal_number", "parts": rejected_parts, "matched": ["7"]}
         ])
         self.assertEqual(built["not_found"], [{**model_item("AMD"), "wording": s8.NO_EVIDENCE}])
         self.assertEqual(built["outcome"], "partial")

@@ -166,7 +166,8 @@ class CommandCase(unittest.TestCase):
         return bound_arguments(self.ask, self.ask.call_args), err
 
     def page_asker(self, mode, *flags):
-        _, err = self.invoke(["serve-page", *self.live, "--port", "8080", "--mode", mode, *flags])
+        with patch.object(self.module("standin"), "run_calls", return_value=[]):
+            _, err = self.invoke(["serve-page", *self.live, "--port", "8080", "--mode", mode, *flags])
         return bound_arguments(self.page, self.page.call_args)["asker"], err
 
     def page_question(self, run, index, tickers=()):
@@ -300,7 +301,7 @@ class WorkflowCommandTests(CommandCase):
         self.assertEqual(settings["ask_mode"], "workflow")
         self.assertEqual(settings["per_call"], 32000)
         keyed = bool(os.environ.get("ANTHROPIC_API_KEY"))
-        helpers = {"on": keyed, "reason": "key" if keyed else "no_key", "daily_limit_usd": "20",
+        helpers = {"on": keyed, "reason": "key" if keyed else "no_key", "daily_limit_usd": None,
                    "note": None if keyed else "helper steps ran in code: no ANTHROPIC_API_KEY was set"}
         self.assertEqual(settings["retrieve"], {"mode": "workflow", "helpers": helpers, **model_settings, "candidates": candidates,
                                                "bounds": bounds, "rubric_sha256": digests})

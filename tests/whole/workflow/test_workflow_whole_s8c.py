@@ -1,4 +1,5 @@
 """Design S8c part H: the real workflow path, with scripted models and no network."""
+import gc
 import io
 import json
 import os
@@ -267,6 +268,7 @@ class WholeWorkflowTests(unittest.TestCase):
         captured = []
         self.enterContext(patch.object(server_mcp, "build_app", record_build))
         self.enterContext(patch("uvicorn.run", side_effect=lambda app, **kwargs: captured.append(app)))
+        gc.collect()  # earlier tests' unclosed objects warn now, not into the captured stderr
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
             status = cli.main([
@@ -324,6 +326,7 @@ class WholeWorkflowTests(unittest.TestCase):
         environment = {"OPENAI_API_KEY": OPENAI_KEY, "FILINGQA_TOKEN": TOKEN}
         if helpers is not None:
             environment["ANTHROPIC_API_KEY"] = ANTHROPIC_KEY
+        gc.collect()  # earlier tests' unclosed objects warn now, not into the captured stderr
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch.dict(os.environ, environment, clear=True), \
                 patch.object(openai_provider, "post_json", answer), \

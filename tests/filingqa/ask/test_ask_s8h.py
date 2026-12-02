@@ -101,8 +101,8 @@ class AskSpellingTests(s6.AskCase):
         """DELIBERATE PIN. Replaying identical receipts and identifiers gives identical files."""
         original = check.check
 
-        def disabled(reply, evidence, spelling=None):
-            return original(reply, evidence)
+        def disabled(reply, evidence, spelling=None, *, company_count=None):
+            return original(reply, evidence, company_count=company_count)
 
         def written():
             result = self.answer("Huntington Bancshares reported ", companies=self.table)

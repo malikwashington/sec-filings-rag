@@ -179,9 +179,11 @@ def code_needs(question, scope_tickers, metrics, resolution=None):
 
 def _needs_scope(resolution, proposed, table):
     resolved = [row["ticker"] for row in resolution["companies"]]
-    if resolved or proposed["companies"]:
-        tickers = resolved or proposed["companies"]
-    elif resolution["sectors"]:
+    if resolved:
+        return list(dict.fromkeys(resolved))
+    if proposed["companies"] and not resolution.get("largest"):
+        return list(dict.fromkeys(proposed["companies"]))
+    if resolution["sectors"]:
         tickers = [ticker for sector in resolution["sectors"] for ticker in sector["tickers"]]
     else:
         tickers = []
@@ -191,7 +193,7 @@ def _needs_scope(resolution, proposed, table):
                 if ticker is not None:
                     tickers.append(ticker)
         tickers.sort()
-    return list(dict.fromkeys(tickers))
+    return list(dict.fromkeys(tickers + proposed["companies"]))
 
 
 def _needs_period(value, dropped, field):

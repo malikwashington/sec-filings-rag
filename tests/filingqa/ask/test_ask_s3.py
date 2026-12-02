@@ -58,7 +58,7 @@ RECORD_KEYS = {
     "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings",
     "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance",
+    "unavailable", "provenance", "cost",
 }
 # Store B is store A with one word of the prose replaced by another of the same length, so a
 # text handle served from A names an interval that exists in B and reads differently there,

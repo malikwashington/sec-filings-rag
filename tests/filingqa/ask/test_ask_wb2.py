@@ -58,7 +58,7 @@ RECORD_KEYS = {
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
     "unavailable", "provenance",
 }
-FULL_RECORD_KEYS = RECORD_KEYS | {"resolution", "workflow"}
+FULL_RECORD_KEYS = RECORD_KEYS | {"resolution", "workflow", "cost"}
 # 10.5: what the minimal final record carries; the lists are empty and every other key is null.
 MINIMAL_CARRIED = {
     "record_version", "question_id", "submission_id", "question", "scope", "created", "status",

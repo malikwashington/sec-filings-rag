@@ -1410,7 +1410,7 @@ describe('renderBody (RN12)', () => {
     assert.equal(render.renderBody(fixture).includes('215.9'), false);
     assert.equal(withCount(0).includes('Left out'), false);
     const shown = words(render.renderBody(fixture));
-    assert.ok(shown.includes('Left out: 1 statement the evidence did not support.'));
+    assert.ok(shown.includes('Left out: 1 statement because it typed a number instead of citing it.'));
     assert.ok(withCount(2).includes('Left out: 2 statements the evidence did not support.'));
     assert.equal(withCount(1).includes('1 statements'), false);
     assert.equal(shown.includes('Revenue was 215.9 billion'), false);

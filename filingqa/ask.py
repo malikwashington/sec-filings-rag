@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from . import check, companies, provenance, receipt, record, source_digest, store
+from . import check, companies, provenance, receipt, record, source_digest, standin, store
 from .ledger import Ledger
 from .tools import Scope
 
@@ -148,6 +148,14 @@ def ask(
         except Exception:
             resolution = {"v": 1, "error": "the question could not be resolved"}
 
+    effective = companies.effective_scope(resolution, scope.tickers)
+    effective_scope = Scope(tuple(effective["tickers"]) if table is not None else scope.tickers, companies.ALL_FORMS)
+    scope_note = None
+    if effective["set_aside"]:
+        given = ", ".join(scope.tickers)
+        named = ", ".join(effective_scope.tickers)
+        scope_note = f"The companies chosen ({given}) were set aside: the question names {named}."
+
     question_id = None
     store_sha256 = None
     source_digests = None
@@ -164,6 +172,8 @@ def ask(
     record_request = {
         "submission_id": submission_id,
         "key_sha256": None,
+        "scope_requested": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+        "scope_note": scope_note,
     }
 
     def read_asker_parts(request):
@@ -192,7 +202,7 @@ def ask(
                     "errors": {"setup": "could not compute the question setup"},
                 }
         return record.build_record(
-            question, question_id, scope,
+            question, question_id, effective_scope,
             dict(record_request, provider_calls=provider_calls, store_sha256=store_sha256),
             provider_response, "failed" if failure else "ok", failure, entries,
             evidence, checked, db, recorded_at,
@@ -206,6 +216,30 @@ def ask(
         return build_final(None, {}, None, None)
 
     def store_minimal():
+        try:
+            observed = response if isinstance(response, dict) else {}
+            model = observed.get("model")
+            if not isinstance(model, str):
+                model = (request or {}).get("model", settings.get("model"))
+            usage = observed.get("usage")
+            usage = usage if isinstance(usage, dict) else None
+            workflow = observed.get("workflow")
+            cost = record._record_cost(model, usage, {} if workflow is None else workflow)
+            cost["answer"]["calls"] = provider_calls
+            if provider_calls > 0 and workflow is None and settings.get("ask_mode") == "workflow":
+                cost["helpers"].update(models=None, calls=None, cost_usd=None, by_step=None)
+                cost["total_usd"] = None
+        except Exception:
+            cost = {
+                "answer": {"provider": "openai", "model": None, "calls": None, "cost_usd": None},
+                "helpers": {
+                    "provider": "anthropic", "models": None, "calls": None,
+                    "cost_usd": None, "by_step": None,
+                },
+                "total_usd": None,
+                "mismatch": None,
+            }
+
         minimal = {
             "record_version": 1,
             "question_id": question_id,
@@ -215,7 +249,7 @@ def ask(
             "status": "failed",
             "failure": failure or "internal_error",
             "outcome": None,
-            "scope": {"tickers": list(scope.tickers), "forms": list(scope.forms)},
+            "scope": {"tickers": list(effective_scope.tickers), "forms": list(effective_scope.forms)},
             "instructions_version": None,
             "model": None,
             "settings": None,
@@ -224,6 +258,7 @@ def ask(
             "provider_calls": provider_calls,
             "seconds": None,
             "tokens": None,
+            "cost": cost,
             "ledger": [],
             "reply": None,
             "sections": [],
@@ -270,7 +305,7 @@ def ask(
             ledger.open_question(
                 question_id,
                 key,
-                scope,
+                effective_scope,
                 record_request["settings"]["max_tool_calls"],
                 record_request["settings"]["max_result_chars"],
                 settings.get("key_ttl_seconds", 300),
@@ -280,22 +315,10 @@ def ask(
             )
             provider_input = question
             if settings.get("scope_in_input") is True:
-                if scope.tickers:
-                    company_scope = ", ".join(scope.tickers)
-                else:
-                    company_scope = "every company in the corpus"
-                    named = ", ".join(
-                        f"{company['ticker']} ({company['name']})"
-                        for company in (resolution or {}).get("companies", ())
-                    )
-                    if named:
-                        if settings.get("ask_mode") == "workflow":
-                            company_scope = f"{named} (chosen by the workflow from the question)"
-                        else:
-                            company_scope += f"; named in the question: {named}"
+                company_scope = ", ".join(effective_scope.tickers) or "every company in the corpus"
                 provider_input += (
                     f"\n\nCompanies in scope: {company_scope}."
-                    f"\nForms in scope: {', '.join(scope.forms)}."
+                    f"\nForms in scope: {', '.join(effective_scope.forms)}."
                 )
             request = build_request(
                 provider_input,
@@ -325,6 +348,8 @@ def ask(
             try:
                 provider_calls += 1
                 response = provider.create_response(request)
+            except standin.ToolServerRefused as refused:
+                failure = "ledger_mismatch" if refused.reason == "unknown_key" else "tools_refused"
             except Exception:
                 failure = "provider_error"
         finally:
@@ -388,7 +413,10 @@ def ask(
                             spelling = companies.spelling_names(table, resolution)
                         except Exception:
                             pass
-                    checked = check.check(reply, evidence, spelling)
+                    checked = check.check(
+                        reply, evidence, spelling,
+                        company_count=len(effective_scope.tickers) or None,
+                    )
                     if not checked["schema_ok"]:
                         failure = "schema_mismatch"
 

@@ -130,6 +130,11 @@ def expected_without_provenance(args, filings):
         "created": "2026-12-01T00:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
         "scope": {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]}, "resolution": None, "workflow": None, **args["provider_request"],
         "key_sha256": None, "provider_calls": 1, "seconds": 0.4, "tokens": None,
+        "cost": {
+            "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
+            "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
+            "total_usd": None, "mismatch": None,
+        },
         "ledger": ledger, "reply": reply, "sections": sections, "rejected": [], "not_found": [], "unavailable": [],
     })
 
