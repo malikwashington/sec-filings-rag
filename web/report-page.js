@@ -36,7 +36,17 @@ function showMissingReport() {
 function newQuestionLink() {
   const link = document.createElement('a');
   link.href = './';
-  link.textContent = 'Ask a new question';
+  link.textContent = 'Ask a New Question';
+  link.setAttribute('style', 'text-decoration: underline');
+  return link;
+}
+
+function lineagePageLink(page, id, label) {
+  const link = document.createElement('a');
+  link.href = `${page}?id=${encodeURIComponent(id)}`;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.textContent = label;
   return link;
 }
 
@@ -57,12 +67,22 @@ async function showReport() {
   document.write(html);
   document.close();
 
+  const downloads = document.querySelector('.csv-download');
+  if (downloads) {
+    downloads.replaceChildren(
+      lineagePageLink('lineage.html', id, 'Open data lineage'),
+      ' · ',
+      lineagePageLink('graph.html', id, 'Open lineage graph'),
+    );
+  }
+
   const nav = document.querySelector('nav.report-nav');
   if (nav) {
     const link = document.createElement('a');
     link.id = 'download-report';
     link.download = `filing-report-${id}.html`;
-    link.textContent = 'Download report (HTML)';
+    link.textContent = 'Download Report (HTML)';
+    link.setAttribute('style', 'text-decoration: underline');
     link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
     const downloadRow = document.createElement('div');
     downloadRow.className = 'report-nav-download';
