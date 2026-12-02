@@ -61,6 +61,14 @@ PASSED_FIELDS = {"mode", "collapse", "keep", "drop_names", "depth", "period_wind
                  "rrf_k", "index", "embedder"}
 
 
+def timed_inner(embedder):
+    """The embedder a call hands to search is the one given, wrapped so its time can be excluded from the store deadline."""
+    if embedder is None:
+        return None
+    assert isinstance(embedder, tools._TimedEmbedder), embedder
+    return embedder._embedder
+
+
 def served(block):
     """An item as search_text makes it."""
     return {"kind": "evidence", "handle": f"S-{A_K1}/{block}@0-11", "text": "needle here",
@@ -93,12 +101,6 @@ class Recorder:
         if self.error is not None:
             raise self.error
         return [dict(item) for item in self.items]
-
-
-def unwrapped(embedder):
-    """The embedder given in the settings: `call` hands search a timing wrapper around it
-    (so the store deadline can leave the embedding time out), never the bare object."""
-    return getattr(embedder, "_embedder", embedder)
 
 
 class AskedEmbedder:
@@ -281,7 +283,7 @@ class NewFieldsReachSearchTests(ToolsCase):
                 self.assertLessEqual(PASSED_FIELDS, given["supplied"])
                 # The very objects of the settings, in a keyword mode as in a vector one.
                 self.assertIs(given["index"], settings.index)
-                self.assertIs(unwrapped(given["embedder"]), settings.embedder)
+                self.assertIs(timed_inner(given["embedder"]), settings.embedder)
                 self.assertEqual((given["mode"], given["rrf_k"]), (settings.mode, settings.rrf_k))
 
     def test_rrf_k_reaches_a_hybrid_search_with_nothing_else_changed(self):
@@ -309,7 +311,7 @@ class NewFieldsReachSearchTests(ToolsCase):
             {"query": "export licences in the first quarter of 2024", "tickers": ["AAA"]})
         self.assertEqual((given["period"], given["mode"], given["rrf_k"]), ("2024-Q1", "hybrid", 10))
         self.assertIs(given["index"], marker_index)
-        self.assertIs(unwrapped(given["embedder"]), marker_embedder)
+        self.assertIs(timed_inner(given["embedder"]), marker_embedder)
 
     def test_each_call_gets_the_index_and_the_store_of_its_own_settings(self):
         """Two stores and two indexes served in turn: nothing is kept from one call to the
@@ -326,7 +328,7 @@ class NewFieldsReachSearchTests(ToolsCase):
         for given, (db, settings) in zip(recorder.calls, ((self.db, first), (other_db, second), (self.db, first))):
             self.assertIs(given["db"], db)
             self.assertIs(given["index"], settings.index)
-            self.assertIs(unwrapped(given["embedder"]), settings.embedder)
+            self.assertIs(timed_inner(given["embedder"]), settings.embedder)
 
     def test_rrf_k_reaches_search_under_its_own_name(self):
         for value in (1, 10, 60):
@@ -341,7 +343,7 @@ class NewFieldsReachSearchTests(ToolsCase):
         given = self.searched(tools.SearchSettings(mode="vector", index=marker_index,
                                                    embedder=marker_embedder))
         self.assertIs(given["index"], marker_index)
-        self.assertIs(unwrapped(given["embedder"]), marker_embedder)
+        self.assertIs(timed_inner(given["embedder"]), marker_embedder)
         self.assertEqual(given["mode"], "vector")
 
     def test_one_alone_reaches_search_and_the_other_stays_none(self):
@@ -350,7 +352,7 @@ class NewFieldsReachSearchTests(ToolsCase):
         self.assertIs(given["index"], marker)
         self.assertIsNone(given["embedder"])
         given = self.searched(tools.SearchSettings(embedder=marker))
-        self.assertIs(unwrapped(given["embedder"]), marker)
+        self.assertIs(timed_inner(given["embedder"]), marker)
         self.assertIsNone(given["index"])
 
     def test_every_field_at_once(self):
@@ -366,7 +368,7 @@ class NewFieldsReachSearchTests(ToolsCase):
                           "keep": "earliest", "drop_names": True, "period": None, "depth": 250,
                           "period_window": 120, "near_share": 0.5, "rrf_k": 25, "snippet_chars": 300})
         self.assertIs(given["index"], marker_index)
-        self.assertIs(unwrapped(given["embedder"]), marker_embedder)
+        self.assertIs(timed_inner(given["embedder"]), marker_embedder)
         self.assertEqual((list(given["tickers"]), list(given["forms"])), (["AAA"], ["10-K", "10-Q"]))
 
     def test_the_tool_asks_the_embedder_nothing_itself(self):

@@ -330,9 +330,13 @@ class SectorScopeTests(unittest.TestCase):
         resolution = {"companies": [], "sectors": [{"tickers": members}]}
         with patch.object(rf.companies, "resolve", return_value=resolution):
             budget = rf.workflow_budget(SimpleNamespace(), "Which Semiconductors?", [], rf.Bounds())
+        # 13 sizing + 3 candidate searches + 8 companies x (3 rounds x 4 needs + 1 selection + 5 key metrics).
+        bounds = rf.Bounds()
+        per_company = bounds.rounds * bounds.needs_per_company + 1 + len(rf.KEY_METRICS)
+        self.assertEqual(per_company, 18)
         self.assertEqual(budget, {
             "companies": 8, "candidate_searches": 3,
-            "max_tool_calls": 160, "max_result_chars": 5120000,
+            "max_tool_calls": 13 + 3 + 8 * 18, "max_result_chars": (13 + 3 + 8 * 18) * 32000,
         })
 
     def test_pharma_example_keeps_large_companies_over_viatris_and_incyte(self):

@@ -667,7 +667,7 @@ class LoneSurrogateTests(Wb2ServerTestCase):
                 if name == "metric":
                     metrics = ROOT / "filingqa" / "resources" / "metrics.json"
                     available = list(json.loads(metrics.read_bytes()))
-                    self.assertEqual(len(available), 18)
+                    self.assertEqual(len(available), 18)  # pretax_income was added
                     details = {"available": available}
                 message = self.assert_clean_error(responses[name], f"{QUESTION}-{name}", code, **details)
                 self.assertFalse(has_surrogate(message))

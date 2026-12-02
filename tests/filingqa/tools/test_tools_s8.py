@@ -354,7 +354,7 @@ class ErrorDetailsTests(StoreCase):
     def test_unknown_metric_has_its_old_message_and_available_names_in_file_order(self):
         path = Path(tools.__file__).parent / "resources" / "metrics.json"
         available = list(json.loads(path.read_bytes()))
-        self.assertEqual(len(available), 18)
+        self.assertEqual(len(available), 18)  # pretax_income was added
         for ticker, options in (("GOOGL", {}), ("Alphabet", {"companies": self.company_table()})):
             for metric, echo in (("data_center_revenue", "data_center_revenue"), ("é" * 64, "é" * 60 + "…")):
                 with self.subTest(ticker=ticker, metric=metric):
