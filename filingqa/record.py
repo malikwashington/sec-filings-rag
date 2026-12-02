@@ -470,7 +470,9 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
                 and (item["period_end"] is None or isinstance(item["period_end"], str))
             ]
 
-    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] == "fact"}
+    # Calculated measures (ebitda, margins) are looked up with get_facts too, so a
+    # missing one is listed the same way as a missing reported fact.
+    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] in ("fact", "calculated")}
     actions = [
         action for round_ in workflow.get("rounds", []) for action in round_["actions"]
         if action["tool"] == "get_facts"
