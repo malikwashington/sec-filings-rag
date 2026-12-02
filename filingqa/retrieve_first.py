@@ -120,6 +120,7 @@ def new_state(question, scope_tickers, forms):
         },
         "rounds": [],
         "stopped": None,
+        "stop": None,
         "selected": [],
         "unmet": [],
         "cost_usd": "0",
@@ -172,6 +173,10 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
 
     rows = {}
     sequence = _last_sequence(state)
+    calls = chars = 0
+    cause = "no_companies"
+    detail = "No company matched the question."
+    stopped_sequence = sequence
     for pass_number, phrase in enumerate(queries[:bounds.candidate_searches], 1):
         if not phrase or (sector and (not remaining or len(rows) >= bounds.companies)):
             break
@@ -180,6 +185,9 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
             arguments["tickers"] = remaining[:20]
         action = {"need": None, "tool": "search_text", "arguments": arguments}
         _, result = standin.run_calls(tool, [action])
+        calls += 1
+        chars += len(result["output"] or "")
+        stopped_sequence = sequence + 1
         admitted = _call_sequence(result, sequence)
         if admitted is not None:
             sequence = admitted
@@ -187,9 +195,17 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
             state["rounds"].append({"n": 1, "actions": [], "judged": []})
         state["rounds"][0]["actions"].append({**action, "sequence": admitted})
         if result["status"] != "completed":
-            continue
+            code = result["error"]["code"]
+            cause = "tool_error"
+            detail = f"The candidate search failed: {code}."
+            break
 
-        items = json.loads(result["output"])["items"]
+        payload = json.loads(result["output"])
+        items = payload["items"]
+        if not items and "No more searches: answer now from what you have." in (payload.get("note") or ()):
+            cause = "server_stop"
+            detail = "The tool server stopped serving this question."
+            break
         hits = candidate_scope(items, None)
         if sector:
             hits = [row for row in hits if row["ticker"] in arguments["tickers"]]
@@ -215,12 +231,22 @@ def candidate_search(state, tool, members, phrases, query, bounds) -> list:
         {"ticker": ticker, "hits": 0, "best_rank": None, "pass": None}
         for ticker in remaining
     ]
+    if cause != "no_companies" or not chosen:
+        state["stop"] = {
+            "step": "candidates",
+            "cause": cause,
+            "tool": "search_text" if calls else None,
+            "sequence": stopped_sequence,
+            "calls": calls,
+            "chars": chars,
+            "limits": {},
+            "detail": detail,
+            "answer_sent": False,
+        }
     return [row["ticker"] for row in chosen]
 
 
 def _gather_scope(scope, needs, resolution, table):
-    if scope["how"] == "candidate_search":
-        return [row["ticker"] for row in scope["candidates"]], "candidate_search"
     if scope["tickers"]:
         return scope["tickers"], scope["how"] or "given"
     hint = needs.get("scope_hint")
@@ -253,31 +279,16 @@ def _gather_scope(scope, needs, resolution, table):
 
 
 def gather_actions(state, needs, resolution, table, bounds) -> list:
-    """Plan retrieval using the question carried with the resolution.
-
-    After a candidate action, the caller stores candidate_scope(items, None)
-    in scope.candidates and calls again to plan the per-company retrieval.
-    """
     scope = state["scope"]
     tickers, how = _gather_scope(scope, needs, resolution, table)
     tickers = list(dict.fromkeys(tickers))
-    limit = min(bounds.companies, 8)
     question = resolution.get("question", "")
     proposal = needs.get("proposed") or {}
     phrases = proposal.get("phrases") or []
     fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
     query = (phrases[0] if phrases else fallback_query or question)[:200]
 
-    if how != "candidate_search" and (not tickers or (how == "sector" and len(tickers) > 8)):
-        scope.update(tickers=[], how="candidate_search", candidates=[])
-        if not query:
-            return []
-        arguments = {"query": query, "k": 40 if tickers else 50, "chars": 300}
-        if tickers:
-            arguments["tickers"] = tickers
-        return [{"need": None, "tool": "search_text", "arguments": arguments}]
-
-    tickers = tickers[:limit]
+    tickers = tickers[:bounds.companies]
     scope.update(tickers=tickers, how=how)
     if needs.get("status") == "scored":
         company_phrases = list(tickers)
@@ -799,23 +810,32 @@ class WorkflowProvider:
                 self.helpers, needs_model, question, model_resolution, metrics, labels, forms, rubric, self.table,
             ))
             state["cost_usd"] = needs["cost_usd"] or "0"
-        if needs["status"] != "scored":
-            tickers, _ = _gather_scope(scope, needs, resolution, self.table)
-            tickers = list(dict.fromkeys(tickers))[:min(bounds.companies, 8)]
-            needs["items"] = model_steps.code_needs(question, tickers, metrics, resolution=resolution)
-        actions = gather_actions(state, needs, resolution, self.table, bounds)
         tool = next(tool for tool in request["tools"] if tool["type"] == "mcp")
-        if actions and actions[0]["need"] is None:
-            action = actions[0]
-            _, result = standin.run_calls(tool, [action])
-            sequence = _call_sequence(result, _last_sequence(state))
-            state["rounds"].append({"n": 1, "actions": [{**action, "sequence": sequence}], "judged": []})
-            items = json.loads(result["output"])["items"] if result["status"] == "completed" else []
-            scope["candidates"] = candidate_scope(items, None)
-            if needs["status"] != "scored":
-                tickers = [row["ticker"] for row in scope["candidates"][:min(bounds.companies, 8)]]
-                needs["items"] = model_steps.code_needs(question, tickers, metrics, resolution=resolution)
-            actions = gather_actions(state, needs, resolution, self.table, bounds)
+        tickers, how = _gather_scope(scope, needs, resolution, self.table)
+        tickers = list(dict.fromkeys(tickers))
+        if not tickers or (how == "sector" and len(tickers) > bounds.companies):
+            phrases = (needs.get("proposed") or {}).get("phrases") if needs["status"] == "scored" else []
+            fallback_query = " ".join(word for word in query_words(question) if word not in _STOP_WORDS)
+            tickers = candidate_search(state, tool, tickers, phrases, fallback_query or question, bounds)
+            scope.update(tickers=tickers, how="candidate_search")
+            if state["stop"] is not None:
+                budget = self.settings.get("budget")
+                if budget is None:
+                    budget = workflow_budget(self.table, question, given, bounds)
+                state["stop"]["limits"] = {
+                    key: budget[key] for key in ("max_tool_calls", "max_result_chars")
+                }
+            if not tickers:
+                state["stopped"] = "no_companies"
+                state["seconds"] = clock() - started
+                reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
+                message = {"type": "message", "content": [{"type": "output_text", "text": reply}]}
+                return {"output": [message], "usage": None, "workflow": state}
+        if needs["status"] != "scored":
+            needs["items"] = model_steps.code_needs(
+                question, tickers[:bounds.companies], metrics, resolution=resolution,
+            )
+        actions = gather_actions(state, needs, resolution, self.table, bounds)
 
         def judge_call(ticker, topic, passages):
             company = {"ticker": ticker, "name": companies.lookup(self.table, ticker)["name"]}
@@ -849,6 +869,8 @@ class WorkflowProvider:
         del inner_request["tools"]
         inner_request["input"] = "\n\n".join(blocks)
         state["seconds"] = clock() - started
+        if state["stop"] is not None:
+            state["stop"]["answer_sent"] = True
         response = self.inner.create_response(inner_request)
         messages = [
             item for item in response["output"]
