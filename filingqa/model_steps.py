@@ -1,3 +1,5 @@
+from datetime import date
+
 from . import canonical, companies
 from .anthropic_client import _matches_shape
 from .search import query_words, read_period
@@ -132,8 +134,15 @@ def _needs_scope(resolution, proposed, table):
 
 
 def _needs_period(value, dropped, field):
-    period = read_period(value) if value is not None else None
-    if value is not None and period is None:
+    if value is None:
+        return None
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    period = read_period(value)
+    if period is None:
         dropped.append({"field": field, "value": value})
     return period
 
