@@ -72,6 +72,7 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
         company_count = len(companies.effective_scope(companies.resolve(table, question), scope_tickers)['tickers'])
     else:
         resolution = companies.resolve(table, question)
+        largest = bool(resolution.get("largest"))
         if resolution["companies"]:
             company_count = len(resolution["companies"])
         elif resolution["sectors"]:
@@ -81,9 +82,16 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
             if company_count > bounds.companies:
                 candidate_searches = bounds.candidate_searches
                 sizing_calls = company_count
+            if largest:
+                # A "largest" question ranks every member, even in a small sector, plus any company
+                # the model proposes outside it: one revenue lookup each.
+                sizing_calls = company_count + model_steps.PROPOSED_COMPANIES
         else:
             company_count = bounds.companies
             candidate_searches = bounds.candidate_searches
+            if largest:
+                # The model may propose up to 8 companies, each looked up for its revenue.
+                sizing_calls = model_steps.PROPOSED_COMPANIES
 
     company_count = min(company_count, bounds.companies)
     max_tool_calls = sizing_calls + candidate_searches + company_count * (
