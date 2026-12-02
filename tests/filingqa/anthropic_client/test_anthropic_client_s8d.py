@@ -24,15 +24,15 @@ UNSUPPORTED = {
 
 def enough_schema():
     rubrics = json.loads(WORKFLOW.read_text(encoding="utf-8"))["rubrics"]
-    if "enough-2" in rubrics:
-        return rubrics["enough-2"]["schema"]
-    # Exercise AN2 independently before WJ3 ships, using WJ3's exact change.
-    schema = rubrics["enough-1"]["schema"]
+    rubric = rubrics["enough-2"] if "enough-2" in rubrics else rubrics["enough-1"]
+    schema = rubric["schema"]
     row = schema["properties"]["needs"]["items"]
-    action = row.pop("else")["properties"]["next"]
-    null = row.pop("then")["properties"]["next"]
-    del row["if"]
-    row["properties"]["next"] = {"anyOf": [null, action]}
+    # Older workflows keep the action schema in the conditional branch.
+    if "else" in row:
+        action = row.pop("else")["properties"]["next"]
+        row["properties"]["next"] = {"anyOf": [{"type": "null"}, action]}
+    row.pop("if", None)
+    row.pop("then", None)
     return schema
 
 
