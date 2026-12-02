@@ -128,7 +128,7 @@ class LargestByRevenueTests(unittest.TestCase):
         """Revenue selection is independent of response order."""
         facts = {
             "AAA": [("2025-12-31", "10"), ("2024-12-31", "1000")],
-            "BBB": [("2025-12-31", "30"), ("2025-12-31", "20")],
+            "BBB": [("2025-12-31", "20"), ("2025-12-31", "30")],
             "CCC": [("2024-12-31", "2000"), ("2025-12-31", "20")],
         }
         largest, _, calls, _ = self.run_largest(["AAA", "BBB", "CCC"], 2, facts)
