@@ -66,7 +66,7 @@ def workflow_budget(table, question, scope_tickers, bounds, per_call=32000) -> d
     candidate_searches = 0
     sizing_calls = 0
     if scope_tickers:
-        company_count = len(scope_tickers)
+        company_count = len(companies.effective_scope(companies.resolve(table, question), scope_tickers)['tickers'])
     else:
         resolution = companies.resolve(table, question)
         if resolution["companies"]:
@@ -988,7 +988,7 @@ def _run_workflow_rounds(state, actions, tool, judge_call, bounds, helpers, ques
     state.update(_fact_calls=fact_calls, _passages={}, _clock=clock)
     seen = set()
     retried_rejected_need = False
-    limit = min(bounds.rounds, 2)
+    limit = bounds.rounds
     model = state["settings"]["enough_model"]
     use_model = bool(model and model != "none")
     rubric = _WORKFLOW["rubrics"][state["settings"]["rubrics"]["enough"]]
@@ -1258,6 +1258,25 @@ class WorkflowProvider:
             step = "select"
             evidence = [([ticker], result) for ticker, result in _select_calls(state, tool, bounds)]
             del state["_tool_usage"]
+            if not any(
+                action["tool"] in {"search_text", "get_facts"}
+                for round_state in state["rounds"]
+                for action in round_state["actions"]
+            ):
+                state["stopped"] = "no_search"
+                state["stop"] = {
+                    "step": "gather", "cause": "no_search", "tool": None, "sequence": None,
+                    "calls": 0, "chars": 0,
+                    "limits": {
+                        key: budget[key] for key in ("max_tool_calls", "max_result_chars")
+                    } if budget is not None else {},
+                    "detail": "No search was run, so no answer was asked for.",
+                    "answer_sent": False,
+                }
+                state["seconds"] = clock() - started
+                reply = canonical({"not_found": [], "sections": []}).decode("utf-8")
+                message = {"type": "message", "content": [{"type": "output_text", "text": reply}]}
+                return {"output": [message], "usage": None, "workflow": state}
             evidence.extend((action["arguments"]["tickers"], result) for action, result in fact_calls)
             step = "answer"
             names = {ticker: companies.lookup(self.table, ticker).get("name", ticker) for ticker in scope["tickers"]}
