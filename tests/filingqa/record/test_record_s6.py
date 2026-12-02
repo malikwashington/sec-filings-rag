@@ -20,7 +20,7 @@ ROOT_KEYS = {
     "failure", "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256",
     "store_sha256", "provider_calls", "seconds", "tokens", "ledger", "reply", "sections",
     "rejected", "not_found", "unavailable", "provenance", "cost",
-    "scope_requested", "scope_note", "key_figures",
+    "scope_requested", "scope_note", "key_figures", "not_searched",
 }
 STORE_FIELDS = ("sec_url", "document_sha256", "extraction_sha256")
 LEDGER_FIELDS = ("call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256",
@@ -258,6 +258,7 @@ class CitedSourceTests(s4.ComputedCase):
             "ledger": ledger, "reply": {"sections": reply_sections, "not_found": []}, "sections": sections,
             "rejected": [], "not_found": [], "unavailable": [],
             "key_figures": None,
+            "not_searched": [],
         }
 
     def test_only_provenance_changes(self):
