@@ -152,9 +152,50 @@ def _resolve_tickers(table, inputs):
     return tickers, notes
 
 
+class _QueryEmbedder:
+    def __init__(self, embedder, text=None):
+        self.name = embedder.name
+        self.dims = embedder.dims
+        self._embedder = embedder
+        self._text = text
+        self._cached_text = None
+        self._cached_vectors = None
+
+    def embed(self, texts, kind):
+        text, = texts
+        if self._text is not None:
+            text = self._text
+        if text != self._cached_text:
+            self._cached_vectors = self._embedder.embed([text], kind)
+            self._cached_text = text
+        return self._cached_vectors
+
+
+def _quota_search(db, query, tickers, forms, requested_k, options):
+    if tickers is not None:
+        tickers = list(dict.fromkeys(tickers))
+    count = len(tickers or ())
+    split = 2 <= count <= 5
+    limit = max(2, 10 // count) if split else (8 if count == 1 else 10)
+    k = limit if requested_k is None else min(requested_k, limit)
+    embedder = options.get("embedder")
+    if embedder is not None and options.get("mode") in ("vector", "hybrid"):
+        text = None
+        if split and options.get("drop_names"):
+            # Company-specific name filtering still applies to the lexical search.
+            text = search._without_name_words(query, search.name_words(db, tickers))
+        options = {**options, "embedder": _QueryEmbedder(embedder, text)}
+    groups = ([ticker] for ticker in tickers) if split else (tickers,)
+    return [
+        item
+        for group in groups
+        for item in search.search_text(db, query, group, forms, k=k, **options)
+    ]
+
+
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
          max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0,
-         settings: SearchSettings | None = None, companies=None) -> dict:
+         settings: SearchSettings | None = None, companies=None, quota: bool = False) -> dict:
     too_small = "The empty payload exceeds max_chars"
     try:
         validated = validate(tool, arguments, names=companies is not None)
@@ -220,7 +261,10 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
                 }
             if companies is not None:
                 options["snippet_chars"] = validated["chars"]
-            items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
+            if quota:
+                items = _quota_search(db, query, tickers, scope.forms, arguments.get("k"), options)
+            else:
+                items = search.search_text(db, query, tickers, scope.forms, k=validated["k"], **options)
     except sqlite3.OperationalError as error:
         if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
             raise
