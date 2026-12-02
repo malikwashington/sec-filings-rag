@@ -59,11 +59,15 @@ async function showReport() {
     link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
     const downloadRow = document.createElement('div');
     downloadRow.className = 'report-nav-download';
-    downloadRow.setAttribute('style', 'display: block; flex-basis: 100%');
+    downloadRow.setAttribute('style', 'grid-column: 2; grid-row: 2; text-align: center;');
     downloadRow.append(link);
-    const linksRow = document.querySelector('nav.report-nav > .report-nav-top + .report-nav-links');
-    if (linksRow) {
-      linksRow.before(downloadRow);
+    const top = document.querySelector('nav.report-nav > .report-nav-top');
+    if (top) {
+      const logo = top.querySelector('.logo');
+      if (logo) logo.style.gridRow = '1 / span 2';
+      const title = top.querySelector('.report-nav-title');
+      if (title) title.style.gridRow = '1';
+      top.append(downloadRow);
     } else {
       nav.append(downloadRow);
     }
