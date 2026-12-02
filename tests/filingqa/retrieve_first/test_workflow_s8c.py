@@ -108,17 +108,6 @@ class WorkflowCase(s8.WorkflowCase):
     def calls(self, name):
         return [entry for entry in self.entries if entry["tool"] == name]
 
-    def passage_unmet(self):
-        """Unmet needs other than the key-figure lookups the workflow adds for every
-        in-scope company (needs k1...): the fixture store holds revenue and little else, so
-        those are unmet in most of these runs."""
-        return [item for item in self.trace["unmet"] if not item["need"].startswith("k")]
-
-    def passages_missing(self):
-        """The lines of the answer input's missing list that are not key figures."""
-        lines = self.sent.split(s8.MISSING)[1].strip().splitlines()
-        return [line for line in lines if line.split(": ", 1)[-1] not in rf.KEY_METRICS]
-
     def force_search(self, query=s8.TOPIC):
         real_call = tools.call
 
