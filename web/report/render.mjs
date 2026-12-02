@@ -1352,13 +1352,14 @@ function hasKeyFigure(figure) {
   return figure != null && [figure.value, figure.display].some(part => part != null && part !== "");
 }
 
-function keyFigureCell(value, showYear) {
+function keyFigureCell(value, showYear, pretax, mixedBasis) {
   const display = escape(figureValue(value));
   const figure = typeof value.sec_url === "string" && value.sec_url.startsWith("https://www.sec.gov/")
     ? `<a href="${escape(value.sec_url)}">${display}</a>` : display;
-  const title = figureDescription(value);
+  const title = [figureDescription(value), pretax && "pre-tax basis"].filter(Boolean).join(", ");
   const year = showYear && keyFigureYear(value);
-  return `<td title="${escape(title)}">${figure}${year ? `<small>${escape(year)}</small>` : ""}</td>`;
+  const note = pretax && mixedBasis ? "<small>(pre-tax basis)</small>" : "";
+  return `<td title="${escape(title)}">${figure}${note}${year ? `<small>${escape(year)}</small>` : ""}</td>`;
 }
 
 function renderKeyFigures(figures) {
@@ -1383,13 +1384,22 @@ function renderKeyFigures(figures) {
   for (const [ticker, entries] of groups) {
     const rows = entries.map(({ metric, values, missing }, index) => {
       const company = index === 0 ? `<th scope="rowgroup" rowspan="${entries.length}">${escape(ticker)}</th>` : "";
-      // A computed figure that took its fallback route names it ("EBITDA (from pre-tax income)").
+      const isEbitda = metric === "ebitda" || metric === "ebitda_margin";
+      const present = [values?.[0], values?.[1]].filter(hasKeyFigure);
+      const hasPretax = isEbitda && present.some(value => value.basis === "pretax");
+      const mixedBasis = hasPretax && present.some(value => value.basis !== "pretax");
+      // The record's own label for a fallback-route figure ("EBITDA (from pre-tax income)") is the one source of that text;
+      // without it a pre-tax row gets the same words from its basis. Mixed bases keep the plain label and mark the value instead.
       const routed = values?.find(value => value?.label && value.basis !== "operating");
-      const label = routed ? routed.label : Object.hasOwn(labels, metric) ? labels[metric] : metric;
+      let label = Object.hasOwn(labels, metric) ? labels[metric] : metric;
+      if (hasPretax) {
+        needsFootnote = true;
+        if (!mixedBasis) label = routed ? routed.label : label + " (from pre-tax income)";
+      } else if (routed) label = routed.label;
       const cells = headers.map((_, i) => {
         const value = values?.[i];
-        if (hasKeyFigure(value)) return keyFigureCell(value, !sharedYears);
-        if (["ebitda", "ebitda_margin", "operating_margin"].includes(metric)) {
+        if (hasKeyFigure(value)) return keyFigureCell(value, !sharedYears, isEbitda && value.basis === "pretax", mixedBasis);
+        if (isEbitda || metric === "operating_margin") {
           needsFootnote = true;
           return '<td class="missing">not computable<sup>*</sup></td>';
         }
@@ -1400,7 +1410,7 @@ function renderKeyFigures(figures) {
     body += `<tbody>${rows.join("")}</tbody>`;
   }
   const footnote = needsFootnote
-    ? "<p><small><sup>*</sup> EBITDA is computed as operating income plus depreciation and amortisation from the filing's tagged data. Some companies do not tag consolidated operating income (or D&amp;A), so EBITDA and margins cannot be computed for them.</small></p>"
+    ? "<p><small><sup>*</sup> EBITDA is operating income plus depreciation and amortisation; where a company tags no consolidated operating income it is computed from pre-tax income plus interest plus D&amp;A and labelled so.</small></p>"
     : "";
   return '<section id="key-figures"><h2>Key figures</h2><table><thead><tr><th>Company</th>'
     + `<th>Metric</th>${headers.map(label => `<th>${escape(label)}</th>`).join("")}</tr></thead>${body}</table>${footnote}</section>`;
