@@ -19,7 +19,7 @@ ROOT_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status",
     "failure", "outcome", "scope", "resolution", "workflow", "instructions_version", "model", "settings", "key_sha256",
     "store_sha256", "provider_calls", "seconds", "tokens", "ledger", "reply", "sections",
-    "rejected", "not_found", "unavailable", "provenance",
+    "rejected", "not_found", "unavailable", "provenance", "cost",
 }
 STORE_FIELDS = ("sec_url", "document_sha256", "extraction_sha256")
 LEDGER_FIELDS = ("call_id", "sequence", "tool", "arguments", "disposition", "payload_sha256",
@@ -150,7 +150,7 @@ class CitedSourceTests(s4.ComputedCase):
         rejected = s4.claim({"text": "See 42 "}, {"ref": self.passage["handle"]})
         built = self.build_reply(s4.reply_of(kept, rejected))
         self.assertEqual(built["rejected"], [{"section": 0, "block": 1, "reason": "literal_number",
-                                              "parts": rejected["parts"]}])
+                                              "parts": rejected["parts"], "matched": ["42"]}])
         self.assert_sources(built, [s4.ACC1])
 
     def test_computed_source_and_input_only_filing(self):
@@ -246,6 +246,11 @@ class CitedSourceTests(s4.ComputedCase):
             "created": "2026-11-30T19:00:00Z", "status": "ok", "failure": None, "outcome": "answered",
             "scope": {"tickers": ["NVDA"], "forms": ["10-K"]}, "resolution": None, "workflow": None, **s4.provider_request(),
             "store_sha256": "store-fingerprint", "provider_calls": 1, "seconds": 0.4, "tokens": None,
+            "cost": {
+                "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
+                "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
+                "total_usd": None, "mismatch": None,
+            },
             "ledger": ledger, "reply": {"sections": reply_sections, "not_found": []}, "sections": sections,
             "rejected": [], "not_found": [], "unavailable": [],
         }
