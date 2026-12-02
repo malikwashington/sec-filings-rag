@@ -1,5 +1,6 @@
 import re
 from decimal import Decimal
+from itertools import groupby
 
 from filingqa import calc
 
@@ -163,7 +164,52 @@ def _has_literal_quote(claim: dict) -> bool:
     return False
 
 
-def check(reply: object, evidence: dict[str, dict]) -> dict:
+def _levenshtein(word: str, expected: str) -> int:
+    previous = list(range(len(expected) + 1))
+    for index, letter in enumerate(word, 1):
+        current = [index]
+        for column, target in enumerate(expected, 1):
+            current.append(min(
+                previous[column] + 1,
+                current[column - 1] + 1,
+                previous[column - 1] + (letter != target),
+            ))
+        previous = current
+    return previous[-1]
+
+
+def _spelling_findings(
+    claim: dict, candidates: list[tuple[str, str]], known: set[str]
+) -> list[dict]:
+    findings = []
+    seen = set()
+    for part in claim["parts"]:
+        for is_letter, letters in groupby(part.get("text", ""), str.isalpha):
+            if not is_letter:
+                continue
+            word = "".join(letters)
+            normalized = word.casefold()
+            if len(word) < 6 or normalized in known or normalized in seen:
+                continue
+            seen.add(normalized)
+            match = min(
+                (
+                    (_levenshtein(normalized, expected), ticker, expected)
+                    for ticker, expected in candidates
+                    if abs(len(normalized) - len(expected)) <= 2
+                ),
+                default=None,
+            )
+            if match is not None and 0 < match[0] <= 2:
+                _, ticker, expected = match
+                findings.append({
+                    "kind": "name_spelling", "word": word,
+                    "expected": expected, "ticker": ticker,
+                })
+    return findings
+
+
+def check(reply: object, evidence: dict[str, dict], spelling=None) -> dict:
     sections = []
     rejected = []
     if not validate_reply(reply):
@@ -174,6 +220,17 @@ def check(reply: object, evidence: dict[str, dict]) -> dict:
             "not_found": [],
             "outcome": None,
         }
+
+    candidates = []
+    known = set()
+    if spelling is not None:
+        known = {word.casefold() for word in spelling["known"]}
+        candidates = [
+            (ticker, word.casefold())
+            for ticker, words in spelling["scope"].items()
+            for word in words
+            if len(word) >= 6
+        ]
 
     for section_index, section in enumerate(reply["sections"]):
         kept = []
@@ -186,6 +243,10 @@ def check(reply: object, evidence: dict[str, dict]) -> dict:
                     reason = "literal_quote"
 
             if reason is None:
+                if candidates:
+                    findings = _spelling_findings(claim, candidates, known)
+                    if findings:
+                        claim = {**claim, "findings": findings}
                 kept.append(claim)
             else:
                 rejected.append({
