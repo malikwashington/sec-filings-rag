@@ -63,7 +63,7 @@ class InterfaceTests(ProvenanceCase):
             ("server_setup", [("settings", required), ("index_sha256", required), ("metrics_path", None)]),
             ("asker_parts", [("settings", required), ("request", required), ("store_sha256", required)]),
             ("setup", [("asker", required), ("server_setups", required)]),
-            ("sources", [("db", required), ("sections", required), ("fetch_times", required)]),
+            ("sources", [("db", required), ("sections", required), ("fetch_times", required), ("source_digests", None)]),
         ):
             with self.subTest(function=name):
                 params = inspect.signature(getattr(self.pv, name)).parameters.values()
