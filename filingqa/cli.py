@@ -7,6 +7,7 @@ import subprocess
 import sys
 from contextlib import ExitStack, closing
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -139,24 +140,72 @@ def _serve_mcp(args) -> int:
 _ASK_REQUIRED = ("question", "store", "ledger", "records", "mcp_url")
 
 
+def _local_now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _helper_spend_today(records, now) -> Decimal:
+    total = Decimal(0)
+    today = now.date()
+    for path in records.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(record, dict) or not isinstance(record.get("workflow"), dict):
+                continue
+            created = datetime.fromisoformat(record["created"])
+            cost = Decimal(record["workflow"]["cost_usd"])
+            if cost.is_finite() and created.astimezone().date() == today:
+                total += cost
+        except (OSError, ValueError, TypeError, KeyError, InvalidOperation, OverflowError):
+            continue
+    return total
+
+
+def _helper_daily_limit(value: str) -> Decimal:
+    try:
+        limit = Decimal(value)
+        if limit.is_finite() and limit >= 0:
+            return limit
+    except InvalidOperation:
+        pass
+    raise argparse.ArgumentTypeError("expected a finite, non-negative decimal")
+
+
+def _warn_missing_helper_key(args):
+    if args.mode == "workflow" and not args.no_helpers and not os.environ.get("ANTHROPIC_API_KEY"):
+        print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
+
+
 def _workflow_options(args, helper_call):
     resources = Path(__file__).with_name("resources")
     config = json.loads((resources / "workflow.json").read_text(encoding="utf-8"))
     defaults = config["defaults"]
     steps = ("needs", "judge", "enough")
     key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        print("ANTHROPIC_API_KEY is missing or empty; workflow helpers are disabled", file=sys.stderr)
+    limit = Decimal(args.helper_daily_limit)
+    limit_usd = format(limit, "f") if limit else "0"
+    if "." in limit_usd:
+        limit_usd = limit_usd.rstrip("0").rstrip(".")
+    if args.no_helpers:
+        reason = "disabled"
+        note = "--no-helpers was given"
+    elif not key:
+        reason = "no_key"
+        note = "no ANTHROPIC_API_KEY was set"
+    elif _helper_spend_today(args.records, _local_now()) >= limit:
+        reason = "daily_limit"
+        note = f"the daily limit of ${limit_usd} was reached"
+    else:
+        reason = "key"
+        note = None
 
     helpers = None
-    # Ruling 3 allows injected clients while live runs use the code fallbacks.
-    if key and helper_call is not None:
+    if reason == "key":
         from filingqa import anthropic_client
 
-        use_module_client = helper_call is anthropic_client.call
-
         def helpers(model, system, user, schema, **options):
-            client = anthropic_client.call if use_module_client else helper_call
+            client = anthropic_client.call if helper_call is None else helper_call
+            options["price"] = config["prices"].get(model)
             return client(model, system, user, schema, api_key=key, effort="low", **options)
 
     models = {}
@@ -168,7 +217,13 @@ def _workflow_options(args, helper_call):
     if "per_company" not in bounds:
         bounds["per_company"] = defaults["per_company"]
     candidates = defaults["candidates"] if args.judge_candidates is None else args.judge_candidates
-    options = {**models, "candidates": candidates, "bounds": bounds}
+    options = {
+        **models, "candidates": candidates, "bounds": bounds,
+        "helpers": {
+            "on": reason == "key", "reason": reason, "daily_limit_usd": limit_usd,
+            "note": f"helper steps ran in code: {note}" if note else None,
+        },
+    }
     digests = {
         step: sha256(config["rubrics"][f"{step}-1"]["text"].encode("utf-8")).hexdigest()
         for step in steps
@@ -319,6 +374,7 @@ def _ask(args, *, helper_call=None) -> int:
         forms = tuple(args.forms or (("10-K", "10-Q") if live else ("10-K",)))
         if args.mode == "workflow":
             table = _load_company_table(args)
+            _warn_missing_helper_key(args)
             workflow = _workflow_options(args, helper_call)
             provider, settings, adapter = _live_ask_provider(
                 args, api_key, args.question, tickers, table=table, workflow=workflow,
@@ -425,9 +481,10 @@ def _serve_page(args, *, helper_call=None) -> int:
 
             page_ledger = ledger.Ledger(args.ledger)
             table = _load_company_table(args)
-            workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
+            _warn_missing_helper_key(args)
 
             def run(question, scope, submission_id):
+                workflow = _workflow_options(args, helper_call) if args.mode == "workflow" else None
                 provider, settings, adapter = _live_ask_provider(
                     args, api_key, question, scope.tickers, table=table, workflow=workflow,
                 )
@@ -686,6 +743,8 @@ def _add_live_options(parser):
     parser.add_argument("--judge-model")
     parser.add_argument("--enough-model")
     parser.add_argument("--judge-candidates", type=int)
+    parser.add_argument("--no-helpers", action="store_true")
+    parser.add_argument("--helper-daily-limit", type=_helper_daily_limit, default="20")
     parser.add_argument("--model", default="gpt-6.2-sol")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--max-tool-calls", type=int)
