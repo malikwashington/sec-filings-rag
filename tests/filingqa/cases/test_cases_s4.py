@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from contextlib import asynccontextmanager, closing
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
@@ -196,6 +196,19 @@ class ReportHTML(HTMLParser):
         return []
 
 
+def plain_claim(document, index):
+    return [p for p in document.root.iter("p") if visible(p).startswith(CLAIM_TEXT)][index]
+
+
+def usd(dollars):
+    """A USD amount as the report prints it: $13.6B, $456.0M, or the whole amount."""
+    amount = abs(Decimal(dollars))
+    for size, letter in ((10 ** 9, "B"), (10 ** 6, "M")):
+        if amount >= size:
+            return f"${(amount / size).quantize(Decimal('0.1'), rounding=ROUND_HALF_EVEN)}{letter}"
+    return f"${amount:,}"
+
+
 def visible(element):
     return " ".join("".join(element.itertext()).split())
 
@@ -250,7 +263,6 @@ process.stdout.write(JSON.stringify([renderReport(record), renderBody(record), l
         plain, body, lineage = json.loads(run.stdout)
         return ReportHTML(plain), ReportHTML(body), lineage
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_one_question_crosses_tools_receipt_check_record_and_report(self):
         # The three exports cover 2021–2025. The stand-in cites the last three.
         result, items = self.ask_case(QUESTION, standin.ScriptedProvider(script((2, 3, 4))))
@@ -266,7 +278,7 @@ process.stdout.write(JSON.stringify([renderReport(record), renderBody(record), l
         blocks = result["sections"][0]["blocks"]
         self.assertEqual([b["parts"][1]["ref"] for b in blocks], [i["handle"] for i in items[-3:]])
         plain, body, lineage = self.render()
-        figures = body.table_rows("As printed")
+        figures = body.table_rows("Value source")
         lineage_table = body.table_rows("Evidence")
         self.assertEqual([len(x) for x in (figures, lineage, lineage_table)], [3, 3, 3])
         self.assertIn("Computed figures are our arithmetic on the filing's tagged figures. "
@@ -287,7 +299,8 @@ process.stdout.write(JSON.stringify([renderReport(record), renderBody(record), l
                           for metric, source in zip(METRICS, (operating, depreciation), strict=True)]
                 expected = dict(kind="evidence", ticker="MCD", metric="ebitda", span="year",
                                 period_start=start, period_end=end, unit="USD", value=value, rule="sum",
-                                version=1, places=None, accession=accession, filed=filed, inputs=inputs)
+                                version=1, places=None, accession=accession, filed=filed, inputs=inputs,
+                                basis="operating", label="EBITDA")
                 self.assertEqual(item, dict(expected, handle=calc_handle(expected)))
                 source_fields = dict(company="MCD", unit="USD", period_start=start, period_end=end,
                                      accession=accession, filed=filed, sec_url=url)
@@ -305,29 +318,39 @@ process.stdout.write(JSON.stringify([renderReport(record), renderBody(record), l
                     recorded_inputs.append({"role": "plus", "metric": metric, "rendered": fact})
                 self.assertEqual(blocks[i]["parts"][1]["rendered"],
                                  dict(source_fields, kind="calc", metric="ebitda", rule="sum", places=None,
-                                      value=value, display=display, inputs=recorded_inputs))
+                                      value=value, display=display, inputs=recorded_inputs,
+                                      basis="operating", label="EBITDA"))
 
+                printed_value = usd(value)
                 for document in (plain, body):
                     claims = [p for p in document.root.iter("p") if visible(p).startswith(CLAIM_TEXT)]
                     self.assertEqual(len(claims), 3)
-                    claim = visible(claims[i])
+                    self.assertIn(printed_value, visible(claims[i]))
+                    # The whole amount, the period and each input's printed label are in the
+                    # hover title of the computed figure, in the plain report and in the body.
+                    calc = next(e for e in claims[i].iter("span") if e.get("class") == "calc")
                     for text in (display + " USD", "computed by us", start, end):
-                        self.assertIn(text, claim)
+                        self.assertIn(text, calc.get("title"))
                     for source, label in zip((operating, depreciation), LABELS, strict=True):
-                        amount = source[2] + " millions USD"
-                        # Each printed amount, its accepted label and link belong to the same fact.
-                        facts_with_link = [element for element in claims[i].iter()
-                                           if any(a.get("href") == url and visible(a) == amount
-                                                  for a in element.findall("a"))]
-                        self.assertEqual(len(facts_with_link), 1, amount)
-                        self.assertIn(f'printed as "{label}"', visible(facts_with_link[0]))
+                        self.assertIn(f'printed as "{label}"', calc.get("title"))
+                        self.assertIn(usd(source[1]), calc.get("title"))
+                for source, label in zip((operating, depreciation), LABELS, strict=True):
+                    # The plain report prints each input with its link; the fact's own title
+                    # carries its printed label.
+                    facts_with_link = [element for element in plain_claim(plain, i).iter()
+                                       if any(a.get("href") == url and visible(a) == usd(source[1])
+                                              for a in element.findall("a"))]
+                    self.assertEqual(len(facts_with_link), 1, usd(source[1]))
+                    self.assertIn(f'printed as "{label}"', facts_with_link[0].get("title"))
+                self.assertIn("computed by us", visible(plain_claim(plain, i)))
+                self.assertIn(start, visible(plain_claim(plain, i)))
+                self.assertIn(end, visible(plain_claim(plain, i)))
 
                 cells = figures[i]
-                self.assertEqual(list(cells), ["Company", "Measure", "Period", "Value", "As printed",
-                                               "Printed label", "Filed", "Source", "Lineage"])
+                self.assertEqual(list(cells), ["Company", "Measure", "Period", "Value", "Value source",
+                                               "Source", "Lineage"])
                 for head, text in (("Company", "MCD"), ("Measure", "ebitda"), ("Period", f"{start} to {end}"),
-                                   ("Value", display + " USD"), ("As printed", "computed by us"),
-                                   ("Printed label", "computed by us"), ("Filed", filed)):
+                                   ("Value", printed_value), ("Value source", "computed by us")):
                     self.assertEqual(visible(cells[head]), text)
                 self.assertEqual([a.get("href") for a in cells["Source"].iter("a")], [url])
                 row = lineage[i]
@@ -339,7 +362,9 @@ process.stdout.write(JSON.stringify([renderReport(record), renderBody(record), l
                 for text, metric, label in zip(entries, METRICS, LABELS, strict=True):
                     self.assertTrue(text.startswith("plus " + metric + " "), text)
                     self.assertTrue(text.endswith(f'"{label}"'), text)  # G8(e) leaves the middle open.
-                self.assertEqual(visible(lineage_table[i]["Inputs"]), " ".join(row["inputs"].split()))
+                self.assertEqual(visible(lineage_table[i]["Inputs"]),
+                                 "; ".join(f"plus {metric} {usd(source[1])}"
+                                           for metric, source in zip(METRICS, (operating, depreciation), strict=True)))
                 self.assertIn(accession, visible(lineage_table[i]["Filing"]))
                 self.assertIn("computed figure", visible(lineage_table[i]["Evidence"]))
 
