@@ -114,8 +114,7 @@ class ReaderText(HTMLParser):
             label = "".join(self.words[start:]).strip()
             if re.fullmatch(r"\[\d+\]", label):
                 self.citation_links.append((href, label))
-                self.cited_text.append(("".join(self.words[self.after_link:start]), self.quotes))
-                self.quotes = []
+                self.cited_text.append("".join(self.words[self.after_link:start]))
                 self.after_link = len(self.words)
             self.anchor = None
         if tag == "blockquote" and self.quote_start is not None:
@@ -143,13 +142,23 @@ def headings(html):
             for m in re.finditer(r"<h([1-6])\b[^>]*>(.*?)</h\1>", html, re.I | re.S)]
 
 
-def heading(ticker, gathered, relevant):
-    return f"{NAMES[ticker]} ({ticker}) · {gathered} passages gathered, {relevant} judged relevant"
+FIGURE_PRINTED = "$215.9B"   # the fixture's one fact: 215,938 millions USD
+
+
+def heading(ticker):
+    return f"{NAMES[ticker]} ({ticker})"
+
+
+def counts(gathered, relevant):
+    # The counts are the first line under a company's heading, not part of the heading.
+    # The report prints "1 passages", so the plural is not pinned.
+    return re.compile(rf"{gathered} passages? gathered, {relevant} judged relevant")
 
 
 def answer_digest(html):
-    # Both single-company fixtures cite a figure. RN35 pins the old answer
-    # bytes, while RN33 can change the header and RD16 can change lineage.
+    # Both single-company fixtures cite a figure. RN35 pins the answer
+    # bytes as the 2026-12-02 body cleanup (B1) prints them, while RN33 can change the
+    # header and RD16 can change lineage.
     start = html.index("</header>") + len("</header>")
     stop = html.index("<section><h2>Figures cited</h2>", start)
     return hashlib.sha256(html[start:stop].encode()).hexdigest()
@@ -197,13 +206,9 @@ def assert_groups(case, html, data, comparison=True, active="NVDA", *, active_re
     answer = html[:end_answer]
     gathered = {"NVDA": 2, "GOOGL": 1}
     missing = "GOOGL" if active == "NVDA" else "NVDA"
-    def company_title(ticker, relevant):
-        if data["workflow"] is None:
-            return f"{NAMES[ticker]} ({ticker})"
-        return heading(ticker, gathered[ticker], relevant)
-
-    empty_heading = company_title(missing, other_relevant)
-    expected = {"Summary": [OVERVIEW], company_title(active, active_relevant): [PASSAGE],
+    relevant_of = {active: active_relevant, missing: other_relevant}
+    empty_heading = heading(missing)
+    expected = {"Summary": [OVERVIEW], heading(active): [PASSAGE],
                 empty_heading: [FIGURE] if comparison else []}
     if comparison:
         expected["Across companies"] = [COMPARE]
@@ -227,21 +232,23 @@ def assert_groups(case, html, data, comparison=True, active="NVDA", *, active_re
         text = "".join(group.words)
         for marker in expected[title]:
             case.assertEqual(text.count(marker), 1, title)
+        company = next((t for t in gathered if f"({t})" in title), None)
+        if company and data["workflow"] is not None:
+            case.assertRegex(text, "^" + counts(gathered[company], relevant_of[company]).pattern, title)
         # Original citation numbers survive regrouping; a comparison keeps both refs.
         numbers = {OVERVIEW: [5 if comparison else 3], PASSAGE: [1] if comparison else [1, 2],
                    FIGURE: [4], COMPARE: [2, 3]}
         wanted = [n for marker in expected[title] for n in numbers[marker]]
         case.assertEqual(group.citation_links, [(f"#L{n}", f"[{n}]") for n in wanted], title)
-        for n, (surrounding, quotes) in zip(wanted, group.cited_text):
-            evidence = cited[n - 1]
-            if evidence["kind"] == "text":
-                case.assertEqual(quotes, [evidence["quote"]], (title, n))
-            else:
-                value = [evidence["display"]]
-                if evidence["scale"] != "units":
-                    value.append(evidence["scale"])
-                value.append(evidence["unit"])
-                case.assertRegex(surrounding, r"(?<![\d.,+-])" + re.escape(" ".join(value)) + r"\b")
+        # A claim prints its sentence and citations first, then the quotation of each text
+        # citation (in citation order) under it.
+        # The plain Summary quotes nothing.
+        quoted = [] if title == "Summary" else [cited[n - 1]["quote"] for n in wanted if cited[n - 1]["kind"] == "text"]
+        case.assertEqual(group.quotes, quoted, title)
+        for n, surrounding in zip(wanted, group.cited_text):
+            if cited[n - 1]["kind"] != "text":
+                # The figure is printed with units ($215.9B) before its citation.
+                case.assertIn(FIGURE_PRINTED, surrounding, (title, n))
         if not comparison and title == empty_heading:
             for marker in (NO_CLAIM, TOPIC, WORDING, "cash", "not found in the filings searched"):
                 case.assertEqual(text.count(marker), 1, marker)
@@ -288,12 +295,10 @@ def assert_passage_item(case, html, missing="GOOGL"):
 
 @unittest.skipUnless(NODE, "record/report consumer needs Node.js")
 class MarketBodyTests(unittest.TestCase):
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_groups_counts_and_comparison(self):
         data = handwritten()
         assert_groups(self, render(json.dumps(data).encode()), data)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_empty_company_has_its_own_gaps(self):
         data = handwritten(comparison=False)
         foreign_topic = "overdue receivables"
@@ -306,7 +311,6 @@ class MarketBodyTests(unittest.TestCase):
         data["not_found"].append(dict(code_gap("NVDA"), need=foreign_topic))
         assert_groups(self, render(json.dumps(data).encode()), data, comparison=False)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_two_quotations_from_one_company_stay_together(self):
         data = handwritten(comparison=False)
         parts = data["sections"][0]["blocks"][0]["parts"]
@@ -327,7 +331,6 @@ class MarketBodyTests(unittest.TestCase):
         data["ledger"][-1].update(arguments={"handles": handles}, handles=handles)
         assert_groups(self, render(json.dumps(data).encode()), data, comparison=False, active_relevant=2)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_judge_totals_across_rounds_and_unscored_company(self):
         for status, grade, relevant in (("unscored", "unscored", 8), ("scored", "related", 9)):
             with self.subTest(retry=status):
@@ -335,34 +338,32 @@ class MarketBodyTests(unittest.TestCase):
                 retry = data["workflow"]["rounds"][1]["judged"][0]
                 retry.update(status=status, none_answer=grade == "related")
                 retry["grades"][0]["grade"] = grade
-                titles = [name for name, _, _ in headings(render(json.dumps(data).encode()))]
-                self.assertEqual([t for t in titles if "(NVDA)" in t], [heading("NVDA", 10, relevant)])
-                self.assertEqual([t for t in titles if "(GOOGL)" in t],
-                                 ["Alphabet Inc. (GOOGL) · 1 passages gathered, relevance not judged "
-                                  "(the judge's reply could not be read)"])
+                html = render(json.dumps(data).encode())
+                lines = {visible(name).strip(): visible(line).strip() for name, line in re.findall(
+                    r'<h2>([^<]*\([A-Z]+\))</h2><p class="passage-count">(.*?)</p>', html, re.S)}
+                self.assertEqual(lines[heading("NVDA")], f"10 passages gathered, {relevant} judged relevant")
+                self.assertEqual(lines[heading("GOOGL")],
+                                 "1 passages gathered, relevance not judged (the judge's reply could not be read)")
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_resolved_scope_in_header(self):
         data = handwritten()
         header = render(json.dumps(data).encode()).split("</header>", 1)[0]
-        companies = re.search(r"Companies:\s*(.*?)\s*·\s*Filings:", visible(header), re.S)
+        companies = re.search(r'<th scope="row">Companies</th><td>(.*?)</td>', header, re.S)
         self.assertIsNotNone(companies)
         for text in ("GOOGL", "NVDA", "named in the question"):
             self.assertIn(text, companies[1])
         for text in ("OUT", "every company in the corpus"):
             self.assertNotIn(text, companies[1])
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_nonworkflow_groups_two_cited_companies(self):
         data = loop_record(comparison=True)
         assert_groups(self, render(json.dumps(data).encode()), data)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_nonworkflow_single_company_answer_bytes(self):
         """DELIBERATE PIN. One cited company keeps the original answer bytes."""
         data = loop_record(comparison=False)
         self.assertEqual(answer_digest(render(json.dumps(data).encode())),
-                         "a26cae6e6d7c61c5bc2ead5db359d7cd955290b4c9a8df3e1306ba5c9cc7cf8d")
+                         "7ea6ebcb9c38ecb4639dab2c985d36c19d150ad4da9c3093fcaaf50c4f660385")
 
     def test_global_unavailable_table(self):
         """DELIBERATE PIN. D3 keeps escaped cells and blanks for all three null fields."""
