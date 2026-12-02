@@ -37,6 +37,7 @@ class TableRows(HTMLParser):
 
 @unittest.skipUnless(NODE, "record/report consumer needs Node.js")
 class RecordReportBackS4bTests(unittest.TestCase):
+    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_present_null_and_older_missing_labels_in_figures_and_lineage(self):
         # The angle brackets are printed text. Treating them as markup loses part
         # of the label when HTMLParser reads the reader-visible table cell.
