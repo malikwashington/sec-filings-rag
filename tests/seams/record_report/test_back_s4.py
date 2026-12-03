@@ -1,6 +1,5 @@
 """S4 record_report back: the real JavaScript consumers read a calculated record."""
 import json
-import re
 import shutil
 import subprocess
 import unittest
@@ -51,7 +50,6 @@ def calculated_record():
 
 @unittest.skipUnless(NODE, "Node.js is not installed; record/report consumer tests need node")
 class RecordReportBackS4Tests(unittest.TestCase):
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_report_body_figures_and_lineage_accept_the_calc_shape(self):
         # The record travels as JSON text through the subprocess, not as a Python object.
         renderer = (ROOT / "web" / "report" / "render.mjs").as_uri()
@@ -66,19 +64,21 @@ process.stdout.write(JSON.stringify({{plain: renderReport(record), body: renderB
         self.assertEqual(completed.returncode, 0, completed.stderr)
         result = json.loads(completed.stdout)
         self.assertIn("computed by us", result["plain"])
-        self.assertIn("USD (computed by us", result["plain"])
-        visible_body = unescape(re.sub(r"<[^>]+>", "", result["body"]))
-        self.assertIn('printed as "Operating income"', visible_body)
-        self.assertIn("14,592,000,000", result["body"])
+        # Figures print with units ($14.6B); the whole amount stays in the hover title.
+        self.assertIn("$14.6B (computed by us", result["plain"])
+        self.assertIn("computed by us: 14,592,000,000 USD", result["plain"])
+        # The inputs' printed labels are in the figure's hover title, not in the visible text.
+        self.assertIn('printed as "Operating income"', unescape(result["body"]))
+        self.assertIn("$14.6B", result["body"])
         self.assertIn("Computed figures are our arithmetic on the filing's tagged figures. "
                       "They are not the company's own adjusted measures.", unescape(result["body"]))
         self.assertEqual(len(result["figures"]), 1)
         self.assertEqual(result["figures"][0], {
             "n": 1, "company": "MCD", "measure": "ebitda", "period": "2025-01-01 to 2025-12-31",
-            "value": "14,592,000,000 USD", "as_printed": "computed by us", "label": "computed by us",
+            "value": "$14.6B", "as_printed": "computed by us", "label": "computed by us",
             "filed": "2026-02-24", "sec_url": URL,
         })
-        self.assertIn("Printed label", result["figureHtml"])
+        self.assertIn("<th>Value source</th>", result["figureHtml"])
         self.assertEqual(len(result["lineage"]), 1)
         row = result["lineage"][0]
         self.assertEqual({key: row[key] for key in (

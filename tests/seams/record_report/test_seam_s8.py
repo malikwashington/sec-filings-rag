@@ -12,7 +12,6 @@ from tests.seams.record_report.test_front_s8 import market_inputs, market_store
 
 @unittest.skipUnless(NODE, "record/report crossing needs Node.js")
 class SavedMarketReportTests(unittest.TestCase):
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_saved_record_groups_each_claim_and_gap_once(self):
         root, db, digest = market_store(self)
         for active, missing, comparison in (("NVDA", "GOOGL", True), ("GOOGL", "NVDA", True),
@@ -26,7 +25,6 @@ class SavedMarketReportTests(unittest.TestCase):
                 assert_unavailable_table(self, html, missing)
                 assert_passage_item(self, html, missing)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_only_selected_passages_reach_lineage(self):
         root, db, digest = market_store(self)
         args = market_inputs(db, digest, both_passages=True, cite_unselected=True)
@@ -47,7 +45,6 @@ class SavedMarketReportTests(unittest.TestCase):
                           (goog, "select_evidence", 8), (nv, "select_evidence", 7)])
         assert_groups(self, render(saved), data, other_relevant=1)
 
-    @unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")
     def test_saved_loop_answer_uses_cited_company_count(self):
         root, db, digest = market_store(self)
         for comparison in (True, False):
@@ -61,4 +58,4 @@ class SavedMarketReportTests(unittest.TestCase):
                     assert_groups(self, html, data)
                 else:
                     self.assertEqual(answer_digest(html),
-                                     "da865b2a8324e6c7a99a4be3776d1773d6c4ab033a85e1ad04b9a92eef87e766")
+                                     "01c47781f69d8e7cf98ed7275b43341f0fd0774f1cd5d9cb9fcf14017279a43a")
