@@ -32,6 +32,18 @@ def _reject_json_constant(value: str) -> None:
     raise ValueError("Invalid JSON constant")
 
 
+class _TooLongInteger:
+    """Stands in for a JSON integer past int()'s digit limit; no field check accepts it."""
+
+
+def _parse_int(text: str):
+    # The body is valid JSON, so it is judged on its fields rather than refused as bad_json.
+    try:
+        return int(text)
+    except ValueError:
+        return _TooLongInteger()
+
+
 def _available_forms(companies: dict) -> set[str]:
     return {form for company in companies["companies"] for form in company["forms"]}
 
@@ -186,7 +198,8 @@ def build_app(records: Path, web: Path, asker=None, store_path=None, options=Non
                 return error("too_large", "The request body exceeds 16,384 bytes.", 413)
             body.extend(chunk)
         try:
-            value = json.loads(body.decode("utf-8"), parse_constant=_reject_json_constant)
+            value = json.loads(body.decode("utf-8"), parse_constant=_reject_json_constant,
+                               parse_int=_parse_int)
         except (ValueError, RecursionError):
             return error("bad_json", "Send a JSON object with only the supported fields.")
         if not isinstance(value, dict) or value.keys() - _ASK_FIELDS:
