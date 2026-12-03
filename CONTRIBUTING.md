@@ -61,7 +61,7 @@ Planned and not yet in place: a local pre-commit hook and a CI step that refuse 
 
 ## The audit trail
 
-The files under `audit/` are a record, kept in git, of what was pinned and what was run. `audit/page_readings.jsonl` is the pin table: for each filing, the SHA-256 of its page and of the reading of that page. It is the answer key extractions are checked against. `audit/pins.jsonl` is its log.
+The files under `audit/` are a record, kept in git, of what was pinned and what was run. `audit/page_readings.jsonl` is the pin table: for each filing, the SHA-256 of its page in canonical form (without the script tag the SEC adds to each download) and of the reading of that page. It is the answer key extractions are checked against. `audit/pins.jsonl` is its log.
 
 Neither file is edited by hand. They are changed only through the checker, with a reason:
 
@@ -69,4 +69,4 @@ Neither file is edited by hand. They are changed only through the checker, with 
 .venv/bin/python scripts/check_extraction.py --pin --reason "why the readings are being pinned"
 ```
 
-The checker refuses to change or drop a reading that is already pinned unless `--repin` is given too. Pinning reads every page, so it needs the corpus under `data/`. A table changed any other way no longer matches its log, and the `audit-trail` check fails.
+The checker refuses to change or drop a reading that is already pinned unless `--repin` is given too. Pinning reads every page, so it needs the fetched corpus under `data/` of the folder given with `--root` (the repository by default). A check never writes under `audit/`; its run log goes to `data/check_extraction/`. A table changed any other way no longer matches its log, and the `audit-trail` check fails.
