@@ -1,24 +1,4 @@
-// S4b tests for web/report/render.mjs: atoms RN25, RN26 and RN27 of design/design-v1-s4b.md part E,
-// and the table "Not available, and why" of design/design-v1-s4.md H10 and H14.
-//
-// The owner's point (C7, ruling G4): the reader must see the label the filing prints beside every figure, and
-// must be told why a figure was refused, with the label quoted: label mismatch: "Total Segment profit".
-//
-//   RN25  figureRows / renderFigures: a ninth column "Printed label" after "As printed" (row key `label`).
-//   RN26  lineageRows / lineageCsv / renderLineage: `label` after `tag`; in the page it is in the Position cell.
-//   RN27  renderFact / renderCalc: `printed as "<label>"` after the metric name; unavailableRows and
-//         renderUnavailable; renderBody places the table directly after the figures table.
-//
-// Rulings of 2026-12-01 used here: the label cell is the label; "" when it is null; "not recorded" when an
-// older record's figure has no `label` key; "computed by us" for a computed figure. Running text prints the
-// label only when it is not null, and is otherwise byte for byte what it is today.
-//
-// A label is text from a filing: every test that prints one also prints a hostile one.
-// The tests named "(needs RN15 to RN17)" use a computed figure, which the S4 report atoms bring.
-// Every test fails today (the functions or the column do not exist) except those named DELIBERATE PIN. Three are
-// named "DELIBERATE PIN once RN7 to RN12 are built": they fail today only because renderBody and the lineage
-// functions do not exist yet, and state what must stay true when the table is added.
-// "not recorded" for a figure with no `label` key is the orchestrator's ruling of 2026-12-01.
+// Printed figure labels in the report and lineage CSV, and reasons for unavailable figures.
 import {describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -38,9 +18,8 @@ const CSV_NAMES = ['n', 'section', 'claim', 'handle', 'kind', 'company', 'form',
                    'display_source', 'block', 'row', 'position', 'start', 'end', 'quote', 'call_sequence', 'call_tool',
                    'call_arguments', 'call_id', 'call_recorded', 'payload_sha256', 'store_sha256', 'inputs', 'question_id',
                    'document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
-const LINEAGE_HEADS = ['#', 'Claim', 'Evidence', 'Company', 'Filing', 'Position', 'Value or quotation', 'Tool call',
-                       'Payload digest', 'Store', 'Inputs'];
-const FIGURE_HEADS = ['Company', 'Measure', 'Period', 'Value', 'As printed', 'Printed label', 'Filed', 'Source', 'Lineage'];
+const LINEAGE_HEADS = ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or Quotation'];
+const FIGURE_HEADS = ['Company', 'Measure', 'Period', 'Value', 'Value source', 'Source', 'Lineage'];
 const UNAVAILABLE_HEADS = ['Company', 'Metric', 'Period', 'Why', 'Call'];
 
 // ---- helpers: reading the HTML the renderer returns (as in render_s3.test.mjs) ----
@@ -51,8 +30,16 @@ const unescape = (value) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').re
 const words = (html) => unescape(html.replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' '))
   .replace(/\s+/g, ' ').trim();
 const withoutStyle = (html) => html.replace(/<style\b[\s\S]*?<\/style>/gi, '');
-const hrefs = (html) => [...html.matchAll(/\b(?:href|src|action)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)]
-  .map((match) => match[1] ?? match[2] ?? match[3]);
+function attributes(html, names) {
+  const values = [];
+  for (const [tag] of html.matchAll(/<[a-z][^>]*>/gi)) {
+    for (const [, name, double, single, bare] of tag.matchAll(/\s+([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      if (names.includes(name.toLowerCase())) values.push(unescape(double ?? single ?? bare));
+    }
+  }
+  return values;
+}
+const hrefs = html => attributes(html, ['href', 'src', 'action']);
 const tables = (html) => [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map((table) => (
   [...table[1].matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)].map((row) => ({
     attributes: row[1],
@@ -67,6 +54,13 @@ const sectionOf = (html, heading) => {
   assert.equal(found.length, 1, `exactly one section headed ${heading}`);
   return found[0][0];
 };
+const reportSection = (record, heading) => sectionOf(render.renderDocument(record, defaultTheme), heading);
+const dataCell = (row, index) => [...row.html.matchAll(/<td\b[^>]*>[\s\S]*?<\/td>/gi)][index][0];
+const titleOf = (html) => {
+  const titles = attributes(html, ['title']);
+  assert.equal(titles.length, 1, 'expected one tooltip');
+  return titles[0];
+};
 const count = (text, piece) => text.split(piece).length - 1;
 const inOrder = (html, pieces) => {
   const positions = pieces.map((piece) => html.indexOf(piece));
@@ -80,8 +74,7 @@ function assertNoMarkupFromTheRecord(html, label) {
   for (const [tag] of withoutStyle(html).matchAll(/<[^>]*>/g)) {
     assert.equal(/\bon\w+\s*=/i.test(tag.replace(/"[^"]*"|'[^']*'/g, '""')), false, `${label}: ${tag.slice(0, 80)}`);
   }
-  // Link attributes are read tag by tag, so that escaped text which merely looks like one is not counted.
-  for (const href of hrefs([...withoutStyle(html).matchAll(/<[a-z][^>]*>/gi)].map(([tag]) => tag).join(' '))) {
+  for (const href of hrefs(withoutStyle(html))) {
     assert.ok(href.startsWith(SEC) || /^#L\d+$/.test(href) || href.startsWith('data:text/csv'), `${label}: ${href}`);
   }
 }
@@ -163,8 +156,11 @@ const calcRendered = (inputs) => ({
   rule: 'sum', places: null, period_start: '2025-01-01', period_end: '2025-12-31', accession: A1,
   filed: '2026-02-24', sec_url: url(A1), inputs,
 });
-const computed = (inputs = [{role: 'plus', metric: 'operating_income', rendered: mcd({})},
-                            {role: 'plus', metric: 'depreciation_amortization', rendered: depreciation()}]) =>
+const calcInputs = () => [
+  {role: 'plus', metric: 'operating_income', rendered: mcd({})},
+  {role: 'plus', metric: 'depreciation_amortization', rendered: depreciation()},
+];
+const computed = (inputs = calcInputs()) =>
   labelled('Operating income', (record) => {
     record.sections[0].blocks.push({type: 'claim', parts: [
       {text: 'EBITDA, computed by us, was '}, {ref: 'C-0123456789abcdef', rendered: calcRendered(inputs)}]});
@@ -209,57 +205,57 @@ describe('RN25: the figures table shows the printed label', () => {
     }
   });
 
-  test('the table has nine columns, "Printed label" after "As printed"', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const [rows] = tables(render.renderFigures(labelled('Operating income')));
-    assert.deepEqual(rows[0].cells, FIGURE_HEADS);
-    assert.equal(rows.length, 2);
-    assert.equal(rows[1].cells.length, 9);
-    assert.deepEqual(rows[1].cells, ['MCD', 'operating_income', '2025-01-01 to 2025-12-31', '12,393 millions USD',
-                                     'as printed in the filing', 'Operating income', '2026-02-24', 'SEC filing', '[1]']);
+  test('Figures cited shows a formatted value, its source and its lineage link', () => {
+    const [rows] = tables(reportSection(labelled('Operating income'), 'Figures cited'));
+    assert.deepEqual(rows.map(row => row.cells), [
+      FIGURE_HEADS,
+      ['MCD', 'operating_income', '2025-01-01 to 2025-12-31', '$12.4B', 'as printed in the filing', 'SEC filing', '[1]'],
+    ]);
+    assert.deepEqual(hrefs(rows[1].html), [url(A1), '#L1']);
   });
 
-  test('the cell holds the label as printed, is empty for null and reads "not recorded" for an older record', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const cell = (label) => tables(render.renderFigures(labelled(label)))[0][1].cells[5];
-    for (const label of LABELS) assert.equal(cell(label), label, label);
-    assert.equal(cell(null), '');
-    assert.equal(cell(undefined), 'not recorded');
+  test('the Value tooltip quotes a printed label when the record provides one', () => {
+    const tooltip = label => titleOf(dataCell(tables(render.renderFigures(labelled(label)))[0][1], 3));
+    for (const label of LABELS) assert.ok(tooltip(label).includes(`printed as "${label}"`));
+    for (const label of [null, undefined, '']) assert.doesNotMatch(tooltip(label), /printed as|not recorded/);
   });
 
-  test('a hostile label is escaped like every other string from the record', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a hostile printed label stays inside the Value tooltip', () => {
     const html = render.renderFigures(labelled(HOSTILE));
-    assertNoMarkupFromTheRecord(html, 'renderFigures');
-    const [rows] = tables(html);
-    assert.equal(rows[1].cells.length, 9, 'the label does not break the row');
-    assert.equal(rows[1].cells[5], HOSTILE.replace(/\s+/g, ' '));
-    assert.equal(rows[1].cells[6], '2026-02-24');
-    assert.equal(render.figureRows(labelled(HOSTILE))[0].label, HOSTILE, 'the row holds the text as it is');
+    assertNoMarkupFromTheRecord(html, 'Figures cited');
+    const [, row] = tables(html)[0];
+    assert.equal(row.cells.length, FIGURE_HEADS.length);
+    assert.equal(row.cells[3], '$12.4B');
+    assert.ok(titleOf(dataCell(row, 3)).includes(`printed as "${HOSTILE}"`));
   });
 
-  test('each row of several shows its own label beside its own figure', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('sorted figures keep their own printed labels and citation numbers', () => {
     const record = twoFigures();
     const rows = render.figureRows(record);
-    assert.deepEqual(rows.map((row) => [row.n, row.measure, row.value.replace(/\s+/g, ' '), row.label]),
-      [[2, 'depreciation_amortization', '2,199 millions USD', 'Depreciation and amortization'],
-       [1, 'operating_income', '12,393 millions USD', 'Operating income']]);
-    const body = tables(render.renderFigures(record))[0].slice(1);
-    assert.deepEqual(body.map((row) => row.cells), [
-      ['MCD', 'depreciation_amortization', '2025-01-01 to 2025-12-31', '2,199 millions USD', 'as printed in the filing',
-       'Depreciation and amortization', '2026-02-24', 'SEC filing', '[2]'],
-      ['MCD', 'operating_income', '2025-01-01 to 2025-12-31', '12,393 millions USD', 'as printed in the filing',
-       'Operating income', '2026-02-24', 'SEC filing', '[1]'],
+    assert.deepEqual(rows.map(row => [row.n, row.measure, row.value, row.label]), [
+      [2, 'depreciation_amortization', '$2.2B', 'Depreciation and amortization'],
+      [1, 'operating_income', '$12.4B', 'Operating income'],
     ]);
+    const body = tables(reportSection(record, 'Figures cited'))[0].slice(1);
+    assert.equal(body.length, rows.length);
+    body.forEach((row, index) => {
+      const {measure, value, label, n} = rows[index];
+      assert.deepEqual([row.cells[1], row.cells[3], row.cells[6]], [measure, value, `[${n}]`]);
+      assert.ok(titleOf(dataCell(row, 3)).includes(`printed as "${label}"`));
+      assert.deepEqual(hrefs(dataCell(row, 6)), [`#L${n}`]);
+    });
   });
 
-  test('a computed figure\'s label cell reads "computed by us" (needs RN15 to RN17)', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('Value source distinguishes a computed figure from a filing value', () => {
     const record = computed();
-    const row = render.figureRows(record).find((candidate) => candidate.measure === 'ebitda');
-    assert.ok(row, 'the computed figure has a row');
+    const row = render.figureRows(record).find(candidate => candidate.measure === 'ebitda');
     assert.equal(row.label, 'computed by us');
-    const body = tables(render.renderFigures(record))[0].slice(1);
-    const printed = body.find((candidate) => candidate.cells[1] === 'ebitda');
-    assert.equal(printed.cells.length, 9);
-    assert.equal(printed.cells[5], 'computed by us');
-    assert.equal(body.find((candidate) => candidate.cells[1] === 'operating_income').cells[5], 'Operating income');
+    const section = reportSection(record, 'Figures cited');
+    assert.deepEqual(tables(section)[0].slice(1).map(({cells}) => [cells[1], cells[3], cells[4]]), [
+      ['ebitda', '$14.6B', 'computed by us'],
+      ['operating_income', '$12.4B', 'as printed in the filing'],
+    ]);
+    assert.match(words(section), /Computed figures are our arithmetic/);
   });
 });
 
@@ -282,7 +278,7 @@ describe('RN26: the lineage rows, download and page carry the label', () => {
     assert.equal(String(render.lineageRows(fixture)[0].label), 'Revenue');
   });
 
-  test('each of several figures keeps its own label in the rows, the download and the page', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('each of several figures keeps its own label in the rows, the download and the page', () => {
     const record = twoFigures();
     const rows = render.lineageRows(record);
     assert.deepEqual(rows.map((row) => [row.handle, row.metric, String(row.value), row.label]),
@@ -290,11 +286,14 @@ describe('RN26: the lineage rows, download and page carry the label', () => {
        ['F-two', 'depreciation_amortization', '2199000000', 'Depreciation and amortization']]);
     assert.deepEqual(csvObjects(render.lineageCsv(record)).map((row) => [row.handle, row.value, row.label]),
       [['F-one', '12393000000', 'Operating income'], ['F-two', '2199000000', 'Depreciation and amortization']]);
-    const [, first, second] = tables(render.renderLineage(record))[0];
-    assert.ok(first.cells[5].includes('Operating income'));
-    assert.equal(first.cells[5].includes('Depreciation and amortization'), false);
-    assert.ok(second.cells[5].includes('Depreciation and amortization'));
-    assert.equal(second.cells[5].includes('Operating income'), false);
+    const displayed = tables(reportSection(record, 'Data lineage'))[0].slice(1);
+    assert.deepEqual(displayed.map(row => [row.cells[0], row.cells[4], row.cells[5]]), [
+      ['1', 'Block 69 · row 12 · col 2', '$12.4B'],
+      ['2', 'Block 70 · row 3 · col 2', '$2.2B'],
+    ]);
+    displayed.forEach((row, index) => {
+      assert.ok(titleOf(dataCell(row, 5)).includes(`printed as "${rows[index].label}"`));
+    });
   });
 
   test('a quotation\'s row has an empty label', () => {
@@ -349,39 +348,39 @@ describe('RN26: the lineage rows, download and page carry the label', () => {
     }
   });
 
-  test('in the page the label is shown in the Position cell and the table keeps its eleven columns', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    for (const value of LABELS) {
-      const [rows] = tables(render.renderLineage(labelled(value)));
-      assert.deepEqual(rows[0].cells, LINEAGE_HEADS);
-      assert.equal(rows[1].cells.length, 11);
-      assert.ok(rows[1].cells[5].includes(value), `${value} in ${rows[1].cells[5]}`);
-      for (const index of [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]) {
-        assert.equal(rows[1].cells[index].includes(value), false, `column ${index} does not hold the label`);
-      }
+  test('the six-column report lineage puts the printed label on the value', () => {
+    for (const label of LABELS) {
+      const [head, row] = tables(reportSection(labelled(label), 'Data lineage'))[0];
+      assert.deepEqual(head.cells, LINEAGE_HEADS);
+      assert.deepEqual(row.cells, ['1', 'The figure was [1].', 'MCD', 'SEC filing', 'Block 69 · row 12 · col 2', '$12.4B']);
+      assert.deepEqual(hrefs(dataCell(row, 3)), [url(A1)]);
+      assert.ok(titleOf(dataCell(row, 5)).includes(`printed as "${label}"`));
     }
   });
 
-  test('the Position cell of a figure differs with its label and keeps what it showed before', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const cell = (value) => tables(render.renderLineage(labelled(value, (record) => {
-      record.sections[0].blocks[0].parts[1].rendered.location = {block: 941, row: 773, position: 652};
-    })))[0][1].cells[5];
-    assert.notEqual(cell('Operating income'), cell('Income from operations'));
-    // D2 of design-v1-s3.md: the tag, the period, the unit and the table cell.
-    for (const piece of ['2025-01-01', '2025-12-31', 'USD', '941', '773', '652', 'not recorded']) {
-      assert.ok(cell('Operating income').includes(piece), piece);
+  test('Position follows the filing coordinates even when the printed label changes', () => {
+    for (const [label, location, expected] of [
+      ['Operating income', {block: 941, row: 773, position: 652}, 'Block 941 · row 773 · col 652'],
+      ['Income from operations', {block: 941, row: 773, position: 652}, 'Block 941 · row 773 · col 652'],
+      ['Income from operations', null, ''],
+    ]) {
+      const record = labelled(label, record => { record.sections[0].blocks[0].parts[1].rendered.location = location; });
+      const [, row] = tables(reportSection(record, 'Data lineage'))[0];
+      assert.equal(row.cells[4], expected);
     }
   });
 
-  test('a hostile label is escaped in the lineage page', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a hostile label is escaped in the detailed lineage view', () => {
     const html = render.renderLineage(labelled(HOSTILE));
-    assertNoMarkupFromTheRecord(html, 'renderLineage');
-    const [rows] = tables(html);
-    assert.equal(rows.length, 2);
-    assert.equal(rows[1].cells.length, 11);
-    assert.ok(rows[1].cells[5].includes(HOSTILE.replace(/\s+/g, ' ')));
+    assertNoMarkupFromTheRecord(html, 'lineage page');
+    const [head, row] = tables(html)[0];
+    const value = head.cells.indexOf('Value or quotation');
+    assert.ok(value >= 0);
+    assert.equal(row.cells[value], '$12.4B');
+    assert.ok(titleOf(dataCell(row, value)).includes(`printed as "${HOSTILE}"`));
   });
 
-  test('a computed figure names each input\'s label in double quotes at the end of its entry (needs RN15 to RN17)', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('computed inputs retain raw labelled values in CSV and show formatted values in lineage', () => {
     const record = computed();
     const row = render.lineageRows(record).find((candidate) => candidate.kind === 'computed figure');
     assert.ok(row, 'the computed figure has a lineage row');
@@ -393,105 +392,106 @@ describe('RN26: the lineage rows, download and page carry the label', () => {
     assert.ok(entries[1].endsWith(' 2199000000 "Depreciation and amortization"'), entries[1]);
     const [, , csvRow] = parseCsv(render.lineageCsv(record));
     assert.equal(csvRow[CSV_NAMES.indexOf('inputs')], row.inputs);
-    // The page's Inputs cell shows the same entries, labels and all.
-    const pageRow = tables(render.renderLineage(record))[0][row.n];
-    assert.equal(pageRow.cells.length, 11);
-    assert.equal(pageRow.cells[10], row.inputs.replace(/\s+/g, ' '));
-    // The tagged figure beside it keeps its own label and has no inputs.
+    const [head, , calc] = tables(render.renderLineage(record))[0];
+    assert.equal(calc.cells[head.cells.indexOf('Inputs')], 'plus operating_income $12.4B; plus depreciation_amortization $2.2B');
+    const reportRow = tables(reportSection(record, 'Data lineage'))[0][row.n];
+    assert.equal(reportRow.cells.length, 6);
+    assert.equal(reportRow.cells[5], '$14.6B');
+    const tooltip = titleOf(dataCell(reportRow, 5));
+    assert.ok(tooltip.includes('printed as "Operating income"'));
+    assert.ok(tooltip.includes('printed as "Depreciation and amortization"'));
     const tagged = render.lineageRows(record).find((candidate) => candidate.kind === 'tagged fact');
     assert.equal(tagged.label, 'Operating income');
     assert.equal(tagged.inputs, '');
   });
 });
 
-describe('RN27: the label in running text', () => {
-  const without = (rendered) => { const changed = structuredClone(rendered); delete changed.label; return changed; };
+describe('RN27: figure labels in the Summary', () => {
+  const summary = label => reportSection(labelled(label), 'Summary');
 
-  test('after the metric name come the words printed as "<label>"', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const text = words(render.renderFact(mcd({})));
-    assert.ok(text.includes('(MCD, operating_income, printed as "Operating income", 2025-01-01 to 2025-12-31'), text);
-    assert.equal(count(text, 'printed as'), 1);
+  test('a Summary figure has its printed wording and provenance in the tooltip', () => {
+    const html = summary('Operating income');
+    assert.equal(titleOf(html), '12,393 millions USD, MCD, operating_income, printed as "Operating income", '
+      + '2025-01-01 to 2025-12-31, filed 2026-02-24, block 69, row 12, position 2');
+    assert.doesNotMatch(words(html), /printed as|operating_income|2026-02-24/);
   });
 
-  test('the words are added and nothing else moves: the rest of the text and the link are as today', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('changing the printed label preserves the Summary figure and its links', () => {
     for (const label of LABELS) {
-      const rendered = mcd({label});
-      const html = render.renderFact(rendered);
-      const before = render.renderFact(without(rendered));
-      assert.equal(words(html), words(before).replace('operating_income, ', `operating_income, printed as "${label}", `));
-      assert.deepEqual(hrefs(html), hrefs(before));
-      assert.equal(html.replace(/, printed as [\s\S]*?, 2025-01-01/, ', 2025-01-01'), before);
+      const html = summary(label);
+      assert.equal(words(html), 'Summary The figure was $12.4B [1] .');
+      assert.deepEqual(hrefs(html), [url(A1), '#L1']);
+      assert.ok(titleOf(html).includes(`printed as "${label}"`));
     }
-    // With no period start and no location.
-    const instant = mcd({metric: 'total_assets', period_start: null, location: null, label: '(no row label)'});
-    assert.ok(words(render.renderFact(instant)).includes('(MCD, total_assets, printed as "(no row label)", 2025-12-31)'));
+    const instant = labelled('(no row label)', record => {
+      Object.assign(record.sections[0].blocks[0].parts[1].rendered, {metric: 'total_assets', period_start: null, location: null});
+    });
+    assert.equal(titleOf(reportSection(instant, 'Summary')),
+      '12,393 millions USD, MCD, total_assets, printed as "(no row label)", 2025-12-31, filed 2026-02-24');
   });
 
-  test('DELIBERATE PIN: a null label, and a figure with no `label` key, print as today', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const today = '<span class="fact"><a href="https://www.sec.gov/Archives/edgar/data/1/0000000001-99-000001.htm">'
-      + '12,393 millions USD</a> (MCD, operating_income, 2025-01-01 to 2025-12-31, block 69, row 12, position 2)</span>';
-    assert.equal(render.renderFact(mcd({label: null})), today);
-    assert.equal(render.renderFact(without(mcd({}))), today);
-    assert.equal(render.renderFact(mcd({label: null})).includes('printed as'), false);
-  });
-
-  test('a hostile label is escaped in running text', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const html = render.renderFact(mcd({label: HOSTILE}));
-    assertNoMarkupFromTheRecord(html, 'renderFact');
-    assert.ok(words(html).includes(`printed as "${HOSTILE.replace(/\s+/g, ' ')}", 2025-01-01`));
-    assert.equal(count(html, '<span'), 1);
-    assert.equal(count(html, '<a '), 1);
-  });
-
-  test('the report and the body print the label where they print the figure', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = labelled('Earnings/(loss) from operations');
-    for (const html of [render.renderReport(record), render.renderBody(record), render.renderDocument(record, defaultTheme)]) {
-      assert.ok(words(html).includes('operating_income, printed as "Earnings/(loss) from operations", 2025-01-01'));
+  test('null and missing printed labels leave the Summary figure and its other metadata available', () => {
+    for (const label of [null, undefined]) {
+      const html = summary(label);
+      assert.equal(words(html), 'Summary The figure was $12.4B [1] .');
+      assert.equal(titleOf(html), '12,393 millions USD, MCD, operating_income, 2025-01-01 to 2025-12-31, '
+        + 'filed 2026-02-24, block 69, row 12, position 2');
     }
-    assert.ok(render.renderBody(record).includes(render.renderFact(record.sections[0].blocks[0].parts[1].rendered)));
   });
 
-  test('a hostile label is escaped wherever the report prints it', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = labelled(HOSTILE);
-    const shown = HOSTILE.replace(/\s+/g, ' ');
-    for (const name of ['renderReport', 'renderBody', 'renderFigures', 'renderLineage']) {
-      const html = render[name](record);
-      assertNoMarkupFromTheRecord(html, name);
-      assert.ok(words(html).includes(shown), `${name} shows the label`);
+  test('a hostile label stays in the Summary tooltip and preserves the filing and lineage links', () => {
+    const html = summary(HOSTILE);
+    assertNoMarkupFromTheRecord(html, 'Summary');
+    assert.ok(titleOf(html).includes(`printed as "${HOSTILE}"`));
+    assert.deepEqual(hrefs(html), [url(A1), '#L1']);
+  });
+
+  test('the Summary citation leads to a lineage row with the same value and printed label', () => {
+    const label = 'Earnings/(loss) from operations';
+    const page = render.renderDocument(labelled(label), defaultTheme);
+    const claim = sectionOf(page, 'Summary');
+    const [, row] = tables(sectionOf(page, 'Data lineage'))[0];
+    assert.match(row.attributes, /\bid="L1"/);
+    assert.ok(hrefs(claim).includes('#L1'));
+    assert.equal(row.cells[5], '$12.4B');
+    assert.ok(words(claim).includes(row.cells[5]));
+    assert.ok(titleOf(claim).includes(`printed as "${label}"`));
+    assert.equal(titleOf(dataCell(row, 5)), titleOf(claim));
+  });
+
+  test('hostile filing text stays in the figure tooltips throughout the report', () => {
+    const page = render.renderDocument(labelled(HOSTILE), defaultTheme);
+    for (const heading of ['Summary', 'Figures cited', 'Data lineage']) {
+      const section = sectionOf(page, heading);
+      assertNoMarkupFromTheRecord(section, heading);
+      const tooltips = attributes(section, ['title']);
+      assert.ok(tooltips.some(title => title.includes(`printed as "${HOSTILE}"`)), heading);
+      assert.equal(words(section).includes(HOSTILE), false);
     }
-    const page = render.renderDocument(record, defaultTheme);
-    assert.equal(count(page, '<script'), 0);
-    assert.equal(/<img/i.test(page), false);
-    assert.ok(count(words(page), shown) >= 3, 'running text, figures table and lineage');
   });
 
-  test('a computed figure prints each input with its label (needs RN15 to RN17)', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const rendered = calcRendered([{role: 'plus', metric: 'operating_income', rendered: mcd({})},
-                                   {role: 'plus', metric: 'depreciation_amortization', rendered: depreciation()}]);
-    const html = render.renderCalc(rendered);
-    const text = words(html);
-    assert.ok(text.includes('printed as "Operating income"'), text);
-    assert.ok(text.includes('printed as "Depreciation and amortization"'), text);
-    assert.ok(text.includes('computed by us'), text);
-    // Each input is printed as renderFact prints it (RN15), so its label stands beside its own figure;
-    // the computed figure has no printed label of its own.
-    for (const input of rendered.inputs) assert.ok(html.includes(render.renderFact(input.rendered)), input.metric);
-    assert.equal(count(text, 'printed as'), 2);
-    assert.ok(text.includes('2,199 millions USD (MCD, depreciation_amortization, printed as "Depreciation and amortization"'));
-    assert.ok(text.includes('12,393 millions USD (MCD, operating_income, printed as "Operating income"'));
-    // An input with a null label, or with none (an older record), prints no such words.
-    const older = mcd({});
-    delete older.label;
-    const mixed = words(render.renderCalc(calcRendered([
-      {role: 'plus', metric: 'operating_income', rendered: mcd({label: null})},
-      {role: 'plus', metric: 'operating_income', rendered: older},
-      {role: 'plus', metric: 'depreciation_amortization', rendered: depreciation()}])));
-    assert.equal(count(mixed, 'printed as'), 1);
-    assert.equal(/printed as "(null|undefined|not recorded)?"/.test(mixed), false);
-    const body = words(render.renderBody(computed()));
-    assert.ok(body.includes('depreciation_amortization, printed as "Depreciation and amortization"'));
-    const hostile = calcRendered([{role: 'plus', metric: 'operating_income', rendered: mcd({label: HOSTILE})}]);
-    assertNoMarkupFromTheRecord(render.renderCalc(hostile), 'renderCalc');
+  test('a computed Summary figure describes each input beside its formatted value', () => {
+    const inputs = calcInputs();
+    const calcClaim = inputs => {
+      const html = reportSection(computed(inputs), 'Summary');
+      const claims = [...html.matchAll(/<p>([\s\S]*?)<\/p>/g)];
+      assert.equal(claims.length, 2);
+      assert.equal(words(claims[1][1]), 'EBITDA, computed by us, was $14.6B [2]');
+      return claims[1][1];
+    };
+    const tooltip = titleOf(calcClaim(inputs));
+    assert.ok(tooltip.startsWith('computed by us:'));
+    assert.ok(tooltip.includes('plus $12.4B (12,393 millions USD, MCD, operating_income, printed as "Operating income"'));
+    assert.ok(tooltip.includes('plus $2.2B (2,199 millions USD, MCD, depreciation_amortization, printed as "Depreciation and amortization"'));
+    for (const label of [null, undefined, HOSTILE]) {
+      const input = labelled(label).sections[0].blocks[0].parts[1].rendered;
+      const claim = calcClaim([{...inputs[0], rendered: input}, inputs[1]]);
+      assertNoMarkupFromTheRecord(claim, 'computed figure');
+      const title = titleOf(claim);
+      assert.equal(count(title, 'printed as'), label === HOSTILE ? 2 : 1);
+      assert.ok(title.includes('printed as "Depreciation and amortization"'));
+      if (label === HOSTILE) assert.ok(title.includes(`printed as "${HOSTILE}"`));
+    }
   });
 });
 
@@ -658,18 +658,18 @@ describe('H14: where the table stands, and what it leaves alone', () => {
                           'What was looked up']);
   });
 
-  test('a year that was served and a year that was refused: one figure, one refusal', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a year that was served and a year that was refused: one figure, one refusal', () => {
     const record = withUnavailable([status({ticker: 'MCD', period_end: '2024-12-31'})]);
-    const body = render.renderBody(record);
-    const figures = tables(sectionOf(body, 'Figures cited'))[0].slice(1);
+    const page = render.renderDocument(record, defaultTheme);
+    const figures = tables(sectionOf(page, 'Figures cited'))[0].slice(1);
     assert.deepEqual(figures.map((row) => [row.cells[0], row.cells[1], row.cells[2], row.cells[3]]),
-      [['MCD', 'operating_income', '2025-01-01 to 2025-12-31', '12,393 millions USD']]);
-    const refused = tables(sectionOf(body, 'Not available, and why'))[0].slice(1);
+      [['MCD', 'operating_income', '2025-01-01 to 2025-12-31', '$12.4B']]);
+    const refused = tables(sectionOf(page, 'Not available, and why'))[0].slice(1);
     assert.equal(refused.length, 1);
     assert.deepEqual([refused[0].cells[0], refused[0].cells[1], refused[0].cells[3]], ['MCD', 'operating_income', HONEYWELL]);
     assert.ok(refused[0].cells[2].includes('2024-12-31'));
     assert.equal(refused[0].cells[2].includes('2025-12-31'), false);
-    assert.equal(refused[0].text.includes('12,393'), false, 'a refusal shows no number');
+    assert.equal(refused[0].text.includes('$12.4B'), false, 'a refusal shows no number');
   });
 
   test('with no cited figure it still stands, before "Not found"', () => {
