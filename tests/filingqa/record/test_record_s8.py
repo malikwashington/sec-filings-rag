@@ -122,10 +122,10 @@ class RecordKeysTests(unittest.TestCase):
                 "total_usd": None, "mismatch": None,
                 "total_excludes": [],
             },
-            "scope_requested": None, "scope_note": None, "key_figures": None, "not_searched": [],
+            "key_figures": None, "not_searched": [],
             "ledger": [], "reply": EMPTY_REPLY, "sections": [], "rejected": [], "not_found": [],
             "unavailable": [], "provenance": {"v": 1, "setup": {"fingerprint": None, "parts": {},
-                "errors": {"setup": "not given to build_record"}}, "sources": []}, "key_figures": None,
+                "errors": {"setup": "not given to build_record"}}, "sources": []},
         })
 
     def test_resolution_and_workflow_are_preserved(self):
