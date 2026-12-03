@@ -1,14 +1,21 @@
 # Back-end tests: what is open
 
-State on dev after PR 68: `python -m unittest discover -s tests -t .`, run as the CI step does (with the leak check), gives 4754 tests, 0 failures and no "ResourceWarning: unclosed" lines.
+State on dev at ea60b3c (after PR 90): `python -m unittest discover -s tests -t .`, run as the CI step does (with the leak check), gives 4959 tests, 0 failures, 0 skips and no "ResourceWarning: unclosed" lines. Ruff, run as lint.yml does, passes.
 
-Everything this file used to list as missing, failing on purpose, or skipped for old behaviour has since been covered or revised, with the exceptions below. Atom ids refer to `plan-s8c.md`.
+Everything this file used to list as missing, failing on purpose, or skipped for old behaviour has since been covered or revised. Atom ids refer to `plan-s8c.md`.
 
 ## Still open
 
-### Skipped tests (14, being removed)
+Nothing.
 
-The 14 old report-body pins are re-pinned, and their skips removed, in PR 77. Until it merges they are skipped with `@unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")`. The other skips in the code depend on the machine (no Node.js, no numpy, no git repository, a file system without nanosecond times) and did not trigger in the CI-style run.
+## Added 2026-12-03
+
+- PR 83, rounds tests (HT12, AS4, CL41): `tests/filingqa/asker/test_asker_rounds.py`, `tests/filingqa/cli/test_cli_rounds.py`, `tests/filingqa/server_http/test_server_http_rounds.py`
+- PR 84, lint (repeated keys): `tests/filingqa/record/test_record_s8.py`
+- PR 85, index failure cost line, facts part refusals, negative printed figures: `tests/filingqa/index/test_index_cost.py`, `tests/filingqa/facts/test_facts_parts.py`, `tests/filingqa/store/test_store_reverse_rounding.py`
+- PR 87, SE7 and SE11 rulings pinned (dev is right, the proofs are wrong): `tests/filingqa/search/test_search_proof_rulings.py`
+- PR 89, AN1 booleans in the reply-schema enum and const, and HT5 over-long JSON integers: `tests/filingqa/anthropic_client/test_anthropic_client_bool_enum.py`, `tests/filingqa/server_http/test_server_http_big_int.py`
+- PR 90, TL15 served-handle filter: `tests/filingqa/tools/test_tools_served.py`, `tests/filingqa/server_mcp/test_server_mcp_served_handles.py`, with revised pins in `tests/filingqa/cli/test_cli_s2v.py`, `tests/filingqa/cli/test_cli_s8.py`, `tests/filingqa/server_mcp/test_server_mcp_s2v.py`, `tests/filingqa/server_mcp/test_server_mcp_s6.py` and `tests/whole/workflow/test_workflow_whole_s8c.py`
 
 ## Rebuild (PRs 72 to 76)
 
@@ -39,3 +46,4 @@ PR 60 changed no budget. It renamed five tests to match budgets that earlier cha
 - Humana's 2021 and 2022 EBITDA now come from the original 10-K's two separate lines: 2021 went from 3,744 to 3,861 and 2022 from 4,509 to 4,645.
 - Design rule C5, "the sum of the parts is refused", is reversed by PR 58: a total built from its parts is now accepted.
 - The built store and the search index were made before PRs 58 and 65, so they differ from what the code builds today until they are rebuilt.
+- TL15 drops repeats only when the MCP server is built with `drop_served=True` (`serve-mcp` turns it on). It applies to `search_text` only, not `get_facts` (the workflow re-reads its own facts). An identical repeat search gets an empty list plus the note, not the next passages, because search returns only its top k.
