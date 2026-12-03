@@ -121,7 +121,7 @@ def _serve_mcp(args) -> int:
         report["companies"] = table.sha256 if table is not None else None
         app = server_mcp.build_app(
             args.store, Ledger(args.ledger), token,
-            companies=table, soft_stop=True, quota=True, **app_options,
+            companies=table, soft_stop=True, quota=True, drop_served=True, **app_options,
         )
         if app_options:
             report["search"] = {

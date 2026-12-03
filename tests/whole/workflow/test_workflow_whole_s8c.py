@@ -280,7 +280,7 @@ class WholeWorkflowTests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         _, options = self.build_calls[0]
         self.assertIsNotNone(options["companies"])
-        self.assertEqual((options["soft_stop"], options["quota"]), (True, True))
+        self.assertEqual((options["soft_stop"], options["quota"], options["drop_served"]), (True, True, True))
         server = self.enterContext(TestClient(captured[0]))
 
         def send(request):
@@ -486,7 +486,9 @@ class WholeWorkflowTests(unittest.TestCase):
                               [([ticker], "What are the primary risk factors facing?")
                                for ticker in ("AAPL", "MSFT", "TSLA")] + [(["TSLA"], "primary risk factors")])
         retry = next(entry for entry in searches if entry["sequence"] == batch["sequence"])
-        self.assertTrue(set(retry["handles"]) & {row["handle"] for row in first_tesla[0]["grades"]})
+        # TL15: the server leaves out what this question was already served.
+        self.assertTrue(retry["handles"])
+        self.assertFalse(set(retry["handles"]) & {row["handle"] for row in first_tesla[0]["grades"]})
         self.assertGreaterEqual(len(batch["forward"]), 2)
         self.assert_judged_selections(run)
         # The fixture store lacks most key figures; they do not keep the run from ending "enough".

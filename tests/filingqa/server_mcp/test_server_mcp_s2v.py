@@ -315,7 +315,7 @@ class BuildAppSignatureTests(unittest.TestCase):
         parameters = inspect.signature(server_mcp.build_app).parameters
         self.assertEqual(list(parameters),
                          ["store_path", "ledger", "bearer_token", "clock", "settings", "index_path",
-                          "companies", "soft_stop", "quota"])
+                          "companies", "soft_stop", "quota", "drop_served"])
         for name in ("settings", "index_path"):
             self.assertIsNone(parameters[name].default, name)
             self.assertIs(parameters[name].kind, inspect.Parameter.POSITIONAL_OR_KEYWORD, name)

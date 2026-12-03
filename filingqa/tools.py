@@ -256,7 +256,8 @@ def stage_timings():
 
 def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
          max_items: int = 10, max_chars: int = 6000, max_seconds: float = 5.0,
-         settings: SearchSettings | None = None, companies=None, quota: bool = False) -> dict:
+         settings: SearchSettings | None = None, companies=None, quota: bool = False,
+         served: frozenset[str] = frozenset()) -> dict:
     too_small = "The empty payload exceeds max_chars"
     try:
         validated = validate(tool, arguments, names=companies is not None)
@@ -355,6 +356,18 @@ def call(db, scope: Scope, tool: str, arguments: dict, call_id: str,
     # Earlier query-dependent errors take precedence when the queries finish.
     if empty_exceeds_cap:
         raise ToolError("too_small", too_small)
+
+    # Evidence this question was already given is dropped before the trims,
+    # so its place goes to items the model has not seen (design L3, TL15).
+    if served:
+        fresh = [item for item in items
+                 if not (item.get("kind") == "evidence" and item.get("handle") in served)]
+        repeats = len(items) - len(fresh)
+        if repeats:
+            items = fresh
+            notes = [*notes, "1 item already served to this question was left out."
+                     if repeats == 1 else
+                     f"{repeats} items already served to this question were left out."]
 
     kept = items[:max(0, max_items)]
     while True:

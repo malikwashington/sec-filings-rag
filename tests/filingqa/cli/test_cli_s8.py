@@ -42,7 +42,7 @@ def helper_call(model, system, user, schema, *, api_key, effort="low", max_token
 
 
 def mcp_app(store_path, ledger, bearer_token, clock=None, settings=None, index_path=None,
-            companies=None, soft_stop=False, quota=False):
+            companies=None, soft_stop=False, quota=False, drop_served=False):
     """MC12 extends the six existing positions."""
 
 
@@ -233,6 +233,7 @@ class CompanyCommandTests(CommandCase):
         self.assertIs(options["companies"], table)
         self.assertIs(options["soft_stop"], True)
         self.assertIs(options["quota"], True)
+        self.assertIs(options["drop_served"], True)
         self.assertEqual(start["companies"], table.sha256 if table is not None else None)
         self.serve.assert_called_once()
         self.assertIs(bound_arguments(self.serve, self.serve.call_args)["app"], self.mcp.return_value)
