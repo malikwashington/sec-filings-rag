@@ -83,7 +83,7 @@ To build part of the corpus, name the companies:
 
 `--tickers` takes the named companies from `corpus/companies.json`, with every ticker they have, and checks them against the committed pins as a part of the corpus.
 
-The index step is the only paid one. Before it, the command prints an estimate: passages, characters, tokens and dollars at the Voyage price in `filingqa/resources/prices.json`. For the whole corpus the estimate is 919,557 passages, about 243 million tokens and about $29. It embeds only with `--index`, or when you answer y at the prompt. Otherwise the index step is skipped, the later steps still run, and you can run the same command again with `--index` later.
+The index step is the only paid one. Before it, the command prints an estimate: passages, characters, tokens and dollars at the Voyage price in `filingqa/resources/prices.json`. For the whole corpus the estimate is 919,557 passages, about 243 million tokens and about $29. Treat $29 as an upper estimate: the estimate assumes 4 characters a token (`CHARACTERS_PER_TOKEN` in `filingqa/index.py`), while voyage-4-large measures about 4.7 on this corpus, which puts the real cost nearer $25. It embeds only with `--index`, or when you answer y at the prompt. Otherwise the index step is skipped, the later steps still run, and you can run the same command again with `--index` later.
 
 If a step fails, the command stops, names the step and its command, and exits with that step's code. Fix the cause and run the same command again: steps whose output is already complete are skipped. `--from-step STEP` runs `STEP` and every step after it again, complete or not.
 
