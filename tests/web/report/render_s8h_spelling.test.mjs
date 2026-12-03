@@ -1,9 +1,8 @@
 // RNH displays a finding beside the claim that owns it.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { renderReport, renderBody } from '../../../web/report/render.mjs';
+import { renderReport, renderBody, renderDocument } from '../../../web/report/render.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url)));
 const typo = { kind: 'name_spelling', word: 'Banccshares', expected: 'bancshares', ticker: 'HBAN' };
@@ -68,24 +67,30 @@ describe('Claim spelling notes', () => {
     }
   });
 
-  test('missing, empty, unknown and malformed findings add no markup', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    // DELIBERATE PIN. A record with no usable finding keeps the existing report bytes.
+  test('missing, empty, unknown and malformed findings add no markup', () => {
     const invalid = [null, false, 7, 'name_spelling', [], {}, { ...typo, kind: 'unknown' }];
     for (const key of ['word', 'expected', 'ticker']) {
       const partial = { ...typo };
       delete partial[key];
       invalid.push(partial, { ...typo, [key]: 42 });
     }
-    for (const [render, digest] of [
-      [renderReport, '8f761602487e1a13b433761e48bec1843ec2550260e84fcdfa8ba71e86495764'],
-      [renderBody, '2766b93a29899a132daf8b2585058ee3cf660b5c6e788e11bb3df7d87321d2fb'],
-    ]) {
-      const baseline = render(recordWith());
-      assert.equal(createHash('sha256').update(baseline).digest('hex'), digest, render.name);
+    const record = recordWith();
+    record.workflow = {};
+    const company = renderDocument(record).match(/<h2\b[^>]*>NVDA<\/h2>([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(company, 'the report includes the NVDA claims');
+    assert.ok(company.includes('<p>Banccshares and Huntingdon reported '));
+    assert.ok(company.includes('>$215.9B</a>'));
+    assert.match(company, /<blockquote class="quote-preview">Export control restrictions/);
+    assert.match(company, /<p class="claim-source">[^<]*<a [^>]+>Open in SEC filing ↗<\/a>/);
+
+    for (const render of [renderReport, renderBody, renderDocument]) {
+      const baseline = render(record);
       assert.ok(baseline.includes('Banccshares and Huntingdon reported '));
       assert.deepEqual(sentences(baseline), []);
       for (const value of [null, {}, 'name_spelling', [], invalid]) {
-        assert.equal(render(recordWith(value)), baseline, render.name);
+        const variant = structuredClone(record);
+        variant.sections[0].blocks[0].findings = value;
+        assert.equal(render(variant), baseline, render.name);
       }
     }
   });
