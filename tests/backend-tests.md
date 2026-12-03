@@ -1,25 +1,31 @@
 # Back-end tests: what is open
 
-State on dev after PR 68: `python -m unittest discover -s tests -t .`, run as the CI step does (with the leak check), gives 4748 tests, 14 skipped, 0 failures and no "ResourceWarning: unclosed" lines.
+State on dev after PR 68: `python -m unittest discover -s tests -t .`, run as the CI step does (with the leak check), gives 4754 tests, 0 failures and no "ResourceWarning: unclosed" lines.
 
 Everything this file used to list as missing, failing on purpose, or skipped for old behaviour has since been covered or revised, with the exceptions below. Atom ids refer to `plan-s8c.md`.
 
 ## Still open
 
-### Skipped tests (14)
+### Skipped tests (14, being removed)
 
-All 14 carry `@unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")`. They pin the report body and lineage as the old report printed them; the ask/report split changed that output, and nobody has re-pinned them. Revise the expected output and remove the skip. The other skips in the code depend on the machine (no Node.js, no numpy, no git repository, a file system without nanosecond times) and did not trigger in the CI-style run.
-
-- `tests/filingqa/cases/test_cases_s4.py`: `test_one_question_crosses_tools_receipt_check_record_and_report`
-- `tests/seams/record_report/test_back_s4.py`: `test_report_body_figures_and_lineage_accept_the_calc_shape`
-- `tests/seams/record_report/test_seam_s4.py`: `test_saved_record_crosses_into_report_body_and_lineage`
-- `tests/seams/record_report/test_seam_s4b.py`: `test_saved_fact_carries_its_printed_heading_and_row_to_all_three_consumers`
-- `tests/seams/record_report/test_seam_s8.py`: `test_saved_record_groups_each_claim_and_gap_once`, `test_only_selected_passages_reach_lineage`, `test_saved_loop_answer_uses_cited_company_count`
-- `tests/seams/record_report/test_back_s8.py`: `test_groups_counts_and_comparison`, `test_empty_company_has_its_own_gaps`, `test_two_quotations_from_one_company_stay_together`, `test_judge_totals_across_rounds_and_unscored_company`, `test_resolved_scope_in_header`, `test_nonworkflow_groups_two_cited_companies`, `test_nonworkflow_single_company_answer_bytes`
+The 14 old report-body pins are re-pinned, and their skips removed, in PR 77. Until it merges they are skipped with `@unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")`. The other skips in the code depend on the machine (no Node.js, no numpy, no git repository, a file system without nanosecond times) and did not trigger in the CI-style run.
 
 ### Cut and never built
 
 - TL15: the tools call reads the question's ledger for previously served handles. Not built: the executor could not tell how the handles reach `tools.call()`. No test exists.
+
+## Rebuild (PRs 72 to 76)
+
+The rebuild command and the changes around it came with their own tests. Nothing here is missing a test; the files are listed so they can be found.
+
+- `tests/scripts/tooling/rebuild/test_rebuild.py`: the command, its scope, pins, stopping, `--from-step`, `--index` and completeness
+- `tests/scripts/ingestion/fetch_filings/test_fetch_filings.py`, `tests/scripts/ingestion/rekey_pins/test_rekey_pins.py`
+- `tests/scripts/ingestion/build_catalog/test_build_catalog_contact.py`, `test_build_catalog_corpus.py`
+- `tests/scripts/ingestion/check_extraction/test_rebuild_pins.py`, `test_commit_state_code.py`
+- `tests/scripts/ingestion/reconcile_oec/test_reconcile_oec_path.py`
+- `tests/scripts/tooling/build_companies/test_build_companies_scope.py`, `tests/scripts/tooling/metric_check/test_metric_check_defaults.py`
+- `tests/scripts/tooling/run_tests/test_run_tests_record.py`: a plain run writes nothing; `--record` writes the run line
+- `tests/filingqa/store/test_store_canonical_pins.py`, `tests/filingqa/index/test_index_cost.py`, `tests/filingqa/companies/test_companies_partial_scope.py`, `tests/env_example/test_env_example.py`
 
 ## Test renames from PR 60
 
