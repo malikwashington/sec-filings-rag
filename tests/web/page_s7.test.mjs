@@ -35,6 +35,7 @@ let pageNumber = 0;
 class Element extends EventTarget {
   constructor(attributes = {}) {
     super();
+    this.dataset = {};
     this.hidden = 'hidden' in attributes;
     this.disabled = 'disabled' in attributes;
     this.value = attributes.value ?? '';
@@ -53,6 +54,11 @@ class Element extends EventTarget {
   contains(control) { return this.children.includes(control); }
   setAttribute(key, value) { this[key] = ['hidden', 'disabled'].includes(key) || String(value); }
   removeAttribute(key) { delete this[key]; }
+  toggleAttribute(key, force = !Object.hasOwn(this, key)) {
+    if (force) this.setAttribute(key, '');
+    else this.removeAttribute(key);
+    return force;
+  }
   fire(type) {
     const event = new Event(type, {cancelable: true});
     this.dispatchEvent(event);
