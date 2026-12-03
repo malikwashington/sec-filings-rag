@@ -1,10 +1,9 @@
 // C2, C4, D3, W8 and W10. Exercise the private answer/header builders through renderBody.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import vm from 'node:vm';
-import { renderBody, renderCalc, renderFact, renderText, renderUnavailable, unavailableRows } from '../../../web/report/render.mjs';
+import { renderBody, renderUnavailable, unavailableRows } from '../../../web/report/render.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url)));
 const sourceUrl = new URL('../../../web/report/render.mjs', import.meta.url);
@@ -42,7 +41,7 @@ function cite(company, kind = 'text') {
   const rendered = { ...block.parts[1].rendered, company };
   if (kind === 'calc') {
     const current = { ...rendered }, prior = { ...current, period_end: '2025-01-26' };
-    Object.assign(rendered, { kind, metric: 'revenue_growth', rule: 'growth', display: '5%', unit: 'ratio',
+    Object.assign(rendered, { kind, metric: 'revenue_growth', rule: 'growth', display: '5.20%', value: '0.052', unit: 'ratio',
       inputs: [{ role: 'prior', metric: 'revenue', rendered: prior }, { role: 'current', metric: 'revenue', rendered: current }] });
   }
   const accession = company === 'NVDA' ? '0001045810-26-000021' : '0000002488-26-000001';
@@ -126,9 +125,11 @@ function headerHtml(record) {
 }
 
 function companies(record) {
-  const part = visible(headerHtml(record)).match(/Companies:\s*([\s\S]*?)\s*·\s*Filings:/);
-  assert.ok(part, 'Companies part of the scope line');
-  return part[1];
+  const table = headerHtml(record).match(/<table\b[^>]*class="details"[^>]*>([\s\S]*?)<\/table>/);
+  assert.ok(table, 'report details table');
+  const cells = [...table[1].matchAll(/<tr><th scope="row">Companies<\/th><td>([\s\S]*?)<\/td><\/tr>/g)];
+  assert.equal(cells.length, 1, 'one Companies row');
+  return visible(cells[0][1]);
 }
 
 function assertEscaped(html, value) {
@@ -151,7 +152,7 @@ function emptyCompany() {
 }
 
 describe('RN35 company groups', () => {
-  test('one cited company with an absent or null workflow gets the same report without workflow features', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('one cited company with an absent or null workflow gets the same report without workflow features', () => {
     const record = structuredClone(fixture);
     record.scope.tickers = ['NVDA', 'AMD'];
     record.sections[0].blocks.pop();
@@ -161,8 +162,7 @@ describe('RN35 company groups', () => {
     assert.equal(renderBody({ ...record, workflow: null }), html);
 
     const titles = headings(answerHtml(html)).map(h => h.title);
-    for (const title of titles) assert.doesNotMatch(title, /\b(?:NVDA|AMD)\b/);
-    assert.ok(!titles.includes('Across companies'));
+    assert.deepEqual(titles, ['Summary', 'Figures']);
     const report = visible(html);
     for (const marker of ['passages gathered', 'judged relevant', unscored]) {
       assert.ok(!report.includes(marker), marker);
@@ -171,7 +171,7 @@ describe('RN35 company groups', () => {
     assert.doesNotMatch(visible(headerHtml(record)), /more (?:company in this sector was|companies in this sector were) not searched/);
   });
 
-  test('summary then company groups in citation order then comparisons, with the original citation links', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('summary then company groups in citation order then comparisons, with the original citation links', () => {
     const record = groupRecord();
     const html = renderBody(record);
     const groupTitles = ['Summary', names.NVDA + ' (NVDA)', names.AMD + ' (AMD)', 'Across companies'];
@@ -179,37 +179,44 @@ describe('RN35 company groups', () => {
     const titles = headings(answer);
     assert.deepEqual(titles.map(h => h.title), groupTitles, 'only cited companies get loop groups');
     assert.ok(!visible(answer).includes(emptyFinding));
-    const evidence = record.sections.flatMap(section => section.blocks.flatMap(block =>
-      block.parts.filter(part => part.ref).map(part => part.rendered)));
-    const renderEvidence = { fact: renderFact, calc: renderCalc, text: renderText };
-    const markers = /Overview only|North first|North second|West first|West second|Compare first|Compare second/g;
-    // S3 lineage numbers refer to positions in the original record, including the late summary.
+    const passage = record.sections[0].blocks[0].parts[1].rendered;
+    const fact = record.sections[0].blocks[0].parts[2].rendered;
     const expected = [
-      [['Overview only'], [5]], [['North first', 'North second'], [4, 7, 8]],
-      [['West first', 'West second'], [3, 6]], [['Compare first', 'Compare second'], [1, 2, 9, 10]],
+      [['Overview only[5]', [5]]],
+      [['North first <finding> & "terms"[4]', [4]], ['North second5.2%[7][8]', [7, 8]]],
+      [['West first$215.9B[3]', [3]], ['West second$215.9B[6]', [6]]],
+      [['Compare first[1]$215.9B[2]', [1, 2]], ['Compare second[9]$215.9B[10]', [9, 10]]],
     ];
-    assert.equal([...visible(answer).matchAll(markers)].length, 7, 'each claim appears once');
-    groupTitles.forEach((title, i) => {
-      const start = titles.find(h => h.title === title).end;
-      const end = titles.find(h => h.title === groupTitles[i + 1])?.start ?? answer.length;
-      const group = answer.slice(start, end);
-      assert.deepEqual(visible(group).match(markers), expected[i][0], title);
-      if (title === names.NVDA + ' (NVDA)') assertEscaped(group, 'North first <finding> & "terms"');
-      const links = [...group.matchAll(/<a\b[^>]*\bhref=["']#L(\d+)["'][^>]*>\s*\[(\d+)\]\s*<\/a>/gi)];
-      assert.deepEqual(links.map(m => [Number(m[1]), Number(m[2])]), expected[i][1].map(n => [n, n]), title);
-      let afterLink = 0;
-      for (const link of links) {
-        const ref = evidence[Number(link[1]) - 1];
-        const piece = group.slice(afterLink, link.index);
-        assert.ok(piece.includes(renderEvidence[ref.kind](ref)), title + ' retains filing evidence for ' + link[1]);
-        assert.ok(visible(piece).includes(ref.quote ?? ref.display));
-        const urls = [...piece.matchAll(/<a\b[^>]*\bhref=["']([^"']+)["']/gi)].map(m => m[1]);
-        const expectedUrls = ref.kind === 'calc' ? ref.inputs.map(input => input.rendered.sec_url)
-          : [ref.link ?? ref.sec_url];
-        for (const url of expectedUrls) assert.ok(urls.includes(url), 'filing link for citation ' + link[1]);
-        afterLink = link.index + link[0].length;
+    for (const [i, heading] of titles.entries()) {
+      const group = answer.slice(heading.end, titles[i + 1]?.start ?? answer.length);
+      const claims = [...group.matchAll(/<div class="claim"><p>([\s\S]*?)<\/p>([\s\S]*?)<\/div>/g)];
+      assert.deepEqual(claims.map(m => visible(m[1])), expected[i].map(([text]) => text), heading.title);
+      for (const [j, [, paragraph, evidence]] of claims.entries()) {
+        const links = [...paragraph.matchAll(/<a href="#L(\d+)">\[(\d+)\]<\/a>/g)];
+        const numbers = expected[i][j][1];
+        assert.deepEqual(links.map(m => [+m[1], +m[2]]), numbers.map(n => [n, n]));
+        for (const n of numbers) assert.ok(html.includes('<tr id="L' + n + '"'), 'lineage row ' + n);
+        if (visible(paragraph).includes('$215.9B')) {
+          assert.ok(paragraph.includes('<a href="' + fact.sec_url + '">$215.9B</a>'));
+        }
+        if (i === 0) {
+          assert.equal(evidence, '', 'summary has only its claim paragraph');
+        } else if (heading.title === groupTitles[2]) {
+          assert.equal(visible(evidence), '10-K · Open in SEC filing ↗');
+          assert.ok(evidence.includes('<a href="' + fact.sec_url + '">Open in SEC filing ↗</a>'));
+        } else {
+          const preview = evidence.match(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/);
+          const details = evidence.match(/<details><summary>Show full passage<\/summary>([\s\S]*?)<\/details>/);
+          const source = evidence.match(/<p class="claim-source">([\s\S]*?)<\/p>/);
+          assert.ok(preview && details && source && preview.index < details.index && details.index < source.index);
+          assert.equal(visible(preview[1]), passage.quote);
+          assert.equal(visible(details[1]), passage.context);
+          assert.equal(visible(source[1]), '10-K · filed ' + passage.filed + ' · Open in SEC filing ↗');
+          assert.ok(source[1].includes('href="' + passage.sec_url + '#:~:text='));
+        }
       }
-    });
+      if (i === 1) assertEscaped(claims[0][1], 'North first <finding> & "terms"');
+    }
     assertEscaped(companyHeading(html, 'NVDA').html, names.NVDA);
   });
 
@@ -246,14 +253,14 @@ describe('RN35 company groups', () => {
     assertEscaped(head.html, names.NVDA);
   });
 
-  test('DELIBERATE PIN a new one-company loop with resolution keeps the original answer bytes', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a loop resolving two companies keeps a single cited company in Discussion', () => {
     const record = market(['NVDA', 'RF'], null);
     record.sections = [{ kind: 'discussion', blocks: [claim('North finding', cite('NVDA', 'fact'))] }];
     recordCalls(record);
-    // Hash only the answer. RN33 changes the header on this unscoped loop.
     const answer = answerHtml(renderBody(record));
-    assert.equal(createHash('sha256').update(answer).digest('hex'),
-      '24d13047052760970278bbccd84fe0fd0b72b97bf799408807bf3384ced537c0');
+    assert.deepEqual(headings(answer).map(h => h.title), ['Discussion']);
+    const paragraphs = [...answer.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map(m => visible(m[1]));
+    assert.deepEqual(paragraphs, ['North finding$215.9B[1]', '10-K · Open in SEC filing ↗']);
   });
 
   test('a company without a claim has the fixed line and its own unmet items', () => {
@@ -335,22 +342,23 @@ function roundsRecord() {
 }
 
 describe('RN36 workflow passage counts', () => {
-  // A sector resolution need not provide a display name for each member.
-  function suffix(html, ticker) {
-    const matches = headings(html).filter(h => new RegExp('\\b' + ticker + '\\b').test(h.title)
-      && h.title.includes(' · '));
-    assert.equal(matches.length, 1, 'one passage-count heading for ' + ticker);
-    return matches[0].title.split(' · ').at(-1);
+  function passageCount(html, ticker) {
+    const title = names[ticker] ? names[ticker] + ' (' + ticker + ')' : ticker;
+    const heading = headings(html).find(h => h.title === ticker || h.title === title);
+    assert.ok(heading, 'company heading for ' + ticker);
+    const count = html.slice(heading.end).match(/^\s*<p class="passage-count">([\s\S]*?)<\/p>/);
+    assert.ok(count, 'passage count below ' + heading.title);
+    return visible(count[1]);
   }
 
-  test('each heading totals search items and the three relevant grades across rounds', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('each company’s count totals search items and the three relevant grades across rounds', () => {
     const html = renderBody(roundsRecord());
-    assert.equal(suffix(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
-    assert.equal(suffix(html, 'AMD'), '3 passages gathered, 2 judged relevant');
+    assert.equal(passageCount(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
+    assert.equal(passageCount(html, 'AMD'), '3 passages gathered, 2 judged relevant');
   });
 
   // DELIBERATE PIN on builds with RN37. The later batch distinguishes "any" from "every".
-  test('all-unscored headings give the reason for that company', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('all-unscored counts give the reason for that company', () => {
     for (const [secondModel, secondReason, wording] of [
       ['none', 'bounds', "the judge's cost or time bound was reached"],
       ['none', null, 'no judge was configured'],
@@ -366,19 +374,19 @@ describe('RN36 workflow passage counts', () => {
         }
       }
       const html = renderBody(record);
-      assert.equal(suffix(html, 'AMD'), unjudged + ' (' + wording + ')');
-      assert.equal(suffix(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
+      assert.equal(passageCount(html, 'AMD'), unjudged + ' (' + wording + ')');
+      assert.equal(passageCount(html, 'NVDA'), '12 passages gathered, 9 judged relevant');
     }
   });
 
-  test('a fact-only workflow with no judge batch reports zero passages and zero relevant', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a fact-only workflow with no judge batch reports zero passages and zero relevant', () => {
     const record = market(['NVDA']);
     record.sections = [{ kind: 'figures', blocks: [claim('Balance sheet', cite('NVDA', 'fact'))] }];
     recordCalls(record);
     const call = record.ledger[0];
     record.workflow.rounds = [{ n: 1, actions: [{ need: 'n1', tool: call.tool,
       arguments: call.arguments, sequence: call.sequence }], judged: [] }];
-    assert.equal(suffix(renderBody(record), 'NVDA'), '0 passages gathered, 0 judged relevant');
+    assert.equal(passageCount(renderBody(record), 'NVDA'), '0 passages gathered, 0 judged relevant');
   });
 
   test('DELIBERATE PIN citation lineage lists the cited selections and omits unused gather handles', () => {
@@ -405,8 +413,8 @@ describe('RN36 workflow passage counts', () => {
   });
 });
 
-describe('RN33 Companies header', () => {
-  test('DELIBERATE PIN given tickers keep their spelling, order and punctuation', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+describe('RN33 Companies row in report details', () => {
+  test('DELIBERATE PIN given tickers keep their spelling, order and punctuation', () => {
     const record = market(['NVDA', 'AMD'], 'given');
     record.resolution.companies = [{ ticker: 'RF', name: names.RF, how: 'ticker', text: 'RF' }];
     assert.equal(companies(record), 'NVDA, AMD');
@@ -414,7 +422,7 @@ describe('RN33 Companies header', () => {
     assert.equal(companies(record), 'NVDA, AMD');
   });
 
-  test('resolved scope identifies the tickers named in the question', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('resolved scope identifies the tickers named in the question', () => {
     const chosen = ['NVDA', 'MRVL', 'AMD', 'MCHP', 'MU', 'INTC', 'FSLR', 'MPWR'];
     const record = market(chosen);
     record.resolution.companies.push({ ticker: 'TXN', name: 'Texas Instruments', how: 'ticker', text: 'TXN' });
@@ -425,7 +433,7 @@ describe('RN33 Companies header', () => {
       'a resolved company outside the workflow scope has no group');
   });
 
-  test('proposed scope identifies the chosen companies and distinguishes how they were chosen', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('proposed scope identifies the chosen companies and distinguishes how they were chosen', () => {
     const record = market(['NVDA', 'AMD'], 'proposed');
     record.workflow.needs = { status: 'scored', items: [], dropped: [], proposed: { companies: ['NVDA', 'AMD'] }, usage: {} };
     const header = companies(record);
@@ -436,7 +444,7 @@ describe('RN33 Companies header', () => {
     assert.notEqual(header, companies(market(['NVDA', 'AMD'], 'resolved')));
   });
 
-  test('sector scope identifies its label and members', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('sector scope identifies its label and members', () => {
     const record = market(['KEY', 'RF'], 'sector');
     record.resolution.sectors = [{ label: 'Regional Banks', text: 'regional banks', tickers: ['KEY', 'RF'] }];
     const header = companies(record);
@@ -446,7 +454,7 @@ describe('RN33 Companies header', () => {
     assertEscaped(headerHtml(record), label);
   });
 
-  test('candidate search identifies the selected sector members and names the unsearched companies', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('candidate search identifies the selected sector members and names the unsearched companies', () => {
     const members = ['NVDA', 'MRVL', 'AMD', 'MCHP', 'MU', 'INTC', 'FSLR', 'MPWR',
       'SWKS', 'NXPI', 'AVGO', 'ON', 'ADI', 'QCOM', 'TXN'];
     for (const size of [8, 3]) {
@@ -457,41 +465,17 @@ describe('RN33 Companies header', () => {
       record.workflow.scope.candidates = members.map((ticker, i) => ({
         ticker, hits: size === 8 || i < size ? 1 : 0, best_rank: size === 8 || i < size ? i + 1 : null,
       }));
-      const header = companies(record);
-      assert.ok(header.includes('the ' + size + ' companies with most matches of 15 in Semiconductors'),
-        'expected the header to explain the ' + size + '-of-15 selection, got ' + JSON.stringify(header));
-      for (const ticker of chosen) assert.match(header, new RegExp('\\b' + ticker + '\\b'));
-
-      const html = renderBody(record);
-      const report = visible(html.replace(/></g, '> <'));
-      const notice = rest.length + ' more companies in this sector were not searched';
-      assert.ok(report.includes(notice), notice);
-      // The excluded tickers can precede or follow the notice, in any order.
-      const tickerPattern = new RegExp('\\b(?:' + members.join('|') + ')\\b', 'g');
-      const at = report.indexOf(notice);
-      const before = (report.slice(0, at).match(tickerPattern) ?? []).slice(-rest.length);
-      const after = (report.slice(at + notice.length).match(tickerPattern) ?? []).slice(0, rest.length);
-      assert.ok([before, after].some(list => [...list].sort().join() === [...rest].sort().join()),
-        'the notice identifies the excluded tickers');
-      const mentions = [...header.matchAll(tickerPattern)];
-      for (let i = 1; i < mentions.length; i++) {
-        const previous = mentions[i - 1], current = mentions[i];
-        const separator = header.slice(previous.index + previous[0].length, current.index);
-        if (/^[\s,/]*(?:and[\s,/]*)?$/i.test(separator)) {
-          assert.equal(chosen.includes(previous[0]), chosen.includes(current[0]),
-            'one ticker list mixes selected and excluded companies: ' + header);
-        }
-      }
-      for (const ticker of rest) {
-        const occurrences = [...header.matchAll(new RegExp('\\b' + ticker + '\\b', 'g'))].length;
-        assert.ok(occurrences <= (header.includes(notice) ? 1 : 0), ticker + ' also listed as chosen');
-        const group = new RegExp('(?:^' + ticker + '|\\(' + ticker + '\\))(?:$| · )');
-        assert.ok(!headings(html).some(h => group.test(h.title)), 'unsearched company heading for ' + ticker);
-      }
+      assert.equal(companies(record),
+        chosen.join(', ') + ' (the ' + size + ' companies with most matches of 15 in Semiconductors)');
+      const paragraphs = [...headerHtml(record).matchAll(/<p>([\s\S]*?)<\/p>/g)].map(m => visible(m[1]));
+      assert.ok(paragraphs.includes(rest.length + ' more companies in this sector were not searched: '
+        + rest.join(', ') + '.'));
+      const companyTitles = headings(renderBody(record)).map(h => h.title).filter(title => members.includes(title));
+      assert.deepEqual(companyTitles, chosen);
     }
   });
 
-  test('a whole-corpus candidate search reports its choice even without a sector', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a whole-corpus candidate search reports its choice even without a sector', () => {
     const record = market(['MRVL', 'NVDA'], 'candidate_search');
     record.workflow.scope.candidates = [
       { ticker: 'MRVL', hits: 4, best_rank: 2 }, { ticker: 'NVDA', hits: 2, best_rank: 1 },
@@ -503,16 +487,15 @@ describe('RN33 Companies header', () => {
     assert.notEqual(header, companies(market(['MRVL', 'NVDA'], 'resolved')));
   });
 
-  test('loop with no names shows the corpus-wide scope', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('loop with no names shows the corpus-wide scope', () => {
     const record = market([], null);
     assert.equal(companies(record), 'every company in the corpus');
     record.resolution = null;
     assert.equal(companies(record), 'every company in the corpus');
   });
 
-  test('loop with names identifies the named companies in the header', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const header = companies(market(['NVDA', 'AMD'], null));
-    for (const ticker of ['NVDA', 'AMD']) assert.ok(header.includes(ticker), ticker);
+  test('loop with names identifies the named companies in the header', () => {
+    assert.equal(companies(market(['NVDA', 'AMD'], null)), 'NVDA, AMD, named in the question');
   });
 });
 
@@ -552,7 +535,7 @@ describe('RN34 missing data', () => {
 });
 
 describe('renderer runtime', () => {
-  test('DELIBERATE PIN no imports or new globals, and S8 inputs render identically in the bare realm', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('S8 records render in a bare realm with the figure and passage-link built-ins', () => {
     const source = readFileSync(sourceUrl, 'utf8');
     assert.doesNotMatch(source, /^\s*import\b|\bimport\s*\(|\brequire\s*\(/m);
     const local = source.replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '')
@@ -564,13 +547,13 @@ describe('renderer runtime', () => {
     const context = vm.createContext({});
     const keys = vm.runInContext('() => Reflect.ownKeys(globalThis)', context);
     const before = Array.from(keys());
-    vm.runInContext(expression, context);
+    assert.deepEqual(Array.from(vm.runInContext(expression, context)), here);
     assert.deepEqual(Array.from(keys()), before);
     vm.runInContext(`{
       const realm = globalThis;
+      const allowed = ['String', 'Array', 'Object', 'JSON', 'Intl', 'Math', 'Number', 'encodeURIComponent'];
       for (const key of Object.getOwnPropertyNames(realm)) {
-        if (!['String', 'Array', 'Object', 'JSON'].includes(key)
-            && Object.getOwnPropertyDescriptor(realm, key).configurable) delete realm[key];
+        if (!allowed.includes(key) && Object.getOwnPropertyDescriptor(realm, key).configurable) delete realm[key];
       }
     }`, context);
     assert.deepEqual(Array.from(vm.runInContext(expression, context)), here);
