@@ -54,7 +54,42 @@ def _checkpoint(index_file, header, dims):
     return done, False
 
 
-def build(store_path: Path, out: Path, embedder, batch: int = 256, progress=None) -> dict:
+_PASSAGE_TEXTS = """SELECT p.passage_id, p.accession, f.ticker, f.form, f.period_end,
+                          substr(b.text, p.start + 1, p.end - p.start)
+                   FROM passage AS p
+                   JOIN filing AS f ON f.accession = p.accession
+                   JOIN block AS b ON b.accession = p.accession AND b.ordinal = p.block
+                   ORDER BY p.accession, p.block, p.start
+                   LIMIT -1 OFFSET ?"""
+# voyage-4-large read this corpus's passages at about 4.7 characters a token
+# (198 million tokens for the whole store, against OpenAI's 187 million at five
+# characters a token). The estimate uses 4, so it errs high.
+CHARACTERS_PER_TOKEN = 4
+
+
+def _passage_text(ticker, form, period_end, text) -> str:
+    return f"{ticker or ''} {form or ''} period ending {period_end or ''}. " + text
+
+
+def estimate(store_path: Path) -> dict:
+    """Passages and characters `build` would send for a store, and the tokens
+    that is likely to be. Nothing is embedded."""
+    characters = 0
+    with closing(store.open_store(store_path)) as db:
+        passages = 0
+        for _, _, ticker, form, period_end, text in db.execute(_PASSAGE_TEXTS, (0,)):
+            passages += 1
+            characters += len(_passage_text(ticker, form, period_end, text))
+    return {"passages": passages, "characters": characters,
+            "estimated_tokens": -(-characters // CHARACTERS_PER_TOKEN)}
+
+
+def build(store_path: Path, out: Path, embedder, batch: int = 256, progress=None, usage=None) -> dict:
+    """Embed every passage of the store into `out`, resuming a build cut short.
+
+    `usage`, when given, is passed to each embed call, which adds its calls and
+    the tokens the provider reported; embedders that report nothing take no
+    `usage` argument and are called without it."""
     started = perf_counter()
     if batch < 1:
         raise ValueError("bad batch")
@@ -73,22 +108,14 @@ def build(store_path: Path, out: Path, embedder, batch: int = 256, progress=None
         ).fetchone()
 
         if not finished:
-            passages = db.execute(
-                """SELECT p.passage_id, p.accession, f.ticker, f.form, f.period_end,
-                          substr(b.text, p.start + 1, p.end - p.start)
-                   FROM passage AS p
-                   JOIN filing AS f ON f.accession = p.accession
-                   JOIN block AS b ON b.accession = p.accession AND b.ordinal = p.block
-                   ORDER BY p.accession, p.block, p.start
-                   LIMIT -1 OFFSET ?""",
-                (done,),
-            )
+            passages = db.execute(_PASSAGE_TEXTS, (done,))
             while rows := passages.fetchmany(batch):
-                texts = [
-                    f"{ticker or ''} {form or ''} period ending {period_end or ''}. " + text
-                    for _, _, ticker, form, period_end, text in rows
-                ]
-                vectors = embedder.embed(texts, "passage")
+                texts = [_passage_text(ticker, form, period_end, text)
+                         for _, _, ticker, form, period_end, text in rows]
+                if usage is None:
+                    vectors = embedder.embed(texts, "passage")
+                else:
+                    vectors = embedder.embed(texts, "passage", usage=usage)
                 if (not isinstance(vectors, np.ndarray)
                         or vectors.dtype != np.float32
                         or vectors.shape != (len(rows), dims)):
