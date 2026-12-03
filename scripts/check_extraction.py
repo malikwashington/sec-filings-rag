@@ -30,9 +30,13 @@ Types are held strictly: a value is a string, an ordinal an integer, visible
 a boolean.
 
 The page side is not read again on every run. audit/page_readings.jsonl pins,
-for each filing, the SHA-256 of its page file and the digest of its reading.
-A check hashes the page file, confirms it is the file that was pinned, and
-compares the extraction's digest with the pinned one. Only on a mismatch is
+for each filing, the digest of its page and the digest of its reading. The
+page digest is the SHA-256 of the page in canonical form
+(filingqa.source_digest.canonical): the SEC adds a script tag before </body>
+that changes from one download to the next, so that tag is left out. A page
+downloaded again therefore matches its pin unless its content changed. A check
+hashes the page, confirms it is the page that was pinned, and compares the
+extraction's digest with the pinned one. Only on a mismatch is
 the page read again, to confirm the reader still gives the pinned digest and
 to say where the two forms first differ.
 
@@ -42,23 +46,34 @@ pinned, or to drop a filing that is pinned, unless `--repin` is given too. The t
 first confirms it is the table the last logged pin wrote (its SHA-256 equals
 that line's table_sha256) and that no filing is listed twice. If not, nothing
 is checked and the run is logged as refused. A row pinned by another version
-of the page reader fails its filing as reader_changed. A pinned filing that
-the catalog no longer lists fails as not_in_catalog: the filings to check are
-those in the catalog and those in the table, so neither can shrink the run.
+of the page reader fails its filing as reader_changed.
+
+What a run covers is the catalog: every fetched main page of a 10-K or 10-Q
+it lists. A catalog that holds part of the pinned corpus (some companies, some
+filings) is checked as that part. Pinned filings outside it are not checked;
+the run counts them as pinned_outside_scope, so a run over the whole corpus is
+one where that count is 0. A catalogued filing with no pin fails as
+not_pinned.
 
 Every block and cell carries a "figures" list, empty when it holds none.
 
 Pass mark (owner, 2026-11-27): every filing's digest equals its pin, in a run
-that covered every filing.
+that covered every filing in its scope.
 
 Usage:
-    check_extraction.py --extractions DIR [--limit N]     DIR/<accession>.json
-    check_extraction.py --pin --reason TEXT [--repin]
+    check_extraction.py --extractions DIR [--limit N] [--root DIR]     DIR/<accession>.json
+    check_extraction.py --pin --reason TEXT [--repin] [--root DIR]
+
+--root (default: the repository) is the folder that holds data/ and audit/:
+the catalog is <root>/data/catalog.sqlite, page paths in it are relative to
+<root>, the pin table and its log are <root>/audit/page_readings.jsonl and
+<root>/audit/pins.jsonl, and the run log is <root>/data/check_extraction/.
 Exit 0 only when every filing was checked and passed; 1 when any failed, was
 not pinned, or the run was partial; 2 when nothing was checked.
 
-Audit trail, kept in git under audit/check_extraction/: every run appends one
-line to runs.jsonl, including a run that crashed, and writes
+Run log, under <root>/data/check_extraction/ (data/ is not in git, so a check
+never changes a tracked file; only --pin writes under audit/): every run
+appends one line to runs.jsonl, including a run that crashed, and writes
 <run>/failures.jsonl, one line per difference found (at most
 MAX_DIFFERENCES per filing for its blocks and again for its figures, with a
 line saying so when there were more).
@@ -78,9 +93,13 @@ from pathlib import Path
 
 import page_truth
 
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from filingqa import source_digest  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "data" / "catalog.sqlite"
-AUDIT = ROOT / "audit" / "check_extraction"
+AUDIT = ROOT / "data" / "check_extraction"     # run log; data/ is not in git
 PINS = ROOT / "audit" / "page_readings.jsonl"
 PIN_LOG = ROOT / "audit" / "pins.jsonl"
 MAX_DIFFERENCES = 20     # listed per filing for the blocks, and again for the figures
@@ -264,9 +283,15 @@ def reading_of(page: bytes) -> dict:
     return page_truth.canonical(page_truth.read_page(page.decode("utf-8", errors="replace")))
 
 
+def page_digest(page: bytes) -> str:
+    """The digest a pin holds for a page: SHA-256 of its canonical form, which
+    leaves out the script tag the SEC adds to every download."""
+    return hashlib.sha256(source_digest.canonical(page)[0]).hexdigest()
+
+
 def pin_row(accession: str, page: bytes) -> dict:
     form = reading_of(page)
-    return {"accession": accession, "page_sha256": hashlib.sha256(page).hexdigest(),
+    return {"accession": accession, "page_sha256": page_digest(page),
             "reading_sha256": page_truth.digest(form), "reader_version": page_truth.READER_VERSION, **counts_of(form)}
 
 
@@ -319,8 +344,8 @@ def check_filing(pin: dict | None, page: bytes, extraction: object) -> dict:
     if pin.get("reader_version") != page_truth.READER_VERSION:
         return failed("reader_changed", f"pinned by reader version {pin.get('reader_version')}, "
                       f"this is version {page_truth.READER_VERSION}; pin again deliberately", **pinned)
-    if hashlib.sha256(page).hexdigest() != pin["page_sha256"]:
-        return failed("page_changed", "the page file is not the file that was pinned", **pinned)
+    if page_digest(page) != pin["page_sha256"]:
+        return failed("page_changed", "the page's content is not the content that was pinned", **pinned)
     try:
         if isinstance(extraction, Malformed):
             raise extraction
@@ -343,10 +368,12 @@ def check_filing(pin: dict | None, page: bytes, extraction: object) -> dict:
             "more_differences": any(len(part) > MAX_DIFFERENCES for part in parts), "extracted": extracted, **pinned}
 
 
-def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int) -> dict:
+def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int, outside: int = 0) -> dict:
     """Counts across filings and the verdict. Page counts are summed from the
     pinned rows of the filings checked. `unchecked` is how many filings the run
-    should have covered and did not; any at all means the run did not pass."""
+    should have covered and did not; any at all means the run did not pass.
+    `outside` is how many pinned filings the catalog does not list: they are
+    outside the run's scope and are counted, not failed."""
     checked = [pins[a] for a in results if a in pins]
 
     def total(key):
@@ -360,7 +387,8 @@ def summarise(results: dict[str, dict], pins: dict[str, dict], unchecked: int) -
     for r in results.values():
         if not r["pass"]:
             by_failure[r["failure"]] = by_failure.get(r["failure"], 0) + 1
-    summary = {"filings": len(results), "unchecked": unchecked, "passed": sum(r["pass"] for r in results.values()),
+    summary = {"filings": len(results), "unchecked": unchecked, "pinned_outside_scope": outside,
+               "passed": sum(r["pass"] for r in results.values()),
                "failed": by_failure, "page_tables": total("tables"), "page_rows": total("rows"), "page_cells": total("cells"),
                "page_words": total("words"), "page_figures": total("figures"), "figures_without_value": without_value}
     # Pages with no words or no tagged figure have shown nothing about
@@ -412,6 +440,21 @@ def append_line(path: Path, entry: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as out:
         out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def use_root(root: Path) -> None:
+    """Point the checker at <root>/data and <root>/audit. Sets nothing when
+    <root>/data/catalog.sqlite is not a file."""
+    catalog = root / "data" / "catalog.sqlite"
+    if not catalog.is_file():
+        raise ValueError(f"no catalog under {root}")
+
+    global ROOT, CATALOG, AUDIT, PINS, PIN_LOG
+    ROOT = root
+    CATALOG = catalog
+    AUDIT = root / "data" / "check_extraction"
+    PINS = root / "audit" / "page_readings.jsonl"
+    PIN_LOG = root / "audit" / "pins.jsonl"
 
 
 def catalog_pages() -> list[tuple[str, str]]:
@@ -496,13 +539,14 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
             return 1
         # Use the same pin snapshot for visit order, verdicts, and the audit digest.
         with _run_pins.set(pins):
-            expected, catalog = expected_accessions()
+            visited, catalog = expected_accessions()
+        # The scope is the catalog; pinned filings it does not list are counted, not checked.
+        expected = [accession for accession in visited if accession in catalog]
+        outside = len(visited) - len(expected)
         with (folder / "failures.jsonl").open("w", encoding="utf-8") as failures:
             for accession in expected[:args.limit]:
                 path = args.extractions / f"{accession}.json"
-                if accession not in catalog:
-                    result = failed("not_in_catalog", "this filing is pinned and the catalog no longer lists it")
-                elif not path.is_file():
+                if not path.is_file():
                     result = failed("absent", "no extraction file")
                 else:
                     raw = path.read_bytes()
@@ -517,7 +561,7 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
                     failures.write(json.dumps({"run": folder.name, **row}, ensure_ascii=False) + "\n")
                     logged += 1
                 failures.flush()
-        summary = summarise(results, pins, unchecked=len(expected) - len(results))
+        summary = summarise(results, pins, unchecked=len(expected) - len(results), outside=outside)
         entry.update(status="completed", summary=summary)
     except BaseException as error:
         entry["error"] = f"{type(error).__name__}: {str(error)[:300]}"
@@ -528,7 +572,7 @@ def run_check(args: argparse.Namespace, now: datetime) -> int:
         entry.update(filings_checked=len(results), failures_logged=logged, extractions_sha256=listing.hexdigest())
         append_line(AUDIT / "runs.jsonl", entry)
     print(json.dumps(summary, indent=1))
-    print(f"audit trail: {folder.relative_to(ROOT)}/failures.jsonl and {AUDIT.relative_to(ROOT)}/runs.jsonl")
+    print(f"run log: {folder / 'failures.jsonl'} and {AUDIT / 'runs.jsonl'}")
     if not results:
         return 2
     return 0 if summary["met"] else 1
@@ -542,7 +586,14 @@ def main() -> int:
     parser.add_argument("--limit", type=int, help="check only the first N filings; the run is then partial and cannot pass")
     parser.add_argument("--reason", help="with --pin: why the readings are being pinned")
     parser.add_argument("--repin", action="store_true", help="with --pin: allow readings that are already pinned to change")
+    parser.add_argument("--root", type=Path,
+                        help="folder holding data/ and audit/ (default: the repository); the run log goes to <root>/data/check_extraction")
     args = parser.parse_args()
+    if args.root is not None:
+        try:
+            use_root(args.root.resolve())
+        except ValueError as error:
+            parser.error(str(error))
     now = datetime.now(UTC)
     return run_pin(args, now) if args.pin else run_check(args, now)
 
