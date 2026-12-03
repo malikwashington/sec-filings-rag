@@ -15,7 +15,7 @@ const recordA = {
 const failed = {...recordA, question_id: 'q-failed', status: 'failed', failure: '<b>record-failure</b>', sections: []};
 const eliza = readJson('../../web/report/themes/eliza.json');
 // Distinguish using the fallback response from silently using renderer defaults.
-const fallbackTheme = {...readJson('../../web/report/theme.json'), brand: {name: 'Fallback filings'}};
+const fallbackTheme = {...readJson('../../web/report/theme.json'), brand: {reportLabel: 'Fallback filings'}};
 const elizaPath = '/report/themes/eliza.json';
 const fallbackPath = '/report/theme.json';
 const graphPath = '/api/lineage-graph';
@@ -34,6 +34,9 @@ class Element {
     return this.children.map(child => typeof child === 'string' ? child : child.textContent).join('');
   }
   setAttribute(name, value) { this[name] = String(value); }
+  querySelector(selector) {
+    return [...this.descendants()].find(el => '.' + el.className === selector) ?? null;
+  }
   append(...children) {
     for (const child of children) {
       if (child instanceof Element) child.parentNode = child.parentElement = this;
@@ -72,7 +75,8 @@ function shell() {
     querySelector(selector) {
       if (selector.startsWith('#')) return getElementById(selector.slice(1));
       if (selector === 'nav.report-nav') return this.nav ?? null;
-      return null;
+      if (selector === 'nav.report-nav > .report-nav-top') return this.nav?.querySelector('.report-nav-top') ?? null;
+      return body.querySelector(selector);
     },
     open() {
       calls.push('open');
@@ -83,9 +87,17 @@ function shell() {
     write(html) { calls.push('write'); this.written = html; },
     close() {
       calls.push('close');
-      // Stand in for the browser parsing the written report. The shell has no nav.
-      this.nav = body.appendChild(createElement('nav'));
-      this.nav.className = 'report-nav';
+      // Model the parts of the written report that receive live controls.
+      if (this.written.includes('<nav class="report-nav">')) {
+        this.nav = body.appendChild(createElement('nav'));
+        this.nav.className = 'report-nav';
+        if (this.written.includes('class="report-nav-top"')) {
+          this.nav.appendChild(createElement('div')).className = 'report-nav-top';
+        }
+      }
+      if (this.written.includes('class="csv-download"')) {
+        body.appendChild(createElement('p')).className = 'csv-download';
+      }
     },
   };
   return {document, calls, markupWrites};
@@ -140,13 +152,16 @@ async function checkReport(page, record, theme, graphHtml) {
   const {document, calls} = page;
   assert.deepEqual(calls, ['open', 'write', 'close']);
   assert.equal(document.written, renderDocument(record, theme, graphHtml));
-  assert.doesNotMatch(document.written, /id=["']download-report["']/);
-  const links = [...document.querySelector('nav.report-nav').descendants()].filter(el => el.id === 'download-report');
-  assert.equal(links.length, 1, 'one download link in the live report nav');
-  const [link] = links;
-  assert.equal(link.tag, 'a');
+  assert.doesNotMatch(document.written, /id=["']download-report["']|Ask a New Question/);
+  const top = document.querySelector('nav.report-nav > .report-nav-top');
+  const row = top.querySelector('.report-nav-download');
+  assert.ok(row, 'download row in the live top bar');
+  const [link, ask] = [...row.descendants()].filter(el => el.tag === 'a');
+  assert.deepEqual([...document.body.descendants()].filter(el => el.id === 'download-report'), [link]);
   assert.equal(link.download, 'filing-report-' + record.question_id + '.html');
-  assert.equal(link.textContent, 'Download report (HTML)');
+  assert.equal(link.textContent, 'Download Report (HTML)');
+  assert.equal(ask.textContent, 'Ask a New Question');
+  assert.equal(ask.href, './');
   const blob = resolveObjectURL(link.href);
   assert.ok(blob instanceof Blob, 'the live link points to a readable Blob URL');
   assert.equal(await blob.text(), document.written);
@@ -161,26 +176,37 @@ function checkGraphRequest(requests, record) {
   assert.equal(init.body, lineageCsv(record));
 }
 
-test('q-alpha writes the Eliza report and adds its download to the live nav', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('q-alpha writes the Eliza report and adds its download to the live top bar', async t => {
   const page = await openPage(t, '?id=q-alpha');
   assert.deepEqual(page.requests.map(r => r.path).sort(), ['/api/record/q-alpha', elizaPath, graphPath].sort());
   checkGraphRequest(page.requests, recordA);
   await checkReport(page, recordA, eliza, graph);
+  const nav = page.document.written.match(/<nav\b[^>]*>(.*?)<\/nav>/s)[1];
+  for (const label of ['Metrics', 'Summary', 'Figures', 'Sources', 'Lineage', 'Lookup']) {
+    assert.ok(nav.includes('>' + label + '</a>'), label + ' link in the report bar');
+  }
 });
 
-test('a graph error still writes and downloads the report without a graph link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('a graph error leaves the CSV download in the saved report and the graph page link live', async t => {
   const page = await openPage(t, '?id=q-alpha', {
     graphResponse: () => Response.json({message: 'Graph unavailable'}, {status: 503}),
   });
   checkGraphRequest(page.requests, recordA);
   await checkReport(page, recordA, eliza, undefined);
+  assert.match(page.document.written, />Download lineage \(CSV\)<\/a>/);
   assert.doesNotMatch(page.document.written, /Download lineage graph \(HTML\)/);
+  const links = [...page.document.querySelector('.csv-download').descendants()].filter(el => el.tag === 'a');
+  assert.deepEqual(links.map(el => [el.textContent, el.href]), [
+    ['Open data lineage', 'lineage.html?id=q-alpha'],
+    ['Open lineage graph', 'graph.html?id=q-alpha'],
+  ]);
 });
 
-test('an Eliza theme 404 uses the fallback theme', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('an Eliza theme 404 uses the fallback theme', async t => {
   const page = await openPage(t, '?id=q-alpha', {themeStatus: 404});
   assert.deepEqual(page.requests.map(r => r.path).filter(path => path.startsWith('/report/')), [elizaPath, fallbackPath]);
   await checkReport(page, recordA, fallbackTheme, graph);
+  assert.match(page.document.written, /class="report-nav-title">Fallback filings<\/span>/);
 });
 
 for (const [label, search] of [['no id', ''], ['record 404', '?id=missing']]) {
@@ -198,16 +224,19 @@ for (const [label, search] of [['no id', ''], ['record 404', '?id=missing']]) {
   });
 }
 
-test('the record request encodes spaces and slashes in the id', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('the record request and live lineage links encode spaces and slashes in the id', async t => {
   const record = {...recordA, question_id: 'q a/b'};
   const page = await openPage(t, '?id=q%20a%2Fb', {record});
   assert.ok(page.requests.some(r => r.path === '/api/record/q%20a%2Fb'));
   await checkReport(page, record, eliza, graph);
+  const links = [...page.document.querySelector('.csv-download').descendants()].filter(el => el.tag === 'a');
+  assert.deepEqual(links.map(el => el.href), ['lineage.html?id=q%20a%2Fb', 'graph.html?id=q%20a%2Fb']);
 });
 
-test('a failed record still has a rendered report and a download', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('a failed record still has a rendered report and a download', async t => {
   const page = await openPage(t, '?id=q-failed', {
     record: failed, graphResponse: () => new Response(null, {status: 422}),
   });
   await checkReport(page, failed, eliza, undefined);
+  assert.match(page.document.written, /This question failed: &lt;b&gt;record-failure&lt;\/b&gt;\./);
 });

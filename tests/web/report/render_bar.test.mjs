@@ -19,21 +19,23 @@ function documentStyles(html) {
   return style[1];
 }
 
-test('sectionLinkLabel applies the filing brief label table and bounds the fallback', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+test('sectionLinkLabel uses short report labels, preserves tickers and bounds the title-case fallback', () => {
   for (const [heading, label] of [
     ['Summary', 'Summary'],
-    ['Berkshire Hathaway (BRK.B) · 2 passages gathered', 'BRK.B'],
+    ['Berkshire Hathaway (BRK.B)', 'BRK.B'],
+    ['NVDA', 'NVDA'],
     ['Across companies', 'Comparison'],
     ['Figures cited', 'Figures'],
-    ['Not available, and why', 'Not available'],
-    ['Not found', 'Not found'],
+    ['Key figures', 'Key Figures'],
+    ['Not available, and why', 'Not Available'],
+    ['Not found', 'Not Found'],
     ['Filings cited', 'Sources'],
     ['Data lineage', 'Lineage'],
     ['What was looked up', 'Lookup'],
     ['Cost', 'Cost'],
     ['Metrics', 'Metrics'],
-    ['Other findings · detail · more', 'Other findings'],
-    ['abcdefghijklmnopqrstuvwxYZ · detail', 'abcdefghijklmnopqrstuvwx'],
+    ['Other findings · detail · more', 'Other Findings'],
+    ['abcdefghijklmnopqrstuvwxYZ · detail', 'Abcdefghijklmnopqrstuvwx'],
   ]) {
     assert.equal(sectionLinkLabel(heading), label, heading);
   }
@@ -83,26 +85,34 @@ test('Metrics uses record seconds and numeric calls, omits missing values and la
   ]);
 });
 
-test('lineage shows six columns with link-only filings and retains every CSV field', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+test('lineage shows short positions and formatted evidence in six columns and retains every CSV field', () => {
   const html = renderDocument(record, eliza);
   const section = html.match(/<section id="lineage">([\s\S]*?)<\/section>/);
   assert.ok(section);
   assert.deepEqual([...section[1].matchAll(/<th>([^<]+)<\/th>/g)].map(m => m[1]),
-    ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or quotation']);
+    ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or Quotation']);
 
   const rows = lineageRows(record);
+  const positions = ['Block 41 · row 3 · col 2', 'Block 12 · chars 36899–37199'];
+  const evidence = ['$215.9B', rows[1].quote.slice(0, 160)];
+  const filingLinks = [
+    [[rows[0].sec_url, 'SEC filing']],
+    [[rows[1].sec_url, 'SEC filing'],
+      [rows[1].sec_url + '#:~:text=and%20may%20continue%20to%20affect%20our', 'open at this passage']],
+  ];
   const dataRows = [...section[1].matchAll(/<tr\b[^>]*>(<td\b[\s\S]*?)<\/tr>/g)];
   assert.equal(dataRows.length, 2);
   for (const [index, match] of dataRows.entries()) {
     const row = rows[index];
     const cells = [...match[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(m => m[1]);
     assert.equal(cells.length, 6);
-    assert.deepEqual(cells.slice(0, 3), [String(row.n), row.claim, row.company]);
-    const links = [...cells[3].matchAll(/<a href="(https:\/\/www\.sec\.gov\/[^"]+)">[^<]+<\/a>/g)];
-    assert.deepEqual(links.map(m => m[1]), [row.sec_url, row.link].filter(Boolean));
+    const visible = cells.map(cell => cell.replace(/<[^>]*>/g, ''));
+    assert.deepEqual(visible.slice(0, 3), [String(row.n), row.claim, row.company]);
+    const links = [...cells[3].matchAll(/<a href="(https:\/\/www\.sec\.gov\/[^"]+)">([^<]+)<\/a>/g)];
+    assert.deepEqual(links.map(([, href, label]) => [href, label]), filingLinks[index]);
     assert.equal(cells[3].trim(), links.map(m => m[0]).join(' '));
-    assert.ok(cells[4].includes('block ' + row.block));
-    assert.ok(cells[5].startsWith(index === 0 ? row.display : row.quote.slice(0, 40)));
+    assert.equal(visible[4], positions[index]);
+    assert.equal(visible[5], evidence[index]);
   }
 
   const [csvHeader] = lineageCsv(record).split('\r\n');

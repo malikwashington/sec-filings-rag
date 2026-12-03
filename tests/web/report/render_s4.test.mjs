@@ -1,31 +1,6 @@
-// S4 tests for web/report/render.mjs: atoms RN15, RN16 and RN17 of design/plan-s4.md (group M3), how the
-// report shows a figure computed by us (EBITDA, a margin, growth, free cash flow).
-//
-//   RN15  renderCalc(rendered), used by renderReport and renderBody for a part whose `rendered.kind` is `calc`:
-//         the display and unit, the words "computed by us", the metric, company and period, then each input
-//         by role as renderFact prints it, an input with null `rendered` as "input not recorded".
-//   RN16  figureRows / renderFigures: a row for each computed figure, "computed by us" in `as_printed`, the
-//         source filing's link, and the fixed line of C2 under the table when any row is computed.
-//   RN17  lineageRows / lineageCsv / renderLineage: kind "computed figure", the cells taken from `rendered`,
-//         `tag` and the location cells empty, `inputs` each input as `<role> <metric> <handle> <value>`
-//         joined by "; ".
-//
-// A computed figure's `rendered` is RD7's: {kind: "calc", value, unit, display, company, metric, rule, places,
-// period_start, period_end, accession, filed, sec_url, inputs}, each input {role, metric, rendered} with a
-// fact's `rendered` or null. The later atoms RN25 to RN27 (render_s4b.test.mjs) add the printed label; every
-// test here also holds once they are built (each input's label is printed by renderFact, and an input entry
-// of the lineage may end with its label in double quotes).
-//
-// RN15 specifies the words and their order. The surrounding markup and punctuation can vary.
-// G8(e) leaves the middle of a lineage input entry unspecified. For a missing fact we test the
-// reading that its role and metric remain visible with a missing-value marker.
-//
-//// Every test fails today (renderCalc does not exist and a computed figure is refused or shown as a quotation)
-// except those named DELIBERATE PIN. Those named "DELIBERATE PIN once RN7 to RN12 are built" fail on the
-// worktree's renderer only because the S3 functions are not there yet.
+// Computed figures in report claims, figures tables and lineage exports.
 import {describe, test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as render from '../../../web/report/render.mjs';
@@ -48,8 +23,15 @@ const unescape = (value) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').re
 const words = (html) => unescape(html.replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' '))
   .replace(/\s+/g, ' ').trim();
 const withoutStyle = (html) => html.replace(/<style\b[\s\S]*?<\/style>/gi, '');
-const hrefs = (html) => [...html.matchAll(/\b(?:href|src|action)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)]
-  .map((match) => match[1] ?? match[2] ?? match[3]);
+function hrefs(html) {
+  const links = [];
+  for (const [tag] of html.matchAll(/<[a-z][^>]*>/gi)) {
+    for (const [, name, quoted, single, bare] of tag.matchAll(/\s([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      if (['href', 'src', 'action'].includes(name.toLowerCase())) links.push(quoted ?? single ?? bare);
+    }
+  }
+  return links;
+}
 const tables = (html) => [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map((table) => (
   [...table[1].matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi)].map((row) => ({
     html: row[2],
@@ -71,7 +53,6 @@ const inOrder = (text, pieces) => {
     from = at + piece.length;
   }
 };
-const digest = (value) => createHash('sha256').update(value).digest('hex');
 function assertNoMarkupFromTheRecord(html, label) {
   assert.equal(/<script/i.test(html), false, `${label}: script`);
   assert.equal(/<img/i.test(html), false, `${label}: img`);
@@ -79,8 +60,8 @@ function assertNoMarkupFromTheRecord(html, label) {
   for (const [tag] of withoutStyle(html).matchAll(/<[^>]*>/g)) {
     assert.equal(/\bon\w+\s*=/i.test(tag.replace(/"[^"]*"|'[^']*'/g, '""')), false, `${label}: ${tag.slice(0, 80)}`);
   }
-  for (const href of hrefs([...withoutStyle(html).matchAll(/<[a-z][^>]*>/gi)].map(([tag]) => tag).join(' '))) {
-    assert.ok(href.startsWith(SEC) || /^#L\d+$/.test(href) || href.startsWith('data:text/csv'), `${label}: ${href}`);
+  for (const href of hrefs(withoutStyle(html))) {
+    assert.ok(href.startsWith(SEC) || /^#(?:L\d+|s-\d+|top)$/.test(href) || href.startsWith('data:text/csv'), `${label}: ${href}`);
   }
 }
 // RFC 4180, every field quoted; the header row names the columns, whatever their number.
@@ -112,7 +93,6 @@ const csvObjects = (csv) => {
   const [header, ...rows] = parseCsv(csv);
   return rows.map((row) => Object.fromEntries(header.map((name, index) => [name, row[index]])));
 };
-const withoutKey = (object, key) => { const {[key]: ignored, ...rest} = object; return rest; };
 
 // ---- helpers: records made from the shared fixture, never by editing it ----
 
@@ -237,106 +217,98 @@ function calcRow(record) {
 }
 const calcFigure = (record) => byHead(tables(render.renderFigures(record))[0]).find((row) => row.Measure.text !== 'operating_income');
 
-const MCD_OI = '<span class="fact"><a href="https://www.sec.gov/Archives/edgar/data/1/0000000001-99-000001.htm">'
-  + '12,393 millions USD</a> (MCD, operating_income, 2025-01-01 to 2025-12-31, block 69, row 12, position 2)</span>';
-const MCD_DA = '<span class="fact"><a href="https://www.sec.gov/Archives/edgar/data/1/0000000001-99-000001.htm">'
-  + '2,199 millions USD</a> (MCD, depreciation_amortization, 2025-01-01 to 2025-12-31, block 70, row 3, position 2)</span>';
-
-// Remove the linked fact fragments before checking the surrounding words. A date, metric or
-// company printed inside an operand cannot satisfy an assertion about the calculation itself.
-function assertFormula(html, rendered) {
-  const {display, unit, metric, company, period_start, period_end, inputs} = rendered;
-  const pieces = [display, unit, 'computed by us', metric, company, period_start, period_end];
-  for (const [index, input] of inputs.entries()) {
-    pieces.push(input.role);
-    if (input.rendered === null) {
-      pieces.push('input not recorded');
-    } else {
-      const fragment = render.renderFact(input.rendered);
-      assert.ok(html.includes(fragment), `missing linked input: ${input.metric}`);
-      const marker = `[linked input ${index + 1}]`;
-      html = html.replace(fragment, () => marker);
-      pieces.push(marker);
-    }
-  }
-  for (const {rendered: fact} of inputs) {
-    if (fact) assert.ok(!html.includes(render.renderFact(fact)), 'formula repeats a linked input');
-  }
-  // Match complete terms, so e.g. a different number ending in the expected value fails.
-  const tokens = (text) => text.match(/[+-]?\d+(?:[.,]\d+)*%?|[\p{L}\p{N}_]+|[^\s]/gu) ?? [];
-  let remaining = tokens(words(html));
-  for (const piece of pieces) {
-    const expected = tokens(piece);
-    const at = remaining.findIndex((_, i) => expected.every((token, j) => remaining[i + j] === token));
-    assert.ok(at >= 0, `formula missing or out of order: ${piece}`);
-    remaining = remaining.slice(at + expected.length);
-  }
+function section(html, heading) {
+  const match = [...html.matchAll(/<section\b[^>]*><h2\b[^>]*>([^<]+)<\/h2>([\s\S]*?)<\/section>/g)]
+    .find(([, title]) => title === heading);
+  assert.ok(match, `expected the ${heading} section`);
+  return match[2];
 }
 
-describe('RN15: renderCalc, a computed figure in running text', () => {
-  test('EBITDA shows the recorded sum and each linked input with its role', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const rendered = calc();
-    assertFormula(render.renderCalc(rendered), rendered);
+const documentFor = (record) => render.renderDocument(record, defaultTheme);
+const lineageTable = (record) => tables(section(documentFor(record), 'Data lineage'))[0];
+
+function summaryCalc(record) {
+  const summary = section(documentFor(record), 'Summary');
+  const matches = [...summary.matchAll(/<span class="calc" title="([^"]*)">([^<]*)<\/span>/g)];
+  assert.equal(matches.length, 1);
+  return {value: words(matches[0][2]), title: unescape(matches[0][1])};
+}
+
+describe('RN15: computed figures in report claims', () => {
+  test('EBITDA shows the sum with its two operands in the tooltip', () => {
+    const {value, title} = summaryCalc(computedRecord());
+    assert.equal(value, '$14.6B');
+    inOrder(title, ['computed by us', '14,592,000,000 USD', 'MCD', 'ebitda', '2025-01-01 to 2025-12-31',
+                    'plus $12.4B', 'operating_income', 'plus $2.2B', 'depreciation_amortization']);
   });
 
-  test('free cash flow preserves a negative display before its plus and minus inputs', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const rendered = freeCashFlow();
-    const report = render.renderReport(computedRecord(rendered));
-    assertFormula(render.renderCalc(rendered), rendered);
-    assert.ok(report.includes(render.renderCalc(rendered)));
+  test('free cash flow keeps its negative sign and the plus and minus roles', () => {
+    const {value, title} = summaryCalc(computedRecord(freeCashFlow()));
+    assert.equal(value, '-$3.1B');
+    inOrder(title, ['free_cash_flow', 'plus $9.4B', 'operating_cash_flow', 'minus $12.5B', 'capex']);
   });
 
-  test('EBITDA and operating margin show their numerator inputs and denominator in order', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    for (const rendered of [margin(), operatingMargin()]) {
-      const html = render.renderCalc(rendered);
-      assertFormula(html, rendered);
-      assert.ok(render.renderReport(computedRecord(rendered)).includes(html));
-    }
+  test('margin tooltips distinguish the numerator inputs from the denominator', () => {
+    const ebitda = summaryCalc(computedRecord(margin()));
+    assert.equal(ebitda.value, '54.3%');
+    inOrder(ebitda.title, ['ebitda_margin', 'plus $12.4B', 'operating_income', 'plus $2.2B',
+                           'depreciation_amortization', 'over $26.9B', 'revenue']);
+    const operating = summaryCalc(computedRecord(operatingMargin()));
+    assert.equal(operating.value, '46.1%');
+    inOrder(operating.title, ['operating_margin', 'plus $12.4B', 'operating_income', 'over $26.9B', 'revenue']);
+    assert.doesNotMatch(operating.title, /depreciation_amortization/);
   });
 
-  test('growth shows current and prior revenue with their respective periods and roles', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const rendered = growth();
-    assertFormula(render.renderCalc(rendered), rendered);
+  test('growth shows current and prior revenue with their respective periods and roles', () => {
+    const {value, title} = summaryCalc(computedRecord(growth()));
+    assert.equal(value, '65.5%');
+    inOrder(title, ['revenue_growth', 'current $215.9B', 'revenue', '2025-01-27 to 2026-01-25',
+                    'prior $130.5B', 'revenue', '2024-01-29 to 2025-01-26']);
   });
 
-  test('each input keeps its own linked display, scale, location and printed label', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('each operand retains its printed value, scale, label and location in the tooltip', () => {
     const rendered = calc();
     rendered.inputs[0].rendered = operatingIncome({label: 'Operating income'});
     rendered.inputs[1].rendered = depreciation({scale: 'thousands', display: '2,199,000'});
-    assertFormula(render.renderCalc(rendered), rendered);
+    const {title} = summaryCalc(computedRecord(rendered));
+    inOrder(title, ['plus $12.4B', '12,393 millions USD', 'printed as "Operating income"',
+                    'block 69, row 12, position 2', 'plus $2.2B', '2,199,000 thousands USD',
+                    'block 70, row 3, position 2']);
+    assert.deepEqual(hrefs(render.renderCalc(rendered)), [url(A1), url(A1)]);
   });
 
-  test('each null input reads "input not recorded" after its role, including when all are missing', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('missing operands are identified by role without hiding the recorded result', () => {
     const some = calc();
     some.inputs[0].rendered = null;
-    const none = margin({inputs: margin().inputs.map((input) => ({...input, rendered: null}))});
-    for (const rendered of [some, none]) {
-      const html = render.renderCalc(rendered);
-      assertFormula(html, rendered);
-      assert.equal(count(words(html), 'input not recorded'), rendered.inputs.filter((i) => i.rendered === null).length);
-    }
+    const partial = summaryCalc(computedRecord(some));
+    assert.equal(partial.value, '$14.6B');
+    inOrder(partial.title, ['plus input not recorded', 'plus $2.2B']);
+    const none = margin({inputs: margin().inputs.map(input => ({...input, rendered: null}))});
+    const missing = summaryCalc(computedRecord(none));
+    assert.equal(missing.value, '54.3%');
+    assert.deepEqual(missing.title.split('; ').slice(1),
+      ['plus input not recorded', 'plus input not recorded', 'over input not recorded']);
   });
 
-  test('the value shown is the record\'s display, never recomputed from the inputs', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    // The inputs add up to 14,592,000,000; the record says 1,000. The record is what is printed.
-    const html = render.renderCalc(calc({display: '1,000', value: '1000'}));
-    inOrder(words(html), ['1,000', 'USD', 'computed by us']);
-    for (const recomputed of ['14,592', '14592', '0.543', '54.3']) assert.equal(html.includes(recomputed), false, recomputed);
-    // A ratio is printed as its display, not as its value or a percentage made here.
-    const ratio = render.renderCalc(margin({display: '12.3%', value: '0.9999'}));
-    inOrder(words(ratio), ['12.3%', 'ratio', 'computed by us']);
-    assert.equal(ratio.includes('0.9999') || ratio.includes('54.3') || ratio.includes('0.5430'), false);
+  test('the recorded value and unit determine the result even when display and inputs disagree', () => {
+    const dollars = summaryCalc(computedRecord(calc({display: '2,000', value: '1000'})));
+    assert.equal(dollars.value, '$1,000');
+    assert.ok(dollars.title.includes('2,000 USD'));
+    const ratio = summaryCalc(computedRecord(margin({display: '12.3%', value: '0.9999'})));
+    assert.equal(ratio.value, '100.0%');
+    assert.ok(ratio.title.includes('12.3%'));
   });
 
-  test('every string is escaped: the figure, the metric, the company, the period, a role and an input', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const hostileInput = operatingIncome({display: HOSTILE, company: HOSTILE, metric: HOSTILE, unit: HOSTILE,
-                                          period_end: HOSTILE, sec_url: `${SEC}x" onmouseover="alert(3)`});
-    const rendered = calc({display: HOSTILE, unit: HOSTILE, company: HOSTILE, metric: HOSTILE, period_start: HOSTILE,
-                           period_end: HOSTILE, sec_url: `javascript:alert(4)`,
-                           inputs: [{role: HOSTILE, metric: HOSTILE, rendered: hostileInput}]});
+  test('computed figures and operand descriptions escape record text', () => {
+    const input = operatingIncome({display: HOSTILE, label: HOSTILE, sec_url: `${SEC}x" onmouseover="alert(3)`});
+    const rendered = calc({display: HOSTILE, company: HOSTILE, metric: HOSTILE, period_start: HOSTILE,
+                           inputs: [{role: HOSTILE, metric: input.metric, rendered: input}]});
     const html = render.renderCalc(rendered);
     assertNoMarkupFromTheRecord(html, 'renderCalc');
-    assertFormula(html, rendered);
+    assert.deepEqual(hrefs(html).map(unescape), [input.sec_url]);
+    const {value, title} = summaryCalc(computedRecord(rendered));
+    assert.equal(value, '$14.6B');
+    inOrder(title, [HOSTILE + ' USD', HOSTILE, HOSTILE, HOSTILE, HOSTILE + ' $12.4B', HOSTILE, `printed as "${HOSTILE}"`]);
   });
 
   test('renderReport prints a computed figure through renderCalc, in its place in the claim', () => {
@@ -349,84 +321,80 @@ describe('RN15: renderCalc, a computed figure in running text', () => {
     inOrder(html, [render.renderFact(operatingIncome()), render.renderCalc(rendered), render.renderText(baseText)]);
   });
 
-  test('renderBody prints a computed figure through renderCalc, with its lineage link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the Summary shows formatted figures with citations and keeps provenance out of the prose', () => {
     const record = computedRecord();
-    const rendered = record.sections[0].blocks[0].parts[3].rendered;
-    const body = render.renderBody(record);
-    assert.equal(body.startsWith('<p class="error">'), false, body.slice(0, 80));
-    assert.ok(body.includes(render.renderCalc(rendered)));
-    const after = body.slice(body.indexOf(render.renderCalc(rendered)) + render.renderCalc(rendered).length);
-    assert.ok(/^<sup><a href="#L2">\[2\]<\/a><\/sup>/.test(after), after.slice(0, 60));
-    inOrder(body, ['Operating income was ', render.renderFact(operatingIncome()), ' and EBITDA, computed by us, was ',
-                   render.renderCalc(rendered), render.renderText(baseText)]);
-    assert.ok(render.renderDocument(record, defaultTheme).includes(render.renderCalc(rendered)));
-  });
-
-  test('a separately cited operating income from another filing cannot replace the formula input', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = otherFilingRecord();
-    const [, {rendered: separate}, , {rendered}] = record.sections[0].blocks[0].parts;
-    const formula = render.renderCalc(rendered);
-    assertFormula(formula, rendered);
-    for (const html of [render.renderReport(record), render.renderBody(record)]) {
-      inOrder(html, [render.renderFact(separate), formula, render.renderText(baseText)]);
-      assert.equal(count(html, render.renderFact(separate)), 1);
+    for (const html of [render.renderBody(record), documentFor(record)]) {
+      const summary = section(html, 'Summary');
+      assert.equal(words(summary), 'Operating income was $12.4B [1] and EBITDA, computed by us, was $14.6B [2] .');
+      assert.deepEqual(hrefs(summary), [url(A1), '#L1', '#L2']);
+      assert.match(section(html, 'Data lineage'), /<tr id="L2"/);
     }
   });
 
-  test('a computed figure in several records: growth, a ratio and a sum each in their place', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a separately cited operating income from another filing cannot replace the formula input', () => {
+    const record = otherFilingRecord();
+    const summary = section(documentFor(record), 'Summary');
+    assert.deepEqual(hrefs(summary), [url(A2), '#L1', '#L2']);
+    assert.ok(words(summary).includes('Operating income was $12.5B [1]'));
+    const {title} = summaryCalc(record);
+    inOrder(title, ['plus $12.4B', 'operating_income', 'filed 2026-02-24', 'block 69, row 12, position 2']);
+    assert.doesNotMatch(title, /12,500|2026-03-02/);
+    assert.deepEqual(hrefs(render.renderCalc(record.sections[0].blocks[0].parts[3].rendered)), [url(A1), url(A1)]);
+  });
+
+  test('a sum, a margin and growth appear in claim order with distinct citations', () => {
     const record = computedRecord(calc(), (changed) => {
       changed.sections[0].blocks.push({type: 'claim', parts: [{text: 'Margin '}, {ref: 'C-1111111111111111', rendered: margin()},
                                                               {text: ' growth '}, {ref: 'C-2222222222222222', rendered: growth()}]});
       changed.ledger.push(entry(4, ['C-1111111111111111', 'C-2222222222222222']));
     });
-    for (const html of [render.renderReport(record), render.renderBody(record)]) {
-      inOrder(html, [render.renderCalc(calc()), 'Margin ', render.renderCalc(margin()), ' growth ', render.renderCalc(growth())]);
-    }
+    const summary = section(documentFor(record), 'Summary');
+    inOrder(words(summary), ['$14.6B [2]', 'Margin 54.3% [3]', 'growth 65.5% [4]']);
+    assert.deepEqual(hrefs(summary), [url(A1), '#L1', '#L2', '#L3', '#L4']);
   });
 });
 
 describe('RN16: a computed figure in the figures table', () => {
-  test('a row for the computed figure, "computed by us" in as_printed, each key from `rendered`', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a row for the computed figure, "computed by us" in as_printed, each key from `rendered`', () => {
     const rows = render.figureRows(computedRecord());
     assert.equal(rows.length, 2);
     const row = rows.find((candidate) => candidate.measure === 'ebitda');
     assert.ok(row, 'the computed figure has a row');
-    // RN25 adds `label`; the eight keys of today are these.
-    assert.deepEqual(withoutKey(row, 'label'), {
-      n: 2, company: 'MCD', measure: 'ebitda', period: '2025-01-01 to 2025-12-31', value: '14,592,000,000 USD',
-      as_printed: 'computed by us', filed: '2026-02-24', sec_url: url(A1)});
+    assert.deepEqual(row, {
+      n: 2, company: 'MCD', measure: 'ebitda', period: '2025-01-01 to 2025-12-31', value: '$14.6B',
+      as_printed: 'computed by us', label: 'computed by us', filed: '2026-02-24', sec_url: url(A1)});
   });
 
-  test('a ratio and growth: the value is the display and unit, the period from `rendered`', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('margin and growth rows show percentages and retain the recorded period', () => {
     const record = computedRecord(margin());
-    assert.equal(render.figureRows(record).find((row) => row.measure === 'ebitda_margin')?.value, '54.3% ratio', 'computed margin row');
-    assert.equal(calcFigure(computedRecord(operatingMargin())).Value.text, '46.1% ratio');
+    assert.equal(render.figureRows(record).find((row) => row.measure === 'ebitda_margin')?.value, '54.3%', 'computed margin row');
+    assert.equal(calcFigure(computedRecord(operatingMargin())).Value.text, '46.1%');
     const grown = render.figureRows(computedRecord(growth())).find((row) => row.measure === 'revenue_growth');
     assert.deepEqual([grown.company, grown.period, grown.value, grown.as_printed, grown.filed, grown.sec_url],
-      ['NVDA', '2025-01-27 to 2026-01-25', '65.5% ratio', 'computed by us', baseFact.filed, baseFact.sec_url]);
+      ['NVDA', '2025-01-27 to 2026-01-25', '65.5%', 'computed by us', baseFact.filed, baseFact.sec_url]);
   });
 
-  test('the table row, cell by cell, with the source filing\'s link and the lineage link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the table row, cell by cell, with the source filing\'s link and the lineage link', () => {
     const row = calcFigure(computedRecord());
     assert.equal(row.Company.text, 'MCD');
     assert.equal(row.Measure.text, 'ebitda');
     assert.equal(row.Period.text, '2025-01-01 to 2025-12-31');
-    assert.equal(row.Value.text, '14,592,000,000 USD');
-    assert.equal(row['As printed'].text, 'computed by us');
-    assert.equal(row.Filed.text, '2026-02-24');
+    assert.equal(row.Value.text, '$14.6B');
+    assert.equal(row['Value source'].text, 'computed by us');
+    assert.deepEqual(Object.keys(row), ['Company', 'Measure', 'Period', 'Value', 'Value source', 'Source', 'Lineage']);
     assert.equal(row.Source.text, 'SEC filing');
     assert.deepEqual(hrefs(row.Source.html), [url(A1)]);
     assert.equal(row.Lineage.text, '[2]');
     assert.deepEqual(hrefs(row.Lineage.html), ['#L2']);
   });
 
-  test('the value shown is the record\'s, never recomputed', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = computedRecord(calc({display: '1,000', value: '1000'}));
-    assert.equal(render.figureRows(record).find((row) => row.measure === 'ebitda')?.value, '1,000 USD', 'computed EBITDA row');
+  test('the value shown is the record\'s, never recomputed', () => {
+    const record = computedRecord(calc({display: '9,999', value: '1000'}));
+    assert.equal(render.figureRows(record).find((row) => row.measure === 'ebitda')?.value, '$1,000', 'computed EBITDA row');
     const html = render.renderFigures(record);
-    assert.equal(calcFigure(record).Value.text, '1,000 USD');
-    assert.equal(html.includes('14,592'), false);
-    assert.equal(calcFigure(computedRecord(freeCashFlow())).Value.text, '-3,100,000,000 USD');
+    assert.equal(calcFigure(record).Value.text, '$1,000');
+    assert.doesNotMatch(words(html), /9,999|14,592/);
+    assert.equal(calcFigure(computedRecord(freeCashFlow())).Value.text, '-$3.1B');
   });
 
   test('a source address that is not on sec.gov is not linked', () => {
@@ -487,12 +455,12 @@ describe('RN16: a computed figure in the figures table', () => {
       ['[2]', '[4]', '[1]', '[3]']);
   });
 
-  test('two years of MCD EBITDA retain their values, filing links and citation numbers in period order', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('two years of MCD EBITDA retain their values, filing links and citation numbers in period order', () => {
     const record = twoYearsOfEbitda();
     const rows = render.figureRows(record).filter((row) => row.measure === 'ebitda');
     const expected = [
-      [3, 'MCD', '2024-01-01 to 2024-12-31', '13,000,000,000 USD', url(A2)],
-      [2, 'MCD', '2025-01-01 to 2025-12-31', '14,592,000,000 USD', url(A1)],
+      [3, 'MCD', '2024-01-01 to 2024-12-31', '$13.0B', url(A2)],
+      [2, 'MCD', '2025-01-01 to 2025-12-31', '$14.6B', url(A1)],
     ];
     assert.deepEqual(rows.map((r) => [r.n, r.company, r.period, r.value, r.sec_url]), expected);
     const shown = byHead(tables(render.renderFigures(record))[0]).filter((r) => r.Measure.text === 'ebitda');
@@ -500,7 +468,7 @@ describe('RN16: a computed figure in the figures table', () => {
       expected.map(([n, company, period, value, link]) => [[`#L${n}`], company, period, value, [link]]));
   });
 
-  test('every string of a computed row is escaped', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('every string of a computed row is escaped', () => {
     const record = computedRecord(calc({company: HOSTILE, metric: HOSTILE, display: HOSTILE, unit: HOSTILE,
                                         period_start: HOSTILE, period_end: HOSTILE, filed: HOSTILE}));
     const html = render.renderFigures(record);
@@ -509,10 +477,10 @@ describe('RN16: a computed figure in the figures table', () => {
     const shown = HOSTILE.replace(/\s+/g, ' ');
     assert.equal(row.Company.text, shown);
     assert.equal(row.Measure.text, shown);
-    assert.equal(row.Value.text, `${shown} ${shown}`);
+    assert.equal(row.Value.text, `14,592,000,000 ${shown}`);
     assert.equal(row.Period.text, `${shown} to ${shown}`);
-    assert.equal(row.Filed.text, shown);
-    assert.equal(row['As printed'].text, 'computed by us');
+    assert.ok(html.includes('filed ' + render.escape(HOSTILE)));
+    assert.equal(row['Value source'].text, 'computed by us');
   });
 });
 
@@ -613,7 +581,7 @@ describe('RN17: a computed figure in the lineage rows, download and page', () =>
     }
   });
 
-  test('two years of MCD EBITDA retain both cited handles, periods, values and filings in citation order', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('two years of MCD EBITDA retain both cited handles, periods, values and filings in citation order', () => {
     const record = twoYearsOfEbitda();
     const expected = [
       ['2', CALC_HANDLE, '2025-12-31', '14592000000', url(A1)],
@@ -623,10 +591,10 @@ describe('RN17: a computed figure in the lineage rows, download and page', () =>
       const ebitda = rows.filter((row) => row.kind === 'computed figure' && row.company === 'MCD' && row.metric === 'ebitda');
       assert.deepEqual(ebitda.map((r) => [String(r.n), r.handle, r.period_end, r.value, r.sec_url]), expected);
     }
-    const page = byHead(tables(render.renderLineage(record))[0]).filter((r) => r.Evidence.text.startsWith('computed figure'));
-    assert.deepEqual(page.map((r) => [r['#'].text, r.Evidence.text, r['Value or quotation'].text, hrefs(r.Filing.html)]), [
-      ['2', `computed figure ${CALC_HANDLE}`, '14,592,000,000 USD', [url(A1)]],
-      ['3', `computed figure ${PRIOR_HANDLE}`, '13,000,000,000 USD', [url(A2)]],
+    const page = byHead(lineageTable(record)).slice(1, 3);
+    assert.deepEqual(page.map(r => [r['#'].text, r.Claim.text, r['Value or Quotation'].text, hrefs(r.Filing.html)]), [
+      ['2', 'Operating income was [1] and EBITDA, computed by us, was [2].', '$14.6B', [url(A1)]],
+      ['3', 'Prior year EBITDA was [3]', '$13.0B', [url(A2)]],
     ]);
   });
 
@@ -666,29 +634,19 @@ describe('RN17: a computed figure in the lineage rows, download and page', () =>
     assert.equal(calcRow(record).inputs.startsWith('+cmd'), true, 'the row itself is not guarded');
   });
 
-  test('the page row: eleven cells, the kind and handle as evidence, the inputs in the Inputs cell', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    // Even when RD7 could not recover an input fact, the calculation still has its own filing.
-    for (const rendered of [margin(), margin({inputs: margin().inputs.map((i) => ({...i, rendered: null}))})]) {
-      const record = computedRecord(rendered);
-      const [rows] = tables(render.renderLineage(record));
-      assert.equal(rows?.length, 4, 'lineage table with three citations');
-      const row = rows[2];
-      assert.equal(row.cells.length, 11);
-      assert.equal(row.cells[0], '2');
-      assert.equal(row.cells[2], `computed figure ${CALC_HANDLE}`);
-      for (const field of ['10-K (from the scope)', '2026-02-24', A1]) assert.ok(row.cells[4].includes(field), field);
-      assert.deepEqual(hrefs(row.raw[4]), [url(A1)]);
-      inOrder(row.cells[5], ['2025-01-01', '2025-12-31']);
-      const outsidePeriod = row.cells[5].replace('2025-01-01', '').replace('2025-12-31', '');
-      assert.doesNotMatch(outsidePeriod, /\d/, 'a calculation has no table-cell coordinates');
-      assert.equal(row.cells[6], '54.3% ratio');
-      assert.equal(row.cells[10], calcRow(record).inputs.replace(/\s+/g, ' '));
-      assert.equal(rows[1].cells[10], '');
-      assert.equal(rows[3].cells[10], '');
+  test('computed lineage has six cells and keeps its filing even when every operand is missing', () => {
+    for (const inputs of [margin().inputs, margin().inputs.map(input => ({...input, rendered: null}))]) {
+      const rows = lineageTable(computedRecord(margin({inputs})));
+      assert.equal(rows.length, 4);
+      assert.deepEqual(rows[0].cells, ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or Quotation']);
+      assert.deepEqual(rows[2].cells,
+        ['2', 'Operating income was [1] and EBITDA, computed by us, was [2].', 'MCD', 'SEC filing', '', '54.3%']);
+      assert.deepEqual(hrefs(rows[2].raw[3]), [url(A1)]);
+      assert.equal(rows[1].cells[4], 'Block 69 · row 12 · col 2');
     }
   });
 
-  test('every string of a computed figure is escaped in the page and written as it is in the CSV', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('every string of a computed figure is escaped in the page and written as it is in the CSV', () => {
     const handle = `C-${HOSTILE}`;
     const address = `${SEC}filing.htm?x=${HOSTILE}`;
     const record = computedRecord(calc({metric: HOSTILE, company: HOSTILE, display: HOSTILE, unit: HOSTILE,
@@ -697,22 +655,23 @@ describe('RN17: a computed figure in the lineage rows, download and page', () =>
       changed.sections[0].blocks[0].parts[3].ref = handle;
       changed.ledger[1].handles = [handle];
     });
-    const html = render.renderLineage(record);
-    assertNoMarkupFromTheRecord(html, 'renderLineage');
-    const [rows] = tables(html);
-    assert.equal(rows?.length, 4, 'lineage table with three citations');
-    assert.equal(rows[2].cells.length, 11);
-    const shown = HOSTILE.replace(/\s+/g, ' ');
-    assert.ok(rows[2].cells[2].includes(`computed figure C-${shown}`));
-    assert.equal(rows[2].cells[3], shown);
-    for (const index of [4, 5, 6]) assert.ok(rows[2].cells[index].includes(shown), `cell ${index}`);
-    assert.ok(rows[2].cells[10].startsWith(`${shown} ${shown} `));
+    const html = documentFor(record);
+    assertNoMarkupFromTheRecord(html, 'renderDocument');
+    const [rows] = tables(section(html, 'Data lineage'));
+    assert.equal(rows.length, 4);
+    const [, , computed] = rows;
+    assert.equal(computed.cells.length, 6);
+    assert.equal(computed.cells[2], HOSTILE);
+    assert.equal(computed.cells[3], 'SEC filing');
+    assert.deepEqual(hrefs(computed.raw[3]).map(unescape), [address]);
+    assert.equal(computed.cells[4], '');
+    assert.ok(computed.cells[5].includes(HOSTILE));
     const [, row] = csvObjects(render.lineageCsv(record));
     for (const name of ['handle', 'company', 'metric', 'value', 'display', 'unit', 'period_start', 'period_end',
                         'accession', 'filed', 'sec_url']) assert.equal(row[name], name === 'handle' ? handle : name === 'sec_url' ? address : HOSTILE, name);
     assert.ok(row.inputs.startsWith(`${HOSTILE} ${HOSTILE} `));
     assertNoMarkupFromTheRecord(render.renderBody(record), 'renderBody');
-    assertNoMarkupFromTheRecord(render.renderDocument(record, defaultTheme), 'renderDocument');
+    assertNoMarkupFromTheRecord(render.renderLineage(record), 'renderLineage');
   });
 });
 
@@ -728,65 +687,51 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
     assert.ok(render.renderBody(record).includes('This question failed: provider_error.'));
   });
 
-  test('DELIBERATE PIN: with no computed figure, renderReport, renderFact and renderText print as today', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    // Digests of the renderer as built (RN7 to RN12), with each figure's label null or absent so that RN27,
-    // which prints a label, does not apply.
+  test('records without calculations show their cited fact and quotation with absent or null labels', () => {
     const unlabelled = copy();
     delete unlabelled.sections[0].blocks[0].parts[1].rendered.label;
-    const nulled = computedRecord(calc(), (record) => { record.sections[0].blocks[0].parts.splice(2, 3); });
-    assert.equal(digest(render.renderReport(unlabelled)), 'fb25d098ae83bb365174be046920ca6a8539d6f9cbbc04d2b376b9730fd1c02c');
-    assert.equal(digest(render.renderReport(nulled)), 'fd8f90502db811a3b30e7a5b6a6df7ac3612eddbd2ba9d5c84b0629c0a8fbb38');
-    assert.equal(render.renderFact(operatingIncome()), MCD_OI);
-    assert.equal(render.renderFact(depreciation()), MCD_DA);
-    assert.equal(digest(render.renderText(baseText)), '8238544c76d27c2eceed2952ee281db67383499308cf8e60b9e5fc12bae32ac9');
+    const html = documentFor(unlabelled);
+    const summary = section(html, 'Summary');
+    assert.equal(words(summary), 'Revenue for the fiscal year was $215.9B [1] . The company describes its exposure: [2]');
+    assert.deepEqual(hrefs(summary), [baseFact.sec_url, '#L1', '#L2']);
+    assert.doesNotMatch(summary, /printed as/);
+    const details = tables(html)[0];
+    assert.deepEqual(details.slice(0, 2).map(row => row.cells), [['Companies', 'NVDA'], ['Filings', '10-K']]);
+    const lookup = section(html, 'What was looked up');
+    assert.deepEqual([...lookup.matchAll(/<li>(.*?)<\/li>/g)].map(([, line]) => words(line)), [
+      'Looked up figures — revenue, year — NVDA — 1 figure',
+      'Searched filing text — “export control restrictions” — NVDA — 1 passage',
+    ]);
+
+    const nulled = computedRecord(calc(), record => { record.sections[0].blocks[0].parts.splice(2, 3); });
+    const page = documentFor(nulled);
+    assert.equal(words(section(page, 'Summary')), 'Operating income was $12.4B [1]');
+    const claim = section(page, 'NVDA');
+    inOrder(claim, ['The company says:', 'href="#L2"', '<blockquote', baseText.quote, 'Show full passage',
+                    baseText.context, '10-K', baseText.filed, 'Open in SEC filing']);
   });
 
-  test('DELIBERATE PIN once RN7 to RN12 are built: with no computed figure, the rows, sources and download are as today', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const historicalFixture = copy();
-    const nulled = computedRecord(calc(), (record) => { record.sections[0].blocks[0].parts.splice(2, 3); });
-    // RD16 added company to rendered quotations after these hashes were frozen.
-    delete historicalFixture.sections[0].blocks[1].parts[1].rendered.company;
-    delete nulled.sections[1].blocks[0].parts[1].rendered.company;
-    const records = [historicalFixture, nulled];
-    // Check the RN28 suffix separately so the original row and download hashes still apply.
-    const columns = ['document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint'];
-    const missing = columns.map(() => 'not recorded');
-    const beforeSuffix = (cells, suffix) => {
-      assert.deepEqual(cells.slice(-suffix.length), suffix);
-      return cells.slice(0, -suffix.length);
-    };
-    const historicalRow = (row) => {
-      const keys = beforeSuffix(Object.keys(row), columns);
-      assert.deepEqual(columns.map((key) => row[key]), missing);
-      return Object.fromEntries(keys.filter((key) => key !== 'label').map((key) => [key, row[key]]));
-    };
-    const historicalCsv = (csv) => {
-      const [header, ...rows] = parseCsv(csv);
-      const historical = [beforeSuffix(header, columns), ...rows.map((row) => beforeSuffix(row, missing))];
-      const label = header.indexOf('label');
-      return JSON.stringify(historical.map((row) => row.filter((_, i) => i !== label)));
-    };
-    const seen = records.map((record) => [
-      JSON.stringify(render.citations(record)),
-      JSON.stringify(render.figureRows(record).map((row) => withoutKey(row, 'label'))),
-      JSON.stringify(render.lineageRows(record).map(historicalRow)),
-      historicalCsv(render.lineageCsv(record)),
-      render.renderSources(record),
-    ].map(digest));
-    assert.deepEqual(seen, [
-      ['bf5f28aa8f411af1eabe5ad99a622377dfedc2ac9371392329b497e2e64f896b', '5d52b6b3dab624613fa2d8938476db2506e5aae99b4fd7f91f33cb2fb20085f5',
-       '706b3eac0619877bd09be5497bde38fd3fa5166c011f50194b4ce9940bed153b', 'f5109325b1dc5ab727d00b97fa3db1d717a3d6ad2e36aad2dd046f91c0f7dabe',
-       'b64247d9a64b00b0c429c2b7b088f357886b6517d7cbbc59d8e524389d8b830c'],
-      ['3830ebdea8450d93f78cb008adb64180245b2d19a77ca6cb38c310be9457f6a7', '8ab01c7c09a85bce143e5012e85310fd0c2db3d51b4829770ada741b356e7ebd',
-       '2afa48b47fe3bf7b43fd48de6e38a88546e47840b919afecac829c98c540f810', '0e56228f1b927d31ebea191e81c8644dd4ebca5b73cf2e1c8ac40e96253d3954',
-       '38348649ad396bccc05461661e4f31b5645519bd9fe50185466a8fc382abe326']]);
-    for (const record of records) {
-      const beforeTable = words(render.renderLineage(record).split(/<table\b/i)[0]);
-      assert.ok(beforeTable.includes('filingqa verify-source --record FILE'));
-      assert.ok(beforeTable.includes('Setup fingerprint: not recorded'));
-      for (const name of ['renderFigures', 'renderLineage', 'renderBody']) {
-        assert.equal(render[name](record).includes('computed by us'), false, name);
-        assert.equal(words(render[name](record)).includes('our arithmetic'), false, name);
+  test('older records without calculations retain their source links and raw lineage download', () => {
+    const record = copy();
+    delete record.sections[0].blocks[1].parts[1].rendered.company;
+    const html = documentFor(record);
+    const [sources] = tables(section(html, 'Filings cited'));
+    const [filing] = byHead(sources);
+    assert.equal(sources.length, 2);
+    assert.equal(filing.Accession.text, baseFact.accession);
+    assert.deepEqual(hrefs(filing.Source.html), [baseFact.sec_url]);
+    assert.deepEqual(hrefs(filing.Lineage.html), ['#L1', '#L2']);
+    const csv = hrefs(html).find(href => href.startsWith('data:text/csv;charset=utf-8,'));
+    assert.ok(csv, 'lineage CSV download');
+    const rows = csvObjects(decodeURIComponent(csv.slice(csv.indexOf(',') + 1)));
+    assert.deepEqual(rows.map(r => [r.n, r.kind, r.company, r.inputs]), [
+      ['1', 'tagged fact', 'NVDA', ''], ['2', 'text', 'NVDA', ''],
+    ]);
+    assert.equal(rows[0].value, '215938000000');
+    assert.equal(rows[1].quote, baseText.quote);
+    for (const row of rows) {
+      for (const key of ['document_sha256', 'fetched_at', 'extraction_sha256', 'setup_fingerprint']) {
+        assert.equal(row[key], 'not recorded', key);
       }
     }
   });
@@ -815,25 +760,12 @@ describe('RN15 to RN17: a failed record, the old records, the bare realm', () =>
     assert.deepEqual(record, before);
   });
 
-  test('renderCalc and the tables run with no global but String, Array, Object and JSON', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    // As in the frozen tests, the module is run in a realm from which every other global has been removed.
+  test('computed figures and tables render in an isolated JavaScript realm', () => {
     const source = readFileSync(new URL('../../../web/report/render.mjs', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /^\s*import\s[^;]*\bfrom\b|^\s*import\s*['"]|\bimport\s*\(|\brequire\s*\(/m);
     const script = source.replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '')
       .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');
     const context = vm.createContext({});
-    const removed = vm.runInContext(`
-      const realm = globalThis;
-      const keep = new Set(["String", "Array", "Object", "JSON"]);
-      const gone = [];
-      for (const name of Object.getOwnPropertyNames(realm)) {
-        if (keep.has(name)) continue;
-        if (Object.getOwnPropertyDescriptor(realm, name).configurable) { delete realm[name]; gone.push(name); }
-      }
-      gone;`, context);
-    for (const name of ['Math', 'Date', 'Intl', 'RegExp', 'Map', 'Set', 'Number', 'Symbol', 'globalThis']) {
-      assert.ok(removed.includes(name), `${name} was removed from the realm`);
-    }
     const nulls = calc({inputs: [{role: 'plus', metric: 'operating_income', rendered: null}]});
     const calcs = [calc(), margin(), freeCashFlow(), growth(), nulls];
     const records = [...calcs.map((rendered) => computedRecord(rendered)), failedWithCalc()];

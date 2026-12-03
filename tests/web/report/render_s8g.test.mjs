@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
-import { renderBody } from '../../../web/report/render.mjs';
+import { renderBody, renderDocument } from '../../../web/report/render.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url)));
 
@@ -141,16 +141,12 @@ describe('RN42 restriction sentences', () => {
 });
 
 describe('RN42 saved-record compatibility', () => {
-  // Captured from renderBody on the RN41-only throwaway.
-  const oldBody = '<article class="report"><header><h1>What does Google say about antitrust risk in its latest annual report?</h1>'
-    + '<span class="badge amber">Partly answered</span><p>Companies: GOOGL (named in the question) · Filings: 10-K, 10-Q'
-    + ' · Asked: 2026-11-30T19:00:00Z · Model: stand-in · Instructions: s1-1</p></header>'
-    + '<section class="workflow-rounds"><ul><li>Round 1: enough evidence. Searched: GOOGL.</li></ul></section>'
-    + '<section><h2>GOOGL · 0 passages gathered, 0 judged relevant</h2><p>Nothing in the filings searched answered this.</p></section>'
-    + '<section id="lineage"><h2>Data lineage</h2></section><section><h2>What was looked up</h2><ol></ol></section></article>';
-
-  test('DELIBERATE PIN an absent restriction trace preserves the complete RN41 body byte for byte', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    assert.equal(renderBody(recordWith(round())), oldBody);
+  test('a saved round without a restriction trace is counted and shows only the search outcome', () => {
+    const html = renderDocument(recordWith(round()));
+    const details = html.match(/<table class="details">([\s\S]*?)<\/table>/)?.[1];
+    assert.match(details, /<tr><th scope="row">Search rounds<\/th><td>1<\/td><\/tr>/);
+    const rounds = html.match(/<section class="workflow-rounds">([\s\S]*?)<\/section>/)?.[1];
+    assert.equal(rounds, '<ul><li>Round 1: enough evidence. Searched: GOOGL.</li></ul>');
   });
 
   test('DELIBERATE PIN empty and non-array traces render the ordinary report', () => {

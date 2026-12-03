@@ -61,10 +61,6 @@ function documentStyles(html) {
   return style[1];
 }
 
-function headings(body) {
-  return Array.from(body.matchAll(/<h2>([\s\S]*?)<\/h2>/g), match => match[1]);
-}
-
 test('the report nav appears once as the first body element', () => {
   const html = renderDocument(record, eliza, undefined);
   assert.equal(html.match(/<nav\b/g)?.length ?? 0, 1);
@@ -133,15 +129,13 @@ test('an error paragraph still gets a report nav with no section links', () => {
   assert.equal(reportContent(html), body);
 });
 
-test('an ampersand in a company heading stays escaped in its section link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const companyRecord = {
+test('the ticker link targets the company heading with its ampersand escaped once', () => {
+  const html = renderDocument({
     ...record,
     workflow: { v: 1, scope: { how: 'given', tickers: ['NVDA'] }, rounds: [] },
     resolution: { companies: [{ ticker: 'NVDA', name: 'A & B' }] },
-  };
-  const titles = headings(renderBody(companyRecord));
-  const index = titles.findIndex(title => title.includes('A &amp; B'));
-  assert.ok(index >= 0, 'expected an escaped company heading in the report body');
-  const nav = navContent(renderDocument(companyRecord, eliza, undefined));
-  assert.ok(nav.includes(`<a href="#s-${index + 1}">${titles[index]}</a>`));
+  }, eliza);
+  const link = navContent(html).match(/<a href="#([^"]+)">NVDA<\/a>/);
+  assert.ok(link, 'expected a section link labelled NVDA');
+  assert.ok(html.includes(`<h2 id="${link[1]}">A &amp; B (NVDA)</h2>`));
 });

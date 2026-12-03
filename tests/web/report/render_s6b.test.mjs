@@ -133,7 +133,7 @@ describe('CN9 canonical digest in lineage rows, CSV and HTML', () => {
     assert.deepEqual(download.map(row => row.length), [40, 40]);
   });
 
-  test('each accession, SEC destination and canonical digest stay together in rows, CSV and HTML', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('each citation keeps its accession and canonical digest in exports and links to its filing in the report', () => {
     const record = recordWithDigests(factDigest, passageDigest);
     const citations = record.sections[0].blocks.map(block => block.parts[1].rendered);
     const digests = [factDigest, passageDigest];
@@ -142,11 +142,14 @@ describe('CN9 canonical digest in lineage rows, CSV and HTML', () => {
     assert.deepEqual(lineageRows(record).map(row => fields.map(name => row[name])), expected);
     const [header, ...csv] = csvRecords(lineageCsv(record));
     assert.deepEqual(csv.map(row => fields.map(name => row[header.indexOf(name)])), expected);
-    const cells = filingCells(record);
-    assert.equal(cells.length, citations.length);
+    const lineage = renderDocument(record).match(/<section id="lineage">([\s\S]*?)<\/section>/);
+    assert.ok(lineage, 'expected the report lineage section');
+    const rows = [...lineage[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].slice(1);
+    assert.equal(rows.length, citations.length);
     for (const [i, citation] of citations.entries()) {
-      const cell = cells[i];
-      assert.ok(visible(cell).includes(citation.accession));
+      const cells = [...rows[i][1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)];
+      assert.equal(cells.length, 6);
+      const cell = cells[3][1];
       const anchors = [...cell.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
       const links = anchors.map(([, attrs, label]) => {
         const href = /\bhref\s*=\s*(["'])(.*?)\1/i.exec(attrs);
@@ -154,9 +157,11 @@ describe('CN9 canonical digest in lineage rows, CSV and HTML', () => {
         return [visible(label), decodeEntities(href[2])];
       });
       const expectedLinks = [['SEC filing', citation.sec_url]];
-      if (citation.link) expectedLinks.push(['open at this passage', citation.link]);
+      if (citation.kind === 'text') {
+        expectedLinks.push(['open at this passage', citation.sec_url + '#:~:text=and%20may%20continue%20to%20affect%20our']);
+      }
       assert.deepEqual(links, expectedLinks);
-      assertFilingDigest(cell, digests[i], expectedLinks.at(-1)[0]);
+      assert.equal(visible(cell), expectedLinks.map(([label]) => label).join(' '));
     }
   });
 

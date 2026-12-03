@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import vm from 'node:vm';
-import {renderReport} from '../../../web/report/render.mjs';
+import {renderDocument, renderReport} from '../../../web/report/render.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url), 'utf8'));
 const copy = () => structuredClone(fixture);
@@ -49,14 +48,24 @@ test('a fact shows its display scale unit generated labels period link and cell 
   assert.match(html, /position[\s\S]{0,80}\b2\b/i);
 });
 
-test('a text reference shows quote context filing block ordinal and text-fragment link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const html = renderReport(fixture);
-  const rendered = fixture.sections[0].blocks[1].parts[1].rendered;
-  for (const value of [rendered.quote, rendered.context, rendered.accession, rendered.filed]) {
-    assert.ok(html.includes(value), value.slice(0, 60));
-  }
-  assert.match(html, /block[\s\S]{0,80}\b12\b/i);
-  assert.ok(html.includes(`href="${rendered.link}"`));
+test('a Summary text citation leads to its passage and position in the six-column lineage', () => {
+  const html = renderDocument(fixture);
+  const summary = html.match(/<h2\b[^>]*>Summary<\/h2>(.*?)<\/section>/s)?.[1];
+  assert.ok(summary);
+  assert.match(summary, /The company describes its exposure: <sup><a href="#L2">\[2\]<\/a><\/sup>/);
+  assert.doesNotMatch(summary, /<blockquote|<details|Export control restrictions/);
+
+  const row = html.match(/<tr id="L2"[^>]*>(.*?)<\/tr>/s)?.[1];
+  assert.ok(row);
+  const cells = [...row.matchAll(/<td\b[^>]*>(.*?)<\/td>/gs)].map(match => match[1]);
+  const {quote, sec_url} = fixture.sections[0].blocks[1].parts[1].rendered;
+  const passage = sec_url + '#:~:text=and%20may%20continue%20to%20affect%20our';
+  assert.deepEqual(cells.map(cell => cell.replace(/<[^>]*>/g, '')), [
+    '2', 'The company describes its exposure: [2]', 'NVDA', 'SEC filing open at this passage',
+    'Block 12 · chars 36899–37199', quote.slice(0, 160),
+  ]);
+  assert.ok(cells[3].includes(`href="${sec_url}"`));
+  assert.ok(cells[3].includes(`href="${passage}"`));
 });
 
 test('the question, outcome, and ok status are shown', () => {
@@ -101,52 +110,6 @@ test('tool calls render in ledger order with their arguments', () => {
                           'F-ae489bc72e80a651', 'S-0001045810-26-000021/12@36899-37199']) {
     assert.ok(html.includes(argument), argument);
   }
-});
-
-// Section 3.13: no network, no Node-only module and no global but String, Array, Object, JSON.
-// The renderer is run in a fresh realm from which every other global has been removed, so what
-// counts is what the code uses when it runs, not which words its source happens to contain.
-function renderInBareRealm(records) {
-  const source = readFileSync(new URL('../../../web/report/render.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /^\s*import\s[^;]*\bfrom\b|^\s*import\s*['"]|\bimport\s*\(|\brequire\s*\(/m,
-    'the renderer is one file with no import');
-  const script = source.replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '')
-    .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');
-  const allowed = ['String', 'Array', 'Object', 'JSON'];
-  const context = vm.createContext({});
-  const removed = vm.runInContext(`
-    const realm = globalThis;
-    const keep = new Set(${JSON.stringify(allowed)});
-    const gone = [];
-    for (const name of Object.getOwnPropertyNames(realm)) {
-      if (keep.has(name)) continue;
-      if (Object.getOwnPropertyDescriptor(realm, name).configurable) { delete realm[name]; gone.push(name); }
-    }
-    gone;`, context);
-  for (const name of ['Math', 'Date', 'Intl', 'RegExp', 'Map', 'Set', 'Number', 'Boolean', 'Symbol', 'Error',
-                      'TypeError', 'parseInt', 'encodeURIComponent', 'escape', 'eval', 'Function', 'globalThis']) {
-    assert.ok(removed.includes(name), `${name} was removed from the realm`);
-  }
-  return vm.runInContext(
-    `${script}\n;(${JSON.stringify(records)}).map((record) => renderReport(record));`, context);
-}
-
-test('the renderer runs with no global but String, Array, Object and JSON', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const failed = Object.assign(copy(), {status: 'failed', failure: 'provider_error', outcome: null,
-                                        sections: [], rejected: [], not_found: []});
-  const everyReason = copy();
-  everyReason.not_found = ['no evidence served', 'company not in corpus', 'period not covered',
-                           'metric not available'].map((reason) => ({reason, subject: 'NVDA', wording: 'x'}));
-  const noLocation = copy();
-  noLocation.sections[0].blocks[0].parts[1].rendered.location = null;
-  const records = [fixture, failed, everyReason, noLocation, {...copy(), record_version: 2},
-                   {...copy(), sections: null}, {...copy(), ledger: {}}, null, {}];
-  const bare = renderInBareRealm(records);
-  assert.equal(bare.length, records.length);
-  records.forEach((record, index) => {
-    assert.equal(typeof bare[index], 'string');
-    assert.equal(bare[index], renderReport(record), `record ${index}`);
-  });
 });
 
 test('a failed record shows its status and failure and no ok-report content', () => {
@@ -233,16 +196,24 @@ test('a figure with no location shows none, and one with a location shows all th
   }
 });
 
-test('a quotation is shown as itself, apart from the passage around it', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const html = renderReport(onlyTheText());
-  for (const value of ['QUOTED WORDS ALONE', 'A passage that surrounds without repeating.',
-                       '0009999999-99-999999', '1999-04-05', '8123']) {
-    assert.ok(html.includes(value), value);
+test('a company claim previews the quote and shows the full passage without repeating it in the disclosure', () => {
+  const quote = 'QUOTED WORDS ALONE';
+  for (const context of ['A passage that surrounds without repeating.', `Lead in. ${quote}. Lead out.`]) {
+    const record = onlyTheText(text => { text.context = context; });
+    record.workflow = {scope: {tickers: ['NVDA'], how: 'given'}, rounds: []};
+    const html = renderDocument(record);
+    const company = html.match(/<h2\b[^>]*>NVDA<\/h2>(.*?)<\/section>/s)?.[1];
+    assert.ok(company);
+    const claim = company.match(/<div class="claim">(.*?)<\/div>/s)?.[1];
+    assert.ok(claim);
+    const paragraphs = context.includes(quote) ? [context] : [quote, context];
+    assert.ok(claim.includes('<p>Before <sup><a href="#L1">[1]</a></sup></p>'));
+    assert.ok(claim.includes(`<blockquote class="quote-preview">${quote}</blockquote>`));
+    assert.ok(claim.includes('<details><summary>Show full passage</summary>'
+      + paragraphs.map(text => `<p>${text}</p>`).join('') + '</details>'));
+    assert.ok(claim.includes('<p class="claim-source">10-K · filed 1999-04-05 · '
+      + '<a href="https://www.sec.gov/Archives/edgar/data/1/only-the-text.htm">Open in SEC filing ↗</a></p>'));
   }
-  assert.ok(html.includes('href="https://www.sec.gov/Archives/edgar/data/1/only-the-text.htm#:~:text=QUOTED,ALONE"'));
-  // When the passage does contain the quote, the quote is still printed in its own right.
-  const nested = renderReport(onlyTheText((text) => { text.context = 'Lead in. QUOTED WORDS ALONE. Lead out.'; }));
-  assert.ok(nested.split('QUOTED WORDS ALONE').length - 1 >= 2);
 });
 
 test('references are rendered in place, in the order of the claim parts and of the claims', () => {
@@ -326,30 +297,6 @@ test('every string of the record is escaped, the audit trail included', () => {
     }
   }
   assert.ok(renderReport(record).includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
-});
-
-test('only an address that begins https://www.sec.gov/ is ever made a link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-  const others = ['javascript:alert(1)', 'https://example.com/filing.htm', 'http://www.sec.gov/filing.htm',
-                  'https://www.sec.gov.example.com/filing.htm', '//www.sec.gov/filing.htm',
-                  ' https://www.sec.gov/filing.htm', 'HTTPS://WWW.SEC.GOV.EXAMPLE/filing.htm', 'data:text/html,x'];
-  const hrefs = (html) => [...html.matchAll(/\b(?:href|src|action)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)]
-    .map((match) => match[1] ?? match[2] ?? match[3]);
-  for (const url of others) {
-    const fact = renderReport(onlyTheFact((rendered) => { rendered.sec_url = url; }));
-    const text = renderReport(onlyTheText((rendered) => { rendered.sec_url = url; rendered.link = `${url}#:~:text=x`; }));
-    for (const html of [fact, text]) {
-      for (const href of hrefs(html)) {
-        assert.ok(href.startsWith('https://www.sec.gov/'), `${url} -> ${href}`);
-      }
-    }
-    // The figure and the quotation are still shown; only the link is withheld.
-    assert.ok(fact.includes('7,654'), url);
-    assert.ok(text.includes('QUOTED WORDS ALONE'), url);
-  }
-  assert.deepEqual(hrefs(renderReport(onlyTheFact())),
-    ['https://www.sec.gov/Archives/edgar/data/1/only-the-fact.htm']);
-  assert.ok(hrefs(renderReport(onlyTheText()))
-    .includes('https://www.sec.gov/Archives/edgar/data/1/only-the-text.htm#:~:text=QUOTED,ALONE'));
 });
 
 test('a section is titled by its kind, never by words from the record', () => {

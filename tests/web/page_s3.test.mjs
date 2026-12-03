@@ -390,20 +390,17 @@ describe('page.mjs: statusWords (PM2)', () => {
     assert.equal(statusWords('invalid'), '');
   });
 
-  test('asking: the whole seconds of the poll, in the exact sentence', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async () => {
+  test('asking shows whole elapsed seconds and a wait estimate for the selected rounds', async () => {
     const {statusWords} = await page();
-    const sentence = (seconds) => `Asking the model. It is reading the filings. ${seconds} seconds so far. `
-      + 'This usually takes 20 to 90 seconds.';
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 12.4}), sentence(12));
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 12.9}), sentence(12));
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 41.0}), sentence(41));
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 0.2}), sentence(0));
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 90}), sentence(90));
-    assert.equal(statusWords('asking', {status: 'pending', seconds: 2}), sentence(2));
-    // One second is singular.
-    for (const seconds of [1, 1.0, 1.99]) {
-      assert.equal(statusWords('asking', {status: 'pending', seconds}),
-        'Asking the model. It is reading the filings. 1 second so far. This usually takes 20 to 90 seconds.');
+    for (const [poll, elapsed, estimate] of [
+      [{seconds: 12.9}, '12 seconds', 'With 3 rounds this usually takes 10 to 60 seconds.'],
+      [{seconds: 1.99, rounds: 1}, '1 second', 'With 1 round this usually takes 10 to 20 seconds.'],
+      [{seconds: 0.2, rounds: 2}, '0 seconds', 'With 2 rounds this usually takes 10 to 40 seconds.'],
+      [{seconds: 41, rounds: 4}, '41 seconds', 'With 4 rounds this usually takes 15 to 75 seconds.'],
+      [{seconds: 90, rounds: 5}, '90 seconds', 'With 5 rounds this usually takes 15 to 95 seconds.'],
+    ]) {
+      assert.equal(statusWords('asking', {status: 'pending', ...poll}),
+        `Asking the model. It is reading the filings. ${elapsed} so far. ${estimate}`);
     }
   });
 
@@ -669,8 +666,8 @@ describe('app.js (PG4)', () => {
     assert.doesNotMatch(source(), /^\s*import\s*['"]/m, 'no import for effect');
   });
 
-  test('it drives the form through page.mjs: all five functions are called', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    for (const name of ['filterCompanies', 'validateForm', 'buildAskBody', 'nextState', 'statusWords']) {
+  test('the ask script uses page.mjs for validation, the request body, state and status text', () => {
+    for (const name of ['validateForm', 'buildAskBody', 'nextState', 'statusWords']) {
       assert.equal(uses('page.mjs', name), true, name);
     }
   });
@@ -681,28 +678,15 @@ describe('app.js (PG4)', () => {
   });
 
   // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('it requests companies, options and ask state without loading records or a report theme', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the ask script loads options, posts JSON and polls the accepted submission', () => {
     const text = source();
-    for (const path of ['/api/companies', '/api/options', '/api/ask']) {
-      assert.ok(text.includes(path), path);
-    }
-    assert.match(text, /['"`]\/api\/ask\/(\$\{|['"`])/, 'the state of a question is read from /api/ask/<id>');
-    assert.match(text, /method\s*:\s*['"]POST['"]/);
+    assert.match(text, /fetchJson\(\s*['"]\/api\/options['"]\s*\)/);
+    assert.match(text, /fetchJson\(\s*['"]\/api\/ask['"]\s*,\s*\{\s*method\s*:\s*['"]POST['"]/);
+    assert.match(text, /fetchJson\(\s*`\/api\/ask\/\$\{encodeURIComponent\(accepted\.submission_id\)\}`\s*\)/);
     assert.match(text, /['"]Content-Type['"]\s*:\s*['"]application\/json['"]/i);
     assert.match(text, /JSON\s*\.\s*stringify\s*\(/);
-    for (const path of ['/api/record/', '/api/records', '/report/themes/eliza.json', '/report/theme.json']) {
+    for (const path of ['/api/companies', '/api/record/', '/api/records', '/report/themes/eliza.json', '/report/theme.json']) {
       assert.ok(!text.includes(path), path);
-    }
-  });
-
-  // Revised 2026-12-02: ask/report split (docs/superpowers/specs/2026-12-02-ask-report-split-design.md)
-  test('the ask script names local API paths or the relative report address', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const text = source();
-    assert.match(text, /\bfetch\s*\(/);
-    const paths = [...text.matchAll(/['"`]((?:\/(?!\/)|report\.html)[^'"`\s]*)/g)].map((match) => match[1]);
-    assert.ok(paths.length >= 4);
-    for (const path of paths) {
-      assert.match(path, /^(?:\/api\/|report\.html\?id=)/, path);
     }
   });
 
