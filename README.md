@@ -158,7 +158,7 @@ Five GitHub Actions workflows run on every push and pull request (`.github/workf
 - `audit-trail`: the pin table is the one its log last recorded (by SHA-256), and every line under `audit/` is a JSON object.
 - `one-file-per-commit`: on `build/*` branches, each commit changes at most one file outside `tests/`.
 
-Changes reach `main` only by pull request, and the first four checks must pass. `CONTRIBUTING.md` has the local command for each check.
+Changes reach `master` only by pull request, and the first four checks must pass. `CONTRIBUTING.md` has the local command for each check.
 
 ## Decisions a reader would not guess
 
@@ -176,7 +176,7 @@ The architecture document covers each of these with its alternative. In short:
 
 - **The fix for "the largest N companies of a sector" has not been confirmed on a real run.** When a sector has more companies than the bound (8), the workflow now asks `get_facts` for each company's annual revenue in its own call and keeps the 8 with the highest latest value. A company with no revenue served, or whose latest revenue is more than two years older than the newest found, is ranked last and named in the report's company line ("no revenue found for: ..."). The tool-call budget grows by one call per sector member. Before this fix one `get_facts` call served only the first few companies alphabetically, which is why the pharma and semiconductor runs above left out PFE and MRK, and NVDA, QCOM and TXN. The fix is tested on fixtures only; those two questions have not been asked again.
 - A misspelled company name in a kept claim gets a note under the claim: `Spelling: "WORD" should read "EXPECTED".` It covers only the companies the question names, and only words of 6 or more letters within two edits of a word in one of their names. The claim is still kept. A misspelled sector company, or a short name, is not flagged.
-- The label check raises some false alarms. Two are fixed on `main`: Monster's operating income (a statement caption ending in "for the years ended ..." is now read as the statement title) and "Stock incentive plans" for stock compensation. "Net" capital expenditure lines stay refused on purpose. The check reads labels only, so a correct label on the wrong column passes. The audit left out quarterly figures and the computed metrics.
+- The label check raises some false alarms. Two are fixed on `master`: Monster's operating income (a statement caption ending in "for the years ended ..." is now read as the statement title) and "Stock incentive plans" for stock compensation. "Net" capital expenditure lines stay refused on purpose. The check reads labels only, so a correct label on the wrong column passes. The audit left out quarterly figures and the computed metrics.
 - Model wording varies between runs. The Apple, Tesla and JPMorgan question has come back both answered and partial, with one claim rejected.
 - There is no segment revenue. A question about data center revenue, for example, gets a "Not available, and why" row for that metric.
 - There is no answer cache, so asking the same question twice costs twice.
