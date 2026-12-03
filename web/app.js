@@ -1,11 +1,14 @@
-import { validateForm, buildAskBody, nextState, statusWords, reportAddress } from './page.mjs';
+import { validateForm, buildAskBody, nextState, statusWords, waitWords, reportAddress } from './page.mjs';
 
 const byId = (id) => document.getElementById(id);
 const status = byId('status');
 const ask = byId('ask');
+const askLabel = byId('ask-label');
+const askSpinner = byId('ask-spinner');
 const askForm = ask.form;
 const question = byId('question');
 const rounds = byId('rounds');
+const roundsHint = byId('rounds-hint');
 const questionCount = byId('question-count');
 const questionError = document.createElement('div');
 questionCount.after(questionError);
@@ -14,10 +17,14 @@ const examples = byId('examples');
 let state = 'loading';
 let options;
 let submitting = false;
+let questionTouched = false;
 
 function transition(event, poll) {
   state = nextState(state, event);
   status.textContent = statusWords(state, poll);
+  if (state === 'asking') status.dataset.tone = 'busy';
+  else if (state === 'error' || state === 'done_failed') status.dataset.tone = 'error';
+  else status.dataset.tone = '';
 }
 
 async function fetchJson(url, init) {
@@ -34,10 +41,13 @@ function readForm() {
 }
 
 function updateForm(errors = validateForm(readForm(), options.limits)) {
-  questionError.textContent = errors.question ?? '';
-  questionCount.textContent =
-    `${[...question.value.trim()].length} / ${options.limits.max_question_chars}`;
-  ask.textContent = state === 'done_failed' ? 'Ask again' : 'Ask';
+  questionError.textContent = questionTouched ? (errors.question ?? '') : '';
+  const count = [...question.value.trim()].length;
+  const limit = options.limits.max_question_chars;
+  questionCount.textContent = `${count} / ${limit}`;
+  questionCount.toggleAttribute('data-near-limit', count >= limit * 0.9);
+  if (submitting) askLabel.textContent = 'Asking…';
+  else askLabel.textContent = state === 'done_failed' ? 'Ask again' : 'Ask';
   ask.disabled = submitting || Object.keys(errors).length > 0;
 }
 
@@ -49,6 +59,9 @@ function formChanged() {
 
 function setSubmitting(value) {
   submitting = value;
+  if (value) askForm.setAttribute('aria-busy', 'true');
+  else askForm.removeAttribute('aria-busy');
+  askSpinner.hidden = !value;
   for (const control of askForm.elements) {
     control.disabled = value;
   }
@@ -96,6 +109,14 @@ async function submit(event) {
 
 askForm.addEventListener('submit', submit);
 
+function updateRoundsHint() {
+  roundsHint.textContent = waitWords(Number(rounds.value));
+}
+
+updateRoundsHint();
+rounds.addEventListener('change', updateRoundsHint);
+
+status.dataset.tone = '';
 status.textContent = 'Loading…';
 try {
   options = await fetchJson('/api/options');
@@ -103,7 +124,22 @@ try {
     examples.append(...options.examples.map(({ title }, index) => new Option(title, String(index))));
     byId('model-line').textContent = `Model: ${options.model}. `
       + 'One request per question. Figures and quotations are printed from the filings, not written by the model.';
-    question.addEventListener('input', formChanged);
+    question.addEventListener('input', () => {
+      questionTouched = true;
+      formChanged();
+    });
+    question.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        const errors = validateForm(readForm(), options.limits);
+        if (errors.question) {
+          questionTouched = true;
+          updateForm(errors);
+          return;
+        }
+        ask.click();
+      }
+    });
     examples.addEventListener('change', () => {
       if (examples.value === '') return;
       question.value = options.examples[Number(examples.value)].question;

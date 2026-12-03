@@ -154,6 +154,16 @@ function failureWords(poll) {
 const lowSecondsPerRound = 3.9044935;
 const highSecondsPerRound = 18.5561376;
 
+function waitRange(rounds) {
+  const low = Math.max(10, 5 * Math.floor(rounds * lowSecondsPerRound / 5));
+  const high = 5 * Math.ceil(rounds * highSecondsPerRound / 5);
+  return `${low} to ${high} seconds`;
+}
+
+export function waitWords(rounds) {
+  return `Usually ${waitRange(rounds)}.`;
+}
+
 export function statusWords(state, poll) {
   switch (state) {
     case 'loading':
@@ -165,10 +175,8 @@ export function statusWords(state, poll) {
       const seconds = Math.trunc(poll.seconds);
       const unit = seconds === 1 ? 'second' : 'seconds';
       const rounds = poll.rounds ?? 3;
-      const low = Math.max(10, 5 * Math.floor(rounds * lowSecondsPerRound / 5));
-      const high = 5 * Math.ceil(rounds * highSecondsPerRound / 5);
       return `Asking the model. It is reading the filings. ${seconds} ${unit} so far. `
-        + `With ${rounds} ${rounds === 1 ? 'round' : 'rounds'} this usually takes ${low} to ${high} seconds.`;
+        + `With ${rounds} ${rounds === 1 ? 'round' : 'rounds'} this usually takes ${waitRange(rounds)}.`;
     }
     case 'done_ok':
       if (poll?.outcome === 'partial') return 'Part of this answer could not be supported and was left out.';
