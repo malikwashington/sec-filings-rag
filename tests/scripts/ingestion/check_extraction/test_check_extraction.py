@@ -695,7 +695,8 @@ class CommitState(unittest.TestCase):
             (root / "tracked").write_text("x")
             git("add", "tracked")
             git("commit", "-q", "-m", "first")
-            with mock.patch.object(ce, "ROOT", root):
+            # Revised 2026-12-02: the state is the code's repository (CODE), not --root.
+            with mock.patch.object(ce, "CODE", root):
                 clean = ce.commit_state()
                 (root / "new-file").write_text("x")
                 dirty = ce.commit_state()
@@ -718,8 +719,9 @@ class CommitState(unittest.TestCase):
             (root / "audit" / "page_readings.jsonl").write_text("{}\n")
             git("add", "-A")
             git("commit", "-q", "-m", "first")
-            for module in (ce, run_tests):
-                with self.subTest(module=module.__name__), mock.patch.object(module, "ROOT", root):
+            # Revised 2026-12-02: check_extraction reads git in CODE, run_tests in ROOT.
+            for module, name in ((ce, "CODE"), (run_tests, "ROOT")):
+                with self.subTest(module=module.__name__), mock.patch.object(module, name, root):
                     for folder_name in ("check_extraction", "tests"):
                         (root / "audit" / folder_name / "runs.jsonl").write_text("{}\n{}\n")
                         (root / "audit" / folder_name / "new.jsonl").write_text("{}\n")
@@ -732,7 +734,7 @@ class CommitState(unittest.TestCase):
                     git("checkout", "--", "tracked")
 
     def test_outside_a_repository_the_state_is_unknown_not_clean(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ce, "ROOT", Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ce, "CODE", Path(folder)):     # revised 2026-12-02
             self.assertEqual(ce.commit_state(), {"commit": None, "uncommitted_changes": None})
 
 
