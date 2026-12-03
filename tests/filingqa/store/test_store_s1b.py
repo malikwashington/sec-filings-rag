@@ -53,6 +53,7 @@ def rooted_corpus(folder, specs):
     corpus = make_corpus(Path(folder), specs)
     (corpus.root / "data").mkdir()
     shutil.copyfile(corpus.catalog, corpus.root / "data" / "catalog.sqlite")
+    shutil.copytree(corpus.audit, corpus.root / "data" / "check_extraction")     # where use_root reads the run log
     return corpus
 
 
@@ -145,7 +146,7 @@ class UseRootTests(unittest.TestCase):
             self.assertEqual(constants(), {
                 "ROOT": root,
                 "CATALOG": root / "data" / "catalog.sqlite",
-                "AUDIT": root / "audit" / "check_extraction",
+                "AUDIT": root / "data" / "check_extraction",     # revised 2026-12-02: run logs left audit/
                 "PINS": root / "audit" / "page_readings.jsonl",
                 "PIN_LOG": root / "audit" / "pins.jsonl",
             })
