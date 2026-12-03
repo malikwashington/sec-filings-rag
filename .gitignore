@@ -8,9 +8,9 @@ __pycache__/
 *.pdf
 .DS_Store
 
-# Client-supplied corpus (see README for where to put it)
+# Client-supplied corpus, used only by the optional scripts/reconcile_oec.py
+# (see scripts/README.md). edgar_corpus.zip is not committed either.
 edgar_corpus/
-# edgar_corpus.zip is committed (D43)
 
 .cache/
 runs/
