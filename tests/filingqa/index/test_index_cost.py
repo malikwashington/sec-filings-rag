@@ -15,6 +15,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from filingqa import cli, embed, index, record  # noqa: E402
@@ -136,6 +138,47 @@ class Command(Case):
 
         code, report = self.invoke("voyage-4-large", embed.VoyageEmbedder(transport=transport))
         self.assertEqual((code, report["embedding"]["tokens"], report["embedding"]["cost_usd"]), (0, None, None))
+
+
+class FailingAfter:
+    """A provider that counts calls and tokens into `usage`, then fails on call number k + 1."""
+    name = "failing-after"
+    dims = 16
+
+    def __init__(self, k):
+        self.k = k
+        self.made = 0
+
+    def embed(self, texts, kind, usage=None):
+        if self.made == self.k:
+            raise embed.EmbedError("provider down")
+        self.made += 1
+        usage["calls"] += 1
+        usage["tokens"] += TOKENS_PER_CALL
+        return np.ones((len(texts), self.dims), dtype=np.float32)
+
+
+class FailedBuild(Case):
+    def invoke(self, embedder):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(embed, "load_embedder", lambda name: embedder), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            code = cli.main(["index", "--store", str(self.store), "--out", str(self.out),
+                             "--embedder", "failing-after", "--batch", "1"])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_a_build_failing_after_some_calls_reports_what_was_spent_and_exits_1(self):
+        code, stdout, stderr = self.invoke(FailingAfter(2))
+        self.assertEqual(code, 1)
+        self.assertEqual(stdout, "")
+        self.assertIn(f"embedding calls made: 2, tokens: {2 * TOKENS_PER_CALL}", stderr)
+        self.assertIn("provider down", stderr)
+
+    def test_a_build_failing_on_the_first_call_prints_no_cost_line(self):
+        code, _, stderr = self.invoke(FailingAfter(0))
+        self.assertEqual(code, 1)
+        self.assertNotIn("embedding calls made", stderr)
+        self.assertIn("provider down", stderr)
 
 
 if __name__ == "__main__":
