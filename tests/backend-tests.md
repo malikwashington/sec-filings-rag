@@ -10,10 +10,6 @@ Everything this file used to list as missing, failing on purpose, or skipped for
 
 The 14 old report-body pins are re-pinned, and their skips removed, in PR 77. Until it merges they are skipped with `@unittest.skip("old report-body pin after the 2026-12-02 report cleanup; see tests/MISSING-TESTS.md")`. The other skips in the code depend on the machine (no Node.js, no numpy, no git repository, a file system without nanosecond times) and did not trigger in the CI-style run.
 
-### Cut and never built
-
-- TL15: the tools call reads the question's ledger for previously served handles. Not built: the executor could not tell how the handles reach `tools.call()`. No test exists.
-
 ## Rebuild (PRs 72 to 76)
 
 The rebuild command and the changes around it came with their own tests. Nothing here is missing a test; the files are listed so they can be found.
