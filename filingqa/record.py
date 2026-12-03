@@ -19,17 +19,33 @@ def _sec_url(url: str | None) -> str | None:
     return url if url and url.startswith("https://www.sec.gov/") else None
 
 
+def _tag_words(tag: str) -> str:
+    """"us-gaap:AmortizationOfIntangibleAssets" -> "Amortization of intangible assets"."""
+    words = re.findall(r"[A-Z][a-z0-9]*|[a-z0-9]+", tag.partition(":")[2] or tag)
+    text = " ".join(word if word.isupper() else word.lower() for word in words)
+    return text[:1].upper() + text[1:]
+
+
 def render_fact(db, item) -> dict:
     accession = item["accession"]
     handle = item["handle"]
     metrics = facts.load_metrics(Path(facts.__file__).with_name("resources") / "metrics.json")
     definition = metrics.get(item["metric"], {})
+    # A line summed into a total (depreciation, amortisation) is read by its
+    # part's own label rule; the total's rule would never match it.
+    part = next((part for part in facts.part_definitions(definition)
+                 if item.get("tag") in part["candidates"]
+                 and item.get("tag") not in definition.get("candidates", ())), None)
+    if part is not None:
+        definition = part
     ordinal = printed_label = None
     if "label" in definition:
         verdict = meaning.check(db, definition, handle)
         if verdict["ok"]:
             ordinal = verdict["ordinal"]
             printed_label = verdict["label"]
+    if part is not None and printed_label is None:
+        printed_label = _tag_words(item["tag"])
 
     company, sec_url, block, row, position, cell_text, figure_count = db.execute(
         """
@@ -310,15 +326,22 @@ def _embedding_cost(entries: Sequence[dict]) -> dict:
 
     cost = "0" if calls == 0 else None
     if calls and tokens is not None:
-        price_path = Path(__file__).with_name("resources") / "prices.json"
-        prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
-        if model in prices:
-            rate = Decimal(prices[model]["input"])
-            with localcontext(rounding=ROUND_HALF_EVEN) as context:
-                context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
-                cost = format((Decimal(tokens) * rate).scaleb(-6), ".6f")
+        cost = embedding_cost_usd(model, tokens)
 
     return {"provider": provider, "model": model, "calls": calls, "tokens": tokens, "cost_usd": cost}
+
+
+def embedding_cost_usd(model: str, tokens: int) -> str | None:
+    """Dollars for `tokens` input tokens at the model's rate in prices.json, to
+    six places, or None when the model has no price. `filingqa index` uses it too."""
+    price_path = Path(__file__).with_name("resources") / "prices.json"
+    prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
+    if model not in prices:
+        return None
+    rate = Decimal(prices[model]["input"])
+    with localcontext(rounding=ROUND_HALF_EVEN) as context:
+        context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
+        return format((Decimal(tokens) * rate).scaleb(-6), ".6f")
 
 
 def _record_cost(model, usage: dict | None, workflow: dict, entries: Sequence[dict] = ()) -> dict:
@@ -470,7 +493,9 @@ def _unavailable_rows(resolution, workflow, entries, ledger) -> list[dict]:
                 and (item["period_end"] is None or isinstance(item["period_end"], str))
             ]
 
-    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] == "fact"}
+    # Calculated measures (ebitda, margins) are looked up with get_facts too, so a
+    # missing one is listed the same way as a missing reported fact.
+    fact_needs = {need["id"]: need for need in needs.get("items", []) if need["kind"] in ("fact", "calculated")}
     actions = [
         action for round_ in workflow.get("rounds", []) for action in round_["actions"]
         if action["tool"] == "get_facts"
@@ -553,6 +578,71 @@ def _key_figures(db, workflow, entries, ledger) -> list[dict] | None:
             if not values:
                 missing = "not reported" if key in not_reported else "not served"
             rows.append({"ticker": ticker, "metric": metric, "values": values, "missing": missing})
+    return rows
+
+
+def _need_company(row) -> tuple[str | None, str | None]:
+    # needs.items holds need dicts; needs.dropped wraps each one as {"field", "value"}.
+    need = row.get("value", row) if isinstance(row, dict) else None
+    if not isinstance(need, dict):
+        return None, None
+    label = need.get("topic") or need.get("metric")
+    return need.get("company"), label if isinstance(label, str) else None
+
+
+def _not_searched(workflow, resolution, ledger: Sequence[dict]) -> dict[str, dict]:
+    """Companies in a workflow's scope that no search_text or get_facts call reached.
+
+    Only a workflow with a non-empty scope is judged; script mode and direct
+    callers get nothing. A search_text call without tickers is not limited to
+    any company, so it counts as reaching all of them.
+    """
+    if not isinstance(workflow, dict):
+        return {}
+    workflow_scope = workflow.get("scope")
+    if not isinstance(workflow_scope, dict) or not workflow_scope.get("tickers"):
+        return {}
+    set_aside = list(workflow_scope.get("set_aside") or [])
+    named = []
+    if isinstance(resolution, dict) and "error" not in resolution:
+        named = [company["ticker"] for company in resolution.get("companies", [])
+                 if isinstance(company, dict) and company.get("ticker")]
+    tickers = dict.fromkeys([*workflow_scope["tickers"], *named, *set_aside])
+
+    searched = set()
+    for entry in ledger:
+        arguments = entry["arguments"]
+        if entry["tool"] not in ("search_text", "get_facts") or not isinstance(arguments, dict):
+            continue
+        given = arguments.get("tickers")
+        if entry["tool"] == "search_text" and not given:
+            return {}
+        if isinstance(given, (list, tuple)):
+            searched.update(ticker for ticker in given if isinstance(ticker, str))
+
+    needs = workflow.get("needs") if isinstance(workflow.get("needs"), dict) else {}
+    labels: dict[str, list[str]] = {}
+    for row in [*needs.get("items", []), *needs.get("dropped", [])]:
+        company, label = _need_company(row)
+        if company is not None and label is not None and label not in labels.setdefault(company, []):
+            labels[company].append(label)
+    dropped = {_need_company(row)[0] for row in needs.get("dropped", [])}
+    stopped = workflow.get("stopped")
+
+    rows = {}
+    for ticker in tickers:
+        if ticker in searched:
+            continue
+        if ticker in set_aside:
+            why = "set aside: the question names other companies"
+        elif ticker in dropped:
+            why = "its evidence needs were dropped (outside the companies chosen)"
+        elif stopped:
+            why = f"the workflow stopped before searching ({stopped})"
+        else:
+            why = "no search was planned for it"
+        rows[ticker] = {"subject": ticker, "why": why, "wording": f"Not searched: {why}.",
+                        "needs": labels.get(ticker, [])}
     return rows
 
 
@@ -667,6 +757,10 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
             if outcome == "answered" and not_found:
                 outcome = "partial"
 
+    # Kept apart from not_found on purpose: outcome turns partial whenever
+    # not_found is non-empty, and an unsearched company must not change it.
+    not_searched = [] if status == "failed" else list(_not_searched(workflow, resolution, ledger).values())
+
     key_sha256 = provider_request.get("key_sha256")
     if "key_sha256" not in provider_request:
         for tool in provider_request.get("tools", []):
@@ -721,6 +815,7 @@ def build_record(question: str, question_id: str, scope: Scope, provider_request
         "key_figures": _key_figures(db, workflow, ordered_entries, ledger),
         "rejected": rejected,
         "not_found": not_found,
+        "not_searched": not_searched,
         "unavailable": unavailable,
         "provenance": {
             "v": 1,

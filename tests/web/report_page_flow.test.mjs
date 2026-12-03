@@ -34,6 +34,13 @@ class Element {
       this.nodes.push(node);
     }
   }
+  replaceChildren(...nodes) {
+    for (const child of this.nodes) {
+      if (child instanceof Element) child.parentElement = null;
+    }
+    this.nodes = [];
+    this.append(...nodes);
+  }
   after(node) {
     const parent = this.parentElement;
     parent.nodes.splice(parent.nodes.indexOf(this) + 1, 0, node);
@@ -124,23 +131,41 @@ test('report.html has a title, one status element and a single report-page modul
     [['module', './report-page.js']]);
 });
 
-test('the live download row and end of the body link home while the saved report omits both controls', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, async t => {
+test('the live report adds download and ask links while the saved HTML keeps its lineage downloads', async t => {
   const {document, calls, written} = await openPage(t, '?id=' + record.question_id);
   assert.deepEqual(calls, ['open', 'write', 'close']);
   assert.equal(written[0], renderDocument(record, theme, graph));
 
   const nav = document.querySelector('nav.report-nav');
-  const row = nav.querySelector('.report-nav-download');
-  assert.ok(row, 'download row in the rendered nav');
+  const sectionLinks = [...nav.querySelector('.report-nav-links').descendants()].filter(node => node.tag === 'a');
+  for (const [label, heading] of [['Metrics', 'Metrics'], ['Sources', 'Filings cited'], ['Lookup', 'What was looked up']]) {
+    const link = sectionLinks.find(node => node.textContent === label);
+    assert.ok(link?.href.startsWith('#'), label);
+    assert.equal(document.querySelector(link.href)?.textContent, heading);
+  }
+  const row = nav.querySelector('.report-nav-top > .report-nav-download');
+  assert.ok(row, 'download row in the top bar');
   const download = row.querySelector('#download-report');
   assert.equal(download?.tag, 'a');
+  assert.equal(download.textContent, 'Download Report (HTML)');
+  assert.equal(download.download, `filing-report-${record.question_id}.html`);
   assert.deepEqual([...document.body.descendants()].filter(node => node.id === 'download-report'), [download]);
   t.after(() => URL.revokeObjectURL(download.href));
   const saved = await resolveObjectURL(download.href).text();
-  assert.doesNotMatch(saved, /\bid\s*=\s*["']download-report["']|Ask a new question/);
+  assert.doesNotMatch(saved, /\bid\s*=\s*["']download-report["']|Download Report \(HTML\)|Ask a New Question/);
   assert.equal(saved, written[0]);
 
-  const links = [...document.body.descendants()].filter(node => node.tag === 'a' && node.textContent === 'Ask a new question');
+  const lineageLinks = root => [...root.querySelector('.csv-download').descendants()].filter(node => node.tag === 'a');
+  assert.deepEqual(lineageLinks(pageTree(saved)).map(node => [node.textContent, node.download]), [
+    ['Download lineage (CSV)', `lineage-${record.question_id}.csv`],
+    ['Download lineage graph (HTML)', `lineage-graph-${record.question_id}.html`],
+  ]);
+  assert.deepEqual(lineageLinks(document).map(node => [node.textContent, node.href]), [
+    ['Open data lineage', `lineage.html?id=${record.question_id}`],
+    ['Open lineage graph', `graph.html?id=${record.question_id}`],
+  ]);
+
+  const links = [...document.body.descendants()].filter(node => node.tag === 'a' && node.textContent === 'Ask a New Question');
   assert.equal(links.length, 2);
   assert.deepEqual(links.map(node => node.href), ['./', './']);
   assert.ok([...row.descendants()].includes(links[0]), 'first ask link shares the download row');

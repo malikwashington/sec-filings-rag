@@ -31,6 +31,7 @@ def add_10k(db, cik, filed, amendment=0):
 class CoverageGaps(unittest.TestCase):
     def test_predecessor_filing_covers_its_successor(self):
         db = catalog()
+        self.addCleanup(db.close)
         add_company(db, 200, "NEW")
         add_company(db, 100, "NEW")
         db.execute("INSERT INTO company_relations VALUES (100, 200, 'predecessor_of')")
@@ -40,6 +41,7 @@ class CoverageGaps(unittest.TestCase):
 
     def test_member_without_a_10k_is_named_with_its_number(self):
         db = catalog()
+        self.addCleanup(db.close)
         add_company(db, 200, "NEW")
         add_company(db, 300, "HAS")
         add_10k(db, 300, "2023-02-01")
@@ -49,12 +51,14 @@ class CoverageGaps(unittest.TestCase):
 
     def test_amendment_alone_does_not_cover_a_year(self):
         db = catalog()
+        self.addCleanup(db.close)
         add_company(db, 300, "HAS")
         add_10k(db, 300, "2023-02-01", amendment=1)
         self.assertEqual(len(bc.coverage_gaps(db, range(2023, 2024))["2023"]["missing"]), 1)
 
     def test_predecessor_row_is_not_itself_tested(self):
         db = catalog()
+        self.addCleanup(db.close)
         add_company(db, 200, "NEW")
         add_company(db, 100, "NEW")
         db.execute("INSERT INTO company_relations VALUES (100, 200, 'predecessor_of')")

@@ -45,7 +45,8 @@ EARLIER_KEYS = {
     "question_id", "call_id", "sequence", "tool", "arguments", "disposition",
     "payload_sha256", "payload", "handles", "store_sha256", "admitted", "recorded",
 }
-ENTRY_KEYS = EARLIER_KEYS | {"index_sha256"}
+# Entries also carry the parsed server_setup note (None until one is noted).
+ENTRY_KEYS = EARLIER_KEYS | {"index_sha256", "server_setup"}
 # Digests with every byte different, as real fingerprints have.
 INDEX_A = hashlib.sha256(b"index a").hexdigest()
 INDEX_B = hashlib.sha256(b"index b").hexdigest()
@@ -204,7 +205,6 @@ class StoredFingerprintTests(LedgerCase):
 
 
 class EntryShapeTests(LedgerCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_an_entry_has_the_twelve_earlier_keys_and_index_sha256(self):
         self.open_question()
         recorded, with_none = self.admit(), self.admit()
@@ -217,7 +217,6 @@ class EntryShapeTests(LedgerCase):
         for entry in entries:
             self.assertEqual(set(entry), ENTRY_KEYS)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_recorded_entry_whole(self):
         self.open_question()
         call_id = self.admit()
@@ -239,11 +238,11 @@ class EntryShapeTests(LedgerCase):
             "admitted": entry["admitted"],
             "recorded": entry["recorded"],
             "index_sha256": INDEX_A,
+            "server_setup": None,
         })
         self.assertEqual(datetime.fromisoformat(entry["admitted"]), self.t0)
         self.assertEqual(datetime.fromisoformat(entry["recorded"]), self.later(2))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_a_call_admitted_and_not_yet_recorded_reads_null(self):
         self.open_question()
         self.admit()
@@ -377,7 +376,6 @@ class EarlierFileTests(unittest.TestCase):
         self.assertEqual([entry["call_id"] for entry in ledger.entries("q-old")], [self.served, self.pending])
         self.assertEqual([entry["disposition"] for entry in ledger.entries("q-closed")], ["error", "cancelled"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_it_opens_and_its_entries_read_null(self):
         ledger = ledger_module.Ledger(self.path)
         for question_id, count in (("q-old", 2), ("q-closed", 2), ("q-spent", 0)):

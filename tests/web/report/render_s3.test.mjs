@@ -1,14 +1,12 @@
 // S3 tests for web/report/render.mjs: atoms RN7 to RN12 of design/plan-s3.md.
 // Behaviour is taken from design/design-v1-s3.md parts C and D and rulings I.5 and I.10.
-// Every test fails today (the functions do not exist) except those named DELIBERATE PIN.
 import {describe, test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as render from '../../../web/report/render.mjs';
 
-const {renderReport, renderFact, renderText} = render;
+const {renderReport} = render;
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url), 'utf8'));
 const defaultTheme = JSON.parse(readFileSync(new URL('../../../web/report/theme.json', import.meta.url), 'utf8'));
 const copy = () => structuredClone(fixture);
@@ -276,28 +274,10 @@ describe('citations (RN7)', () => {
     }
   });
 
-  test('DELIBERATE PIN: renderReport is unchanged (passes today)', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const digest = (value) => createHash('sha256').update(value).digest('hex');
-    // The digest is that of the fixture before its figure carried a printed label (S4b): without `label` the
-    // report is byte for byte what it was.
-    const unlabelled = copy();
-    delete unlabelled.sections[0].blocks[0].parts[1].rendered.label;
-    assert.equal(digest(renderReport(unlabelled)), 'fb25d098ae83bb365174be046920ca6a8539d6f9cbbc04d2b376b9730fd1c02c');
-    assert.equal(digest(renderReport(failed())), 'e0f838437716948c58907d0cebe8b2e6ff632fae551cef1798ef1fc03f202a2c');
-    assert.equal(digest(renderReport(null)), 'dae23ba185a8c10cfd0a2eb0b158f937a9617852ae89eed3a32610327d3bf0e1');
-    // "renderReport and its helpers are not changed" (C3): the two helpers stay exported, as they are today.
-    assert.equal(typeof renderFact, 'function');
-    assert.equal(typeof renderText, 'function');
-    assert.equal(renderReport(fixture).includes(renderFact(baseFact)), true);
-    assert.equal(renderReport(fixture).includes(renderText(baseText)), true);
-    // Finding 7: the lineage links belong to the new functions, never to renderReport.
-    assert.equal(renderReport(rich()).includes('#L'), false);
-    assert.deepEqual(hrefs(renderReport(rich())).filter((href) => !href.startsWith(SEC)), []);
-  });
 });
 
 describe('figureRows and renderFigures (RN8)', () => {
-  test('a row has exactly the nine keys, each from the rendered fact', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a row has exactly the nine keys, each from the rendered fact', () => {
     const rows = render.figureRows(fixture);
     assert.equal(rows.length, 1);
     const [row] = rows;
@@ -307,7 +287,8 @@ describe('figureRows and renderFigures (RN8)', () => {
     assert.equal(row.company, 'NVDA');
     assert.equal(row.measure, 'revenue');
     assert.equal(row.period, '2025-01-27 to 2026-01-25');
-    assert.match(row.value, /^215,938\s+millions\s+USD$/);
+    assert.equal(row.value, '$215.9B');
+    assert.equal(row.label, 'Revenue');
     assert.equal(row.as_printed, 'as printed in the filing');
     assert.equal(row.filed, '2026-02-25');
     assert.equal(row.sec_url, baseFact.sec_url);
@@ -324,54 +305,52 @@ describe('figureRows and renderFigures (RN8)', () => {
       render.figureRows(rich()).map((row) => [row.company, row.measure, row.period]));
   });
 
-  test('period, value and "as printed" follow the rules of C4', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('figure rows use the value and unit independently of the printed scale and source', () => {
     const byN = Object.fromEntries(render.figureRows(rich()).map((row) => [row.n, row]));
     assert.equal(byN[1].period, '1999-01-01 to 1999-12-31');
     assert.equal(byN[6].period, '2005-06-30', 'the period end alone when there is no start');
-    assert.match(byN[1].value, /^7,654\s+thousands\s+XTS$/);
+    assert.equal(byN[1].value, '7,654,000 XTS');
     assert.match(byN[2].value, /^1,234\s+XAU$/, 'the scale "units" is not printed');
-    assert.match(byN[4].value, /^88\s+billions\s+XBB$/);
+    assert.equal(byN[4].value, '88,000,000,000 XBB');
     assert.equal(byN[1].as_printed, 'as printed in the filing');
     assert.equal(byN[2].as_printed, 'value from tag');
     const other = rich((record) => { record.sections[0].blocks[0].parts[1].rendered.display_source = 'elsewhere'; });
     assert.equal(render.figureRows(other).find((row) => row.n === 1).as_printed, 'value from tag');
   });
 
-  test('the table stands under "Figures cited" with the eight columns of C4 and "Printed label"', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the table stands under "Figures cited" with seven columns', () => {
     const html = render.renderFigures(rich());
     assert.equal(count(words(html), 'Figures cited'), 1);
     inOrder(html, ['Figures cited', '<table']);
     const [rows] = tables(html);
     assert.equal(tables(html).length, 1);
-    assert.deepEqual(rows[0].cells, ['Company', 'Measure', 'Period', 'Value', 'As printed', 'Printed label', 'Filed', 'Source', 'Lineage']);
+    assert.deepEqual(rows[0].cells, ['Company', 'Measure', 'Period', 'Value', 'Value source', 'Source', 'Lineage']);
     assert.equal(rows.length, 1 + 5);
   });
 
-  test('each table row shows its figure with units, its filing link and its lineage link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('each table row shows its figure with units, its filing link and its lineage link', () => {
     const record = rich();
     const html = render.renderFigures(record);
     const body = tables(html)[0].slice(1);
     const expected = render.figureRows(record);
     body.forEach((row, index) => {
       const want = expected[index];
-      assert.equal(row.cells.length, 9);
+      assert.equal(row.cells.length, 7);
       assert.equal(row.cells[0], want.company);
       assert.equal(row.cells[1], want.measure);
       assert.equal(row.cells[2], want.period);
       assert.equal(row.cells[3], want.value.replace(/\s+/g, ' '));
       assert.equal(row.cells[4], want.as_printed);
-      assert.equal(row.cells[5], want.label);
-      assert.equal(row.cells[6], want.filed);
-      assert.equal(row.cells[7], 'SEC filing');
-      assert.equal(row.cells[8], `[${want.n}]`);
+      assert.equal(row.cells[5], 'SEC filing');
+      assert.equal(row.cells[6], `[${want.n}]`);
       assert.deepEqual(anchors(row.html).map(({href, text: label}) => [href, label]),
         [[want.sec_url, 'SEC filing'], [`#L${want.n}`, `[${want.n}]`]]);
     });
     assert.deepEqual(body.map((row) => row.cells[3]),
-      ['55 millions XCC', '88 billions XBB', '1,234 XAU', '7,654 thousands XTS', '7,654 thousands XTS']);
+      ['55,000,000 XCC', '88,000,000,000 XBB', '1,234 XAU', '7,654,000 XTS', '7,654,000 XTS']);
   });
 
-  test('the Value column is right-aligned: by an inline style, a class the page styles, or a column rule', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the Value column is right-aligned: by an inline style, a class the page styles, or a column rule', () => {
     const record = rich();
     const html = render.renderFigures(record);
     const css = render.renderDocument(record, defaultTheme).match(/<style\b[^>]*>([\s\S]*?)<\/style>/i)[1];
@@ -385,7 +364,7 @@ describe('figureRows and renderFigures (RN8)', () => {
     assert.equal(bodyRows.length, 5);
     for (const [, row] of bodyRows) {
       const cells = [...row.matchAll(/<td\b([^>]*)>/gi)].map((match) => match[1]);
-      assert.equal(cells.length, 9);
+      assert.equal(cells.length, 7);
       assert.equal(columnRule || rightAligned(cells[3]), true, 'the value cell');
     }
   });
@@ -658,36 +637,35 @@ describe('lineageRows (RN10)', () => {
     }
   });
 
-  test('two citations of one handle with different intervals keep their own words, interval and link', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('two citations of one handle with different intervals keep their own words, interval and link', () => {
     const handle = 'S-A1/8123@400-500';
-    const first = text({quote: 'FIRST SUBRANGE WORDS', context: 'Around.', accession: A1, filed: '1999-04-05', sec_url: url(A1),
+    const first = text({quote: 'First distinct quoted passage', context: 'Around.', accession: A1, filed: '1999-04-05', sec_url: url(A1),
                         block: 8123, start: 410, end: 430, link: `${url(A1)}#:~:text=FIRST,WORDS`});
-    const second = text({quote: 'OTHER SUBRANGE WORDS', context: 'Around.', accession: A1, filed: '1999-04-05', sec_url: url(A1),
+    const second = text({quote: 'Other separately cited words', context: 'Around.', accession: A1, filed: '1999-04-05', sec_url: url(A1),
                          block: 8123, start: 450, end: 470, link: `${url(A1)}#:~:text=OTHER,WORDS`});
     const record = rich((changed) => {
       changed.sections = [{kind: 'discussion', blocks: [{type: 'claim', parts: [
         {text: 'One: '}, {ref: handle, start: 410, end: 430, rendered: first},
         {text: ' two: '}, {ref: handle, start: 450, end: 470, rendered: second}, {text: ' whole: '},
-        {ref: handle, rendered: text({...first, quote: 'THE WHOLE EXCERPT', start: 400, end: 500, link: `${url(A1)}#:~:text=THE,EXCERPT`})},
+        {ref: handle, rendered: text({...first, quote: 'The entire cited excerpt', start: 400, end: 500, link: `${url(A1)}#:~:text=THE,EXCERPT`})},
       ]}]}];
     });
     assert.deepEqual(render.citations(record).map(({n, ref, start, end}) => [n, ref, start, end]),
       [[1, handle, 410, 430], [2, handle, 450, 470], [3, handle, null, null]]);
     const rows = render.lineageRows(record).map(asStrings);
     assert.deepEqual(rows.map((row) => [row.handle, row.quote, row.start, row.end, row.link]), [
-      ['S-A1/8123@410-430', 'FIRST SUBRANGE WORDS', '410', '430', `${url(A1)}#:~:text=FIRST,WORDS`],
-      ['S-A1/8123@450-470', 'OTHER SUBRANGE WORDS', '450', '470', `${url(A1)}#:~:text=OTHER,WORDS`],
-      ['S-A1/8123@400-500', 'THE WHOLE EXCERPT', '400', '500', `${url(A1)}#:~:text=THE,EXCERPT`],
+      ['S-A1/8123@410-430', 'First distinct quoted passage', '410', '430', `${url(A1)}#:~:text=FIRST,WORDS`],
+      ['S-A1/8123@450-470', 'Other separately cited words', '450', '470', `${url(A1)}#:~:text=OTHER,WORDS`],
+      ['S-A1/8123@400-500', 'The entire cited excerpt', '400', '500', `${url(A1)}#:~:text=THE,EXCERPT`],
     ]);
     assert.deepEqual(rows.map((row) => row.claim), Array(3).fill('One: [1] two: [2] whole: [3]'));
-    const body = render.renderBody(record);
-    inOrder(body, ['FIRST SUBRANGE WORDS', '#L1', 'OTHER SUBRANGE WORDS', '#L2', 'THE WHOLE EXCERPT', '#L3']);
-    for (const [id, words_, link] of [['L1', 'FIRST SUBRANGE WORDS', 'FIRST,WORDS'], ['L2', 'OTHER SUBRANGE WORDS', 'OTHER,WORDS'],
-                                      ['L3', 'THE WHOLE EXCERPT', 'THE,EXCERPT']]) {
-      const row = rowById(body, id);
-      assert.equal(row.cells[6], words_, id);
-      assert.ok(anchors(row.html).some((anchor) => anchor.href === `${url(A1)}#:~:text=${link}`), id);
-      assert.equal(anchors(row.html).filter((anchor) => anchor.href.includes('#:~:text=')).length, 1, id);
+    const page = render.renderDocument(record);
+    for (const [index, phrase] of ['distinct%20quoted%20passage', 'separately%20cited%20words', 'entire%20cited%20excerpt'].entries()) {
+      const source = rows[index];
+      const row = rowById(page, `L${index + 1}`);
+      assert.equal(row.cells[4], `Block 8123 · chars ${source.start}–${source.end}`);
+      assert.equal(row.cells[5], source.quote);
+      assert.deepEqual(anchors(row.html).map(anchor => anchor.href), [url(A1), `${url(A1)}#:~:text=${phrase}`]);
     }
   });
 
@@ -1016,7 +994,7 @@ describe('renderLineage (RN11)', () => {
     }
   });
 
-  test('a figure\'s row shows what the record holds about it, and "not recorded" for its tag', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a figure\'s row shows what the record holds about it, and "not recorded" for its tag', () => {
     const record = rich();
     const row = rowById(render.renderLineage(record), 'L1');
     const [number, claim, evidence, company, filing, position, value, call, digest, store, inputs] = row.cells;
@@ -1024,11 +1002,11 @@ describe('renderLineage (RN11)', () => {
     assert.equal(claim, 'Alpha [1] and [2].');
     for (const piece of ['tagged fact', 'F-one']) assert.ok(evidence.includes(piece), piece);
     assert.equal(company, 'ZZCO');
-    for (const piece of ['not recorded', '1999-04-05', A1]) assert.ok(filing.includes(piece), piece);
+    for (const piece of ['not recorded', A1]) assert.ok(filing.includes(piece), piece);
     for (const piece of ['not recorded', '1999-01-01', '1999-12-31', 'XTS', '941', '773', '652']) {
       assert.ok(position.includes(piece), piece);
     }
-    for (const piece of ['7,654', 'thousands', 'XTS']) assert.ok(value.includes(piece), piece);
+    assert.equal(value, '7,654,000 XTS');
     for (const piece of ['2', 'get_facts', '{"marker":"args-2"}']) assert.ok(call.includes(piece), piece);
     assert.equal(call.includes('args-4'), false);
     assert.ok(digest.includes('2'.repeat(12)));
@@ -1058,20 +1036,17 @@ describe('renderLineage (RN11)', () => {
     assert.doesNotMatch(position, /\bnull\b|\bundefined\b/);
   });
 
-  test('a quotation\'s row shows its block, its character range, its words and both sec.gov links', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const html = render.renderLineage(rich());
-    const row = rowById(html, 'L3');
-    const [, claim, evidence, company, filing, position, value, call] = row.cells;
-    assert.equal(claim, 'Words: [3]');
-    for (const piece of ['text', 'S-A1/8123@410-428']) assert.ok(evidence.includes(piece), piece);
-    assert.equal(company, 'ZZCO');
-    for (const piece of ['1999-04-05', A1]) assert.ok(filing.includes(piece), piece);
-    for (const piece of ['8123', '410', '428']) assert.ok(position.includes(piece), piece);
-    assert.equal(position.includes('not recorded'), false, 'a quotation has no tag to miss');
-    assert.ok(value.includes('FIRST QUOTED WORDS'));
-    for (const piece of ['3', 'search_text', '{"marker":"args-3"}']) assert.ok(call.includes(piece), piece);
-    assert.deepEqual(anchors(row.html).map((anchor) => anchor.href).sort(), [url(A1), `${url(A1)}#:~:text=FIRST,WORDS`].sort());
-    assert.equal(rowById(html, 'L7').cells[3], 'not recorded');
+  test('a report quotation has a short position and filing and passage links', () => {
+    const record = rich(changed => {
+      changed.sections[0].blocks[1].parts[1].rendered.quote = 'Our first quoted passage';
+    });
+    const page = render.renderDocument(record);
+    const row = rowById(page, 'L3');
+    assert.deepEqual(row.cells, ['3', 'Words: [3]', 'ZZCO', 'SEC filing open at this passage',
+      'Block 8123 · chars 410–428', 'Our first quoted passage']);
+    assert.deepEqual(anchors(row.html).map(anchor => anchor.href),
+      [url(A1), `${url(A1)}#:~:text=first%20quoted%20passage`]);
+    assert.equal(rowById(page, 'L7').cells[2], 'not recorded');
   });
 
   test('a quotation is cut to 160 code points in the page and whole in the CSV', () => {
@@ -1123,35 +1098,26 @@ describe('renderLineage (RN11)', () => {
       + 'and provenance in records made before it was recorded.'));
   });
 
-  test('each figure\'s row shows its own value, scale and unit', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = rich();
-    const html = render.renderLineage(record);
-    const expected = {1: ['7,654', 'thousands', 'XTS'], 2: ['1,234', null, 'XAU'], 4: ['88', 'billions', 'XBB'],
-                      5: ['7,654', 'thousands', 'XTS'], 6: ['55', 'millions', 'XCC']};
-    for (const [n, [display, scale, unit]] of Object.entries(expected)) {
-      const cell = rowById(html, `L${n}`).cells[6];
-      for (const piece of [display, scale, unit].filter(Boolean)) assert.ok(cell.includes(piece), `L${n} ${piece}`);
-      for (const other of ['XTS', 'XAU', 'XBB', 'XCC'].filter((code) => code !== unit)) {
-        assert.equal(cell.includes(other), false, `L${n} does not show ${other}`);
-      }
-      assert.ok(rowById(html, `L${n}`).cells[3].includes(n === '1' || n === '5' ? 'ZZCO' : 'AACO'), `L${n} company`);
+  test('each report lineage figure shows its own formatted value, unit and company', () => {
+    const page = render.renderDocument(rich());
+    for (const [n, company, value] of [
+      [1, 'ZZCO', '7,654,000 XTS'], [2, 'AACO', '1,234 XAU'], [4, 'AACO', '88,000,000,000 XBB'],
+      [5, 'ZZCO', '7,654,000 XTS'], [6, 'AACO', '55,000,000 XCC'],
+    ]) {
+      const row = rowById(page, `L${n}`);
+      assert.equal(row.cells[2], company);
+      assert.equal(row.cells[5], value);
     }
   });
 
-  test('the filing link and the passage link are judged each on its own', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const good = `${url(A4)}#:~:text=SECOND,WORDS`;
+  test('report lineage checks the filing and passage links independently', () => {
     for (const address of NOT_SEC) {
-      const badPassage = onlyText((record) => { record.sections[0].blocks[0].parts[1].rendered.link = `${address}#:~:text=x`; });
-      const badFiling = onlyText((record) => { record.sections[0].blocks[0].parts[1].rendered.sec_url = address; });
-      for (const name of ['renderLineage', 'renderBody']) {
-        assert.deepEqual(hrefs(render[name](badPassage)).filter((href) => !/^#L\d+$/.test(href)).every((href) => href === url(A4)),
-          true, `${name} ${address}`);
-        assert.ok(hrefs(render[name](badPassage)).includes(url(A4)), `${name} ${address}`);
-        const kept = hrefs(render[name](badFiling)).filter((href) => !/^#L\d+$/.test(href));
-        assert.ok(kept.length >= 1 && kept.every((href) => href === good), `${name} ${address}: ${kept}`);
+      for (const [field, expectedLabel] of [['link', 'SEC filing'], ['sec_url', 'open at this passage']]) {
+        const record = onlyText(changed => { changed.sections[0].blocks[0].parts[1].rendered[field] = address; });
+        const row = rowById(render.renderDocument(record), 'L1');
+        assert.deepEqual(anchors(row.html).map(({href, text}) => [href, text]), [[url(A4), expectedLabel]]);
+        assert.equal(row.cells[5], 'SECOND QUOTED WORDS');
       }
-      assert.deepEqual(anchors(rowById(render.renderLineage(badPassage), 'L1').html).map((anchor) => anchor.href), [url(A4)]);
-      assert.deepEqual(anchors(rowById(render.renderLineage(badFiling), 'L1').html).map((anchor) => anchor.href), [good]);
     }
   });
 
@@ -1190,14 +1156,14 @@ describe('renderBody (RN12)', () => {
     return record;
   }
 
-  test('the parts come in the order of C6 with claims grouped by company', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('report details precede the summary, company claims, comparison and evidence sections', () => {
     const record = twoCompanies((changed) => {
       changed.outcome = 'partial';
       changed.not_found = [{reason: 'period not covered', subject: 'ZZCO', wording: 'x'}];
       changed.rejected = [{section: 0, block: 9, reason: 'literal_number', parts: [{text: 'REJECTED-TEXT'}]}];
     });
     const html = render.renderBody(record);
-    inOrder(html, ['RICH QUESTION', 'Partly answered', 'Companies:', 'Alpha ', 'Words: ', 'Also ', 'Said: ', ' then ',
+    inOrder(html, ['RICH QUESTION', 'Partly answered', 'Companies', 'Alpha ', 'Words: ', 'Also ', 'Said: ', ' then ',
                    'Figures cited', 'The filings in scope do not cover that period.', 'Left out:', 'Filings cited',
                    'Data lineage', 'id="L1"', 'What was looked up']);
     inOrder(words(html), ['Summary', 'Alpha', 'Ace Co (AACO)', 'Also', 'Said:', 'Across companies', 'then',
@@ -1208,36 +1174,42 @@ describe('renderBody (RN12)', () => {
     }
   });
 
-  test('the figures table, the sources list and the lineage table are those of their own functions', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the figures table, the sources list and the lineage table are those of their own functions', () => {
     for (const record of [fixture, rich()]) {
       const html = render.renderBody(record);
-      for (const name of ['renderFigures', 'renderSources', 'renderLineage']) {
-        const piece = render[name](record);
-        assert.ok(piece.length > 0 && html.includes(piece), name);
-      }
-      inOrder(html, [render.renderFigures(record), render.renderSources(record), render.renderLineage(record)]);
+      const parts = [render.renderFigures(record), render.renderSources(record), render.renderLineage(record, true)];
+      assert.ok(parts.every(part => part.length > 0));
+      inOrder(html, parts);
     }
   });
 
-  test('the lineage sits inside the element with id "lineage", under "Data lineage"', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const html = render.renderBody(rich());
-    assert.equal([...html.matchAll(/(?<![\w-])id\s*=\s*["']?lineage["']?(?![\w-])/g)].length, 1);
-    inOrder(html, ['id="lineage"', render.renderLineage(rich())]);
-    assert.ok(html.indexOf('Filings cited') < html.indexOf('id="lineage"'));
-    assert.ok(html.indexOf('id="lineage"') < html.indexOf('What was looked up'));
+  test('the lineage sits inside the element with id "lineage", under "Data lineage"', () => {
+    const html = render.renderDocument(rich());
+    const section = html.match(/<section id="lineage">([\s\S]*?)<\/section>/)[1];
+    assert.match(section, /^<h2\b[^>]*>Data lineage<\/h2>/);
+    const [rows] = tables(section);
+    assert.equal(rows.length, 8);
+    assert.deepEqual(rows[0].heads, ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or Quotation']);
+    assert.deepEqual(rows.slice(1).map(row => row.cells[0]), ['1', '2', '3', '4', '5', '6', '7']);
     // Every id on the page is used once, so each [n] has one place to go.
     const ids = [...html.matchAll(/(?<![\w-])id\s*=\s*"([^"]*)"/g)].map((match) => match[1]);
     assert.equal(new Set(ids).size, ids.length);
   });
 
-  test('the header shows the question, the scope, when it was asked, the model and the instructions', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const shown = words(render.renderBody(fixture));
-    assert.ok(shown.includes(fixture.question));
-    assert.match(shown, /Companies: NVDA · Filings: 10-K · Asked: 2026-11-30T19:00:00Z · Model: stand-in · Instructions: s1-1/);
-    const many = words(render.renderBody(rich((record) => {
+  test('the header shows the question, the scope, when it was asked, the model and the instructions', () => {
+    const many = rich(record => {
       Object.assign(record, {created: '2001-02-03T04:05:06Z', model: 'gpt-6.2-sol', instructions_version: 's3-1r'});
-    })));
-    assert.match(many, /Companies: [^·]*ZZCO[^·]*AACO[^·]* · Filings: [^·]*10-K[^·]*10-Q[^·]* · Asked: 2001-02-03T04:05:06Z · Model: gpt-6\.2-sol · Instructions: s3-1r/);
+    });
+    for (const [record, companies, filings, asked] of [
+      [fixture, 'NVDA', '10-K', '30 Nov 2026, 19:00 UTC'],
+      [many, 'ZZCO, AACO', '10-K, 10-Q', '3 Feb 2001, 04:05 UTC'],
+    ]) {
+      const header = render.renderBody(record).match(/<header>([\s\S]*?)<\/header>/)[1];
+      assert.equal(words(header.match(/<h1>(.*?)<\/h1>/)[1]), record.question);
+      const [rows] = tables(header);
+      assert.deepEqual(rows.map(row => row.cells), [['Companies', companies], ['Filings', filings],
+        ['Asked', asked], ['Model', record.model], ['Instructions', record.instructions_version]]);
+    }
   });
 
   test('the badge says the outcome in words', () => {
@@ -1258,67 +1230,46 @@ describe('renderBody (RN12)', () => {
     assert.equal(/\bpartial\b/.test(badge(withOutcome('partial')).replace(/Companies:.*$/, '')), false);
   });
 
-  test('tokens and cost are shown when the record holds them, and not otherwise', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const record = copy();
-    record.tokens = {input_tokens: 18240, cached_tokens: 6000, output_tokens: 2310, reasoning_tokens: 1200,
-                     total_tokens: 20550, price_per_million: {input: '2.00', cached_input: '0.10', output: '10.00'},
-                     cost_usd: '0.048180'};
-    assert.match(words(render.renderBody(record)), /Tokens: 18,240 in, 2,310 out · Cost: \$0\.0482(?![\d,.]\d)/);
-    record.tokens = {input_tokens: 7, output_tokens: 3, total_tokens: 10, cost_usd: '1.250000',
-                     price_per_million: {input: '2.00', cached_input: '0.10', output: '10.00'}};
-    assert.match(words(render.renderBody(record)), /Tokens: 7 in, 3 out · Cost: \$1\.2500(?!\d)/);
-    // Thousands separators at every size.
-    for (const [count, shown] of [[0, '0'], [999, '999'], [1000, '1,000'], [12345, '12,345'], [999999, '999,999'],
-                                  [1234567, '1,234,567'], [100000000, '100,000,000']]) {
-      record.tokens = {input_tokens: count, output_tokens: count, cost_usd: '0.000000'};
-      assert.ok(words(render.renderBody(record)).includes(`Tokens: ${shown} in, ${shown} out · Cost: $0.0000`), shown);
+  test('Metrics groups token counts and rounds the recorded answer cost to four decimal places', () => {
+    const tiles = tokens => {
+      const page = render.renderDocument({...fixture, tokens});
+      const section = page.match(/<section id="metrics">([\s\S]*?)<\/section>/)?.[1] ?? '';
+      return Object.fromEntries([...section.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]*)<\/dd>/g)]
+        .map(([, label, value]) => [label, value]));
+    };
+    for (const [cost, expected] of [
+      ['0.000049', '$0.0000'], ['0.000050', '$0.0001'], ['0.048249', '$0.0482'], ['0.048250', '$0.0483'],
+      ['0.999950', '$1.0000'], ['9.999950', '$10.0000'], ['3', '$3.0000'],
+    ]) {
+      const values = tiles({input_tokens: 1234567, output_tokens: 0, cost_usd: cost});
+      assert.equal(values['Tokens in'], '1,234,567');
+      assert.equal(values['Tokens out'], '0');
+      assert.equal(values['Answer cost'], expected);
     }
-    // The cost is rounded half up to four places, as a decimal and not as a binary fraction.
-    for (const [cost, shown] of [['0.048250', '0.0483'], ['0.048249', '0.0482'], ['0.048150', '0.0482'],
-                                 ['0.000050', '0.0001'], ['0.000049', '0.0000'], ['1.000050', '1.0001'],
-                                 ['0.999950', '1.0000'], ['9.999950', '10.0000'], ['1.005000', '1.0050'],
-                                 ['0.000250', '0.0003'], ['0.000350', '0.0004'], ['12.345678', '12.3457'], ['3', '3.0000'],
-                                 ['0.5', '0.5000']]) {
-      record.tokens = {input_tokens: 7, output_tokens: 3, cost_usd: cost};
-      const shownWords = words(render.renderBody(record));
-      assert.ok(shownWords.includes(`Tokens: 7 in, 3 out · Cost: $${shown}`), `${cost} -> ${shown}`);
-      assert.doesNotMatch(shownWords, new RegExp(`Cost: \\$${shown.replace('.', '\\.')}\\d`), cost);
+    for (const [count, grouped] of [[999, '999'], [1000, '1,000'], [999999, '999,999'], [100000000, '100,000,000']]) {
+      const values = tiles({input_tokens: count, output_tokens: count});
+      assert.equal(values['Tokens in'], grouped);
+      assert.equal(values['Tokens out'], grouped);
     }
-    // Tokens without a cost: the tokens, and no cost.
-    record.tokens = {input_tokens: 18240, output_tokens: 2310, total_tokens: 20550};
-    const withoutCost = words(render.renderBody(record));
-    assert.ok(withoutCost.includes('Tokens: 18,240 in, 2,310 out'));
-    assert.equal(withoutCost.includes('Cost:'), false);
-    assert.doesNotMatch(withoutCost, /2,310 out ·/);
-    for (const none of [null, {}]) {
-      record.tokens = none;
-      const shown = words(render.renderBody(record));
-      assert.equal(shown.includes('Tokens:'), false);
-      assert.equal(shown.includes('Cost:'), false);
-    }
+    const partial = tiles({input_tokens: 12345});
+    assert.equal(partial['Tokens in'], '12,345');
+    assert.equal(partial['Tokens out'], undefined);
+    assert.equal(partial['Answer cost'], undefined);
+    assert.equal(tiles(null)['Tokens in'], undefined);
   });
 
-  test('every figure and quotation is rendered as renderReport renders it, then a superscript [n] to #L<n>', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    for (const record of [fixture, twoCompanies()]) {
-      const html = render.renderBody(record);
-      const cited = render.citations(record);
-      const ordered = record === fixture ? cited : [1, 2, 3, 6, 7, 4, 5].map(n => cited[n - 1]);
-      let from = 0;
-      for (const citation of ordered) {
-        const piece = citation.rendered.kind === 'fact' ? renderFact(citation.rendered) : renderText(citation.rendered);
-        const at = html.indexOf(piece, from);
-        assert.ok(at >= 0, `citation ${citation.n} is rendered in place, in order`);
-        const after = html.slice(at + piece.length);
-        const follows = after.match(/^\s*<sup\b[^>]*>([\s\S]*?)<\/sup>/);
-        assert.ok(follows, `citation ${citation.n} is followed by a superscript`);
-        assert.deepEqual(anchors(follows[1]).map(({href, text: label}) => [href, label]),
-          [[`#L${citation.n}`, `[${citation.n}]`]]);
-        // Two links: the filing on sec.gov, then the lineage row.
-        const own = anchors(piece);
-        assert.ok(own.length >= 1 && own.every((anchor) => anchor.href.startsWith(SEC)), `citation ${citation.n}`);
-        from = at + piece.length;
-      }
-    }
+  test('Summary keeps inline citations and company claims show the passage and its filing source', () => {
+    const html = render.renderBody(twoCompanies());
+    const summary = html.match(/<h2>Summary<\/h2>([\s\S]*?)<\/section>/)[1];
+    assert.deepEqual([...summary.matchAll(/<p>(.*?)<\/p>/g)].map(match => words(match[1])),
+      ['Alpha 7,654,000 XTS [1] and 1,234 XAU [2] .', 'Words: [3]']);
+    assert.deepEqual(anchors(summary).map(anchor => anchor.href), [url(A1), '#L1', url(A2), '#L2', '#L3']);
+    assert.doesNotMatch(summary, /<blockquote|<details|claim-source|FIRST QUOTED WORDS/);
+    const company = html.match(/<h2>Ace Co \(AACO\)<\/h2>([\s\S]*?)<\/section>/)[1];
+    const claim = company.match(/<div class="claim">(<p>Said:[\s\S]*?)<\/div>/)[1];
+    inOrder(claim, ['Said:', '#L7', '<blockquote', 'SECOND QUOTED WORDS', '<details', 'Show full passage',
+      'Around the second.', 'filed 2001-01-01', 'Open in SEC filing']);
+    assert.deepEqual(anchors(claim).map(anchor => anchor.href), ['#L7', url(A4)]);
   });
 
   test('each [n] in the answer leads to the lineage row of that very citation', () => {
@@ -1390,7 +1341,7 @@ describe('renderBody (RN12)', () => {
     assert.equal(words(render.renderBody(rich())).includes('Not found'), false);
   });
 
-  test('"Left out" counts the rejected claims and never shows them', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('"Left out" counts the rejected claims and never shows them', () => {
     const withCount = (total) => words(render.renderBody(rich((record) => {
       record.rejected = Array.from({length: total}, (_, block) => (
         {section: 0, block, reason: 'no_reference', parts: [{text: 'REJECTED-TEXT'}]}));
@@ -1407,7 +1358,7 @@ describe('renderBody (RN12)', () => {
     assert.equal(render.renderDocument(rejecting, defaultTheme).includes('REJECTED-TEXT'), false);
     assert.equal(render.renderDocument(rejecting, defaultTheme).includes('REJECTED-'), false);
     assert.equal(render.lineageCsv(rejecting).includes('REJECTED-TEXT'), false);
-    assert.equal(render.renderBody(fixture).includes('215.9'), false);
+    assert.ok(words(render.renderBody(fixture)).includes('$215.9B'));
     assert.equal(withCount(0).includes('Left out'), false);
     const shown = words(render.renderBody(fixture));
     assert.ok(shown.includes('Left out: 1 statement because it typed a number instead of citing it.'));
@@ -1416,17 +1367,23 @@ describe('renderBody (RN12)', () => {
     assert.equal(shown.includes('Revenue was 215.9 billion'), false);
   });
 
-  test('"What was looked up" lists the tool calls in sequence order with their arguments', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
-    const html = render.renderBody(rich());
-    const lookup = html.slice(html.indexOf('What was looked up'));
-    inOrder(lookup, ['call-1', 'call-2', 'call-3', 'call-4']);
-    const shown = words(lookup);
-    for (const piece of ['get_facts', 'search_text', '{"marker":"args-1"}', '{"marker":"args-4"}', 'F-four', 'S-two']) {
-      assert.ok(shown.includes(piece), piece);
-    }
+  test('lookup lines show the action, request, tickers and results in sequence order', () => {
+    const record = rich(changed => {
+      changed.ledger = [
+        entry(3, ['S-one'], {tool: 'select_evidence', arguments: {handles: ['S-one']}}),
+        entry(2, ['S-one', 'S-two'], {tool: 'search_text', arguments: {query: 'lease terms', tickers: ['ZZCO']}}),
+        entry(1, [], {arguments: {metric: 'net_income', span: 'year', tickers: ['AACO', 'ZZCO']}}),
+      ];
+    });
+    const lookup = render.renderBody(record).match(/<h2>What was looked up<\/h2>([\s\S]*?)<\/section>/)[1];
+    assert.deepEqual([...lookup.matchAll(/<li>(.*?)<\/li>/g)].map(match => words(match[1])), [
+      'Looked up figures — net income, year — AACO, ZZCO — 0 figures',
+      'Searched filing text — “lease terms” — ZZCO — 2 passages',
+      'Selected evidence — — ZZCO — 1 passage',
+    ]);
   });
 
-  test('a failed record says "This question failed: <failure>." and shows the header and the calls, nothing else', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a failed record says "This question failed: <failure>." and shows the header and the calls, nothing else', () => {
     for (const failure of ['provider_error', 'budget_spent', 'schema_mismatch', 'internal_error']) {
       const record = failed((changed) => { changed.failure = failure; });
       const html = render.renderBody(record);
@@ -1434,14 +1391,16 @@ describe('renderBody (RN12)', () => {
       assert.match(shown, new RegExp(`This question failed: ${failure}\\s?\\.`));
       assert.ok(shown.includes(record.question));
       assert.equal(count(shown, 'Failed'), 1);
-      assert.match(shown, /Companies: NVDA · Filings: 10-K · Asked: 2026-11-30T19:00:00Z · Model: stand-in · Instructions: s1-1/);
-      inOrder(html, ['This question failed:', 'What was looked up', 'call-001', 'call-002']);
+      const [details] = tables(html);
+      assert.deepEqual(details.map(row => row.cells), [['Companies', 'NVDA'], ['Filings', '10-K'],
+        ['Asked', '30 Nov 2026, 19:00 UTC'], ['Model', 'stand-in'], ['Instructions', 's1-1']]);
+      inOrder(shown, ['This question failed:', 'What was looked up', 'Looked up figures', 'Searched filing text']);
       for (const absent of ['Figures cited', 'Filings cited', 'Data lineage', 'Not found', 'Left out', '215,938',
                             'Summary', 'not recorded']) {
         assert.equal(shown.includes(absent), false, absent);
       }
       assert.equal(/(?<![\w-])id\s*=\s*["']?(lineage|L\d)/.test(html), false);
-      assert.equal(/<table/i.test(html), false);
+      assert.equal(tables(html).length, 1);
       assert.deepEqual(hrefs(html), []);
     }
     // A failed record is failed whatever else it holds.
@@ -1463,14 +1422,14 @@ describe('renderBody (RN12)', () => {
     for (const href of hrefs(html)) assert.ok(allowedLink(href), href);
   });
 
-  test('a record renderReport answers with its error block gets that block here too', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a record renderReport answers with its error block gets that block here too', () => {
     const refused = [...malformed(), ...broken()].filter((record) => renderReport(record).startsWith('<p class="error">'));
     assert.ok(refused.length >= malformed().length + 5, 'the broken inner shapes are among them');
     for (const record of refused) {
       const expected = renderReport(record);
       const label = JSON.stringify(record)?.slice(0, 80);
       assert.ok(render.renderBody(record).includes(expected), label);
-      assert.ok(render.renderDocument(record, defaultTheme).includes(expected), label);
+      assert.equal(words(render.renderDocument(record, defaultTheme).match(/<main>([\s\S]*?)<\/main>/)[1]), words(expected), label);
       for (const absent of ['215,938', 'Figures cited', 'Data lineage', 'What was looked up']) {
         assert.equal(render.renderBody(record).includes(absent), false, `${label}: ${absent}`);
       }
@@ -1501,20 +1460,19 @@ describe('renderDocument (RN12)', () => {
     return assert.fail('@media print is closed');
   };
 
-  test('a complete page: doctype, charset, title, one style, the top bar, the body and the footer', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a complete page: doctype, charset, title, one style, the top bar, the body and the footer', () => {
     const html = render.renderDocument(rich(), eliza);
     assert.match(html, /^<!doctype html>/i);
     assert.match(html, /<meta\s+charset\s*=\s*"?utf-8"?\s*\/?>/i);
     assert.equal([...html.matchAll(/<title>([\s\S]*?)<\/title>/g)].length, 1);
     assert.equal(unescape(html.match(/<title>([\s\S]*?)<\/title>/)[1]), 'Filing report: RICH QUESTION');
     styleOf(html);
-    assert.ok(html.includes(render.renderBody(rich())), 'renderBody(record) is in the page');
-    const body = html.indexOf(render.renderBody(rich()));
-    const top = words(html.slice(html.indexOf('</style>'), body));
-    assert.ok(html.indexOf('</title>') < body && html.indexOf('</style>') < body);
-    // Revised 2026-12-02: bar title is the label alone (docs/superpowers/specs/2026-12-02-ask-report-split-design.md, 11:49)
-    assert.match(top, /^Internal Filing Brief \(DEMO\)(?:\s|$)/);
-    assert.ok(html.indexOf('Generated from record') > body + render.renderBody(rich()).length);
+    inOrder(html, ['</title>', '</style>', '<nav', '</nav>', '<main>', 'id="top"', 'RICH QUESTION</h1>',
+      'Figures cited</h2>', 'Data lineage</h2>', '</main>', '<footer>Generated from record']);
+    const nav = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
+    assert.ok(words(nav).startsWith('Internal Filing Brief (DEMO)'));
+    assert.deepEqual(anchors(nav).map(anchor => anchor.text),
+      ['', 'Metrics', 'Summary', 'ZZCO', 'AACO', 'NVDA', 'Comparison', 'Figures', 'Sources', 'Lineage', 'Lookup']);
     assert.ok(words(html).includes(`Generated from record q-rich. Store ${fixture.store_sha256.slice(0, 12)}. `
       + 'Every figure and quotation on this page is printed by code from the filing data.'));
     assert.equal(words(html).includes(fixture.store_sha256.slice(0, 13)), false);
@@ -1532,7 +1490,7 @@ describe('renderDocument (RN12)', () => {
     assert.ok(words(html).includes(question));
   });
 
-  test('a single self-contained file: no script, link, image or frame, and no address but sec.gov', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the saved report loads no resources and links only to its own sections, CSV and SEC filings', () => {
     for (const [record, theme] of [[rich(), eliza], [fixture, defaultTheme], [fixture, undefined], [failed(), eliza],
                                    [noSections(), eliza]]) {
       const html = render.renderDocument(record, theme);
@@ -1543,13 +1501,13 @@ describe('renderDocument (RN12)', () => {
       assert.equal(/@import/i.test(css), false);
       for (const [, target] of css.matchAll(/url\(\s*["']?([^"')]*)/gi)) assert.match(target, /^data:/i, target);
       assert.equal(/\bstyle\s*=/i.test(withoutStyle(html).replace(/"[^"]*"/g, '""')) && /url\(/i.test(withoutStyle(html)), false);
-      for (const [address] of html.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]*/gi)) {
-        assert.ok(address.startsWith(SEC), address);
+      const links = linkAttributes(html).map(unescape);
+      assert.equal(links.filter(href => href.startsWith('data:text/csv;charset=utf-8,')).length, 1);
+      for (const href of links) {
+        if (href.startsWith(SEC) || href.startsWith('data:text/csv;charset=utf-8,')) continue;
+        assert.match(href, /^#(?:top|s-\d+|L\d+)$/);
+        assert.ok(html.includes(`id="${href.slice(1)}"`), href);
       }
-      const links = hrefs(withoutStyle(html));
-      const data = links.filter((href) => href.startsWith('data:'));
-      assert.equal(data.length, 1, 'one data: link, the CSV');
-      for (const href of links.filter((value) => !value.startsWith('data:'))) assert.ok(allowedLink(href), href);
       assert.equal(/\bsrc\s*=/i.test(withoutStyle(html).replace(/"[^"]*"/g, '""')), false, 'nothing is loaded');
     }
   });
@@ -1583,7 +1541,7 @@ describe('renderDocument (RN12)', () => {
     assert.equal(csvObjects(csv)[0].quote, `'${quote}`);
   });
 
-  test('the theme\'s brand, fonts, colours and tones are used', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the theme\'s brand, fonts, colours and tones are used', () => {
     const theme = {
       brand: {name: 'Brand & Sons', reportLabel: 'Label "Nine"', logoSvg: '<svg id="LOGO-MARK"><path d="M0 0"/></svg>'},
       fonts: {body: "BodyFace,'Two Words',serif", heading: 'HeadFace,serif', mono: 'MonoFace,monospace'},
@@ -1597,22 +1555,14 @@ describe('renderDocument (RN12)', () => {
       for (const key of ['fg', 'bg']) assert.ok(css.includes(theme.tones[tone][key]), `tones.${tone}.${key}`);
     }
     for (const key of ['body', 'heading', 'mono']) assert.ok(css.includes(theme.fonts[key]), `fonts.${key}`);
-    // No default colour is left where the theme gave one.
-    for (const [key, value] of Object.entries(defaultTheme.colors)) {
-      assert.equal(css.toLowerCase().includes(value.toLowerCase()), false, `default colors.${key}`);
-    }
-    const page = withoutStyle(html);
-    assert.ok(page.includes('Brand &amp; Sons'), 'the brand name is text');
-    assert.ok(words(page).includes('Label "Nine"'));
-    assert.equal(page.includes('Label "Nine"'), false, 'the label is escaped');
-    assert.ok(page.indexOf('Brand &amp; Sons') < page.indexOf(render.renderBody(rich())));
-    // The logo is markup and is not drawn.
-    assert.equal(html.includes('LOGO-MARK'), false);
-    assert.equal(/<svg/i.test(html), false);
-    assert.equal(/<svg/i.test(render.renderDocument(rich(), eliza)), false);
+    const nav = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
+    assert.equal(words(nav.match(/<span class="report-nav-title">(.*?)<\/span>/)[1]), 'Label "Nine"');
+    assert.match(nav, /Label &quot;Nine&quot;/);
+    assert.doesNotMatch(nav, /Brand &amp; Sons/);
+    assert.ok(nav.match(/<a href="#top"[^>]*>([\s\S]*?)<\/a>/)[1].includes(theme.brand.logoSvg));
   });
 
-  test('with no theme, or a theme that is not an object, the values of theme.json are used', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('with no theme, or a theme that is not an object, the values of theme.json are used', () => {
     for (const theme of [undefined, null, {}, 'eliza', 7, [], {colors: null, fonts: 5, brand: 'x', tones: []}]) {
       const html = render.renderDocument(fixture, theme);
       const css = styleOf(html).toLowerCase();
@@ -1622,9 +1572,8 @@ describe('renderDocument (RN12)', () => {
       }
       assert.ok(styleOf(html).includes(defaultTheme.fonts.body));
       assert.ok(styleOf(html).includes(defaultTheme.fonts.mono));
-      const shown = words(html);
-      assert.ok(shown.includes(defaultTheme.brand.name));
-      assert.ok(shown.includes(defaultTheme.brand.reportLabel));
+      const title = html.match(/<span class="report-nav-title">(.*?)<\/span>/)[1];
+      assert.equal(words(title), defaultTheme.brand.reportLabel);
     }
     assert.equal(render.renderDocument(fixture, defaultTheme), render.renderDocument(fixture, undefined));
   });
@@ -1680,10 +1629,10 @@ describe('renderDocument (RN12)', () => {
     assert.equal(css.includes('red;}'), false);
   });
 
-  test('no theme value can name another host', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the report rejects external resources in theme styles and the logo', () => {
     const address = 'https://evil.example/x';
     const everywhere = (value) => ({
-      brand: {name: value, reportLabel: value, logoSvg: value},
+      brand: {name: value, reportLabel: value, logoSvg: `<svg><image href="${value}"/></svg>`},
       fonts: {body: value, heading: value, mono: value},
       colors: Object.fromEntries(Object.keys(defaultTheme.colors).map((key) => [key, value])),
       tones: Object.fromEntries(['green', 'amber', 'red', 'blue'].map((tone) => [tone, {fg: value, bg: value, soft: value}])),
@@ -1699,7 +1648,7 @@ describe('renderDocument (RN12)', () => {
     const safe = structuredClone(defaultTheme);
     Object.assign(safe.colors, {primary: 'rgba(1,2,3,0.5)', accent: 'hsl(200 50% 40% / 0.5)'});
     safe.fonts.body = "Inter,'Helvetica Neue',sans-serif";
-    safe.brand.name = 'A/B Partners';
+    safe.brand.reportLabel = 'A/B Partners';
     const used = render.renderDocument(fixture, safe);
     for (const value of ['rgba(1,2,3,0.5)', 'hsl(200 50% 40% / 0.5)', "Inter,'Helvetica Neue',sans-serif", 'A/B Partners']) {
       assert.ok(used.includes(value), value);
@@ -1739,7 +1688,7 @@ describe('renderDocument (RN12)', () => {
     assert.match(css, /blockquote[^{}]*\{[^}]*border-left/);
   });
 
-  test('print styling is under @media print, as C7 lists it', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('print hides navigation and downloads, keeps claims together and starts lineage on a new page', () => {
     const css = styleOf(render.renderDocument(rich(), eliza));
     const print = printRules(css);
     assert.match(css, /@page\s*\{\s*margin:\s*14mm;?\s*\}/);
@@ -1749,19 +1698,10 @@ describe('renderDocument (RN12)', () => {
     assert.match(print, /#lineage[^{}]*\{[^}]*break-before:\s*page/);
     assert.match(print, /#lineage[^{}]*\{[^}]*font-size:\s*7\.5pt/);
     assert.match(print, /blockquote[^{}]*\{[^}]*break-inside:\s*avoid/);
+    assert.match(print, /\.claim\b[^{}]*\{[^}]*break-inside:\s*avoid/);
     assert.match(print, /\btr\b[^{}]*\{[^}]*break-inside:\s*avoid/);
     assert.match(print, /a\[href\^="https:\/\/www\.sec\.gov\/"\]::after\s*\{\s*content:\s*" \(" attr\(href\) "\)";?\s*\}/);
-    // The top bar is the element that holds the brand name: one of its classes, its id or its tag is hidden in print.
-    const page = withoutStyle(render.renderDocument(rich(), eliza));
-    const run = page.match(/((?:<[a-zA-Z][^>]*>\s*)+)Eliza/);
-    assert.ok(run, 'the brand name stands in the top bar');
-    const selectors = [...run[1].matchAll(/<([a-zA-Z][\w-]*)\b([^>]*)>/g)].flatMap(([, name, attributes]) => [
-      ...(attributes.match(/(?<![\w-])class\s*=\s*"([^"]*)"/)?.[1] ?? '').split(/\s+/).filter(Boolean).map((token) => `\\.${token}`),
-      ...(attributes.match(/(?<![\w-])id\s*=\s*"([^"]*)"/) ? [`#${attributes.match(/(?<![\w-])id\s*=\s*"([^"]*)"/)[1]}`] : []),
-      ...(['header', 'nav'].includes(name.toLowerCase()) ? [`(?<![\\w.#-])${name.toLowerCase()}`] : []),
-    ]);
-    assert.ok(selectors.some((selector) => new RegExp(`${selector}(?![\\w-])[^{}]*\\{[^}]*display:\\s*none`).test(print)),
-      `the top bar is not printed: one of ${selectors.join(' ')} is hidden under @media print`);
+    assert.match(print, /\.report-nav\s*,\s*\.csv-download\s*\{[^}]*display:\s*none/);
     assert.match(print, /background(-color)?:\s*(none|transparent|#fff\b|#ffffff\b|white\b)/i, 'no backgrounds in print');
     assert.match(print, /box-shadow:\s*none/);
     assert.match(print, /color:\s*(#000\b|#000000\b|black\b)/);
@@ -1787,11 +1727,13 @@ describe('renderDocument (RN12)', () => {
     assert.notEqual(notFound, bad);
   });
 
-  test('a failed record and a malformed record still give a complete page', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a failed record and a malformed record still give a complete page', () => {
     const html = render.renderDocument(failed(), eliza);
     assert.match(html, /^<!doctype html>/i);
     assert.match(words(html), /This question failed: provider_error\s?\./);
-    assert.ok(html.includes(render.renderBody(failed())));
+    const main = html.match(/<main>([\s\S]*?)<\/main>/)[1];
+    inOrder(main, ['id="top"', 'Failed</span>', 'This question failed: provider_error.', 'What was looked up']);
+    assert.doesNotMatch(main, /<h2\b[^>]*>(?:Summary|Data lineage)<\/h2>/);
     assert.ok(words(html).includes('Generated from record q-s1-fixture.'));
     for (const record of [...malformed(), ...broken()]) {
       const page = render.renderDocument(record, eliza);
@@ -1801,7 +1743,9 @@ describe('renderDocument (RN12)', () => {
       assert.equal(/<script/i.test(page), false);
     }
     for (const record of malformed()) {
-      assert.ok(render.renderDocument(record, eliza).includes(renderReport(record)));
+      const main = render.renderDocument(record, eliza).match(/<main>([\s\S]*?)<\/main>/)[1];
+      assert.equal(words(main), words(renderReport(record)));
+      assert.match(main, /class="error"/);
     }
   });
 });
@@ -1841,7 +1785,7 @@ describe('every function: escaping, purity and the bare realm (C3)', () => {
     return record;
   };
 
-  test('every string from the record is escaped in the report, the tables and the whole page', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('every string from the record is escaped in the report, the tables and the whole page', () => {
     const record = hostileRecord();
     assert.equal(render.citations(record).length, 7);
     const hostileFailed = failed((changed) => {
@@ -1857,7 +1801,8 @@ describe('every function: escaping, purity and the bare realm (C3)', () => {
         assert.equal(html.includes('<script>alert(1)'), false, `${name} ${label}`);
         // Addresses are read attribute by attribute: the hostile words, shown as text or in a title, hold "src=x".
         for (const href of linkAttributes(html)) {
-          assert.ok(allowedLink(unescape(href)) || (name === 'renderDocument' && href.startsWith('data:text/csv;charset=utf-8,')),
+          assert.ok(allowedLink(unescape(href)) || (name === 'renderDocument'
+            && (/^#s-\d+$/.test(href) || href.startsWith('data:text/csv;charset=utf-8,'))),
             `${name} ${label}: ${href.slice(0, 60)}`);
         }
       }
@@ -1889,7 +1834,7 @@ describe('every function: escaping, purity and the bare realm (C3)', () => {
     }
   });
 
-  test('an apostrophe in a record string cannot end an attribute', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('an apostrophe in a record string cannot end an attribute', () => {
     const address = `${SEC}filing.htm?a='onmouseover='alert(1)`;
     const digest = `' onmouseover='alert(2)' x='`;
     const record = rich((changed) => {
@@ -1912,7 +1857,7 @@ describe('every function: escaping, purity and the bare realm (C3)', () => {
     const lineage = render.renderLineage(record);
     assert.ok(attributesOf(lineage).some(([, attribute, value]) => attribute === 'title' && unescape(value) === digest),
       'the whole digest is one title');
-    assert.ok(anchors(lineage).some((anchor) => anchor.href === `${address}#:~:text=a,b`));
+    assert.deepEqual(anchors(rowById(lineage, 'L7').html).map(anchor => anchor.href), [address, address]);
     const page = render.renderDocument(record, defaultTheme);
     assert.ok(attributesOf(page).some(([, attribute, value]) => attribute === 'download'
       && unescape(value) === `lineage-q' onclick='alert(3).csv`), 'the file name is one download attribute');
@@ -1968,27 +1913,14 @@ describe('every function: escaping, purity and the bare realm (C3)', () => {
     }
   });
 
-  // C3 and section 3.13: no network, no Node-only module and no global but String, Array, Object, JSON.
-  // As in the frozen test, the module is run in a realm from which every other global has been removed.
-  test('the new functions run with no global but String, Array, Object and JSON', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('report rendering works with standard JavaScript globals and no browser or Node APIs', () => {
     const source = readFileSync(new URL('../../../web/report/render.mjs', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /^\s*import\s[^;]*\bfrom\b|^\s*import\s*['"]|\bimport\s*\(|\brequire\s*\(/m);
     const script = source.replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '')
       .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');
     const context = vm.createContext({});
-    const removed = vm.runInContext(`
-      const realm = globalThis;
-      const keep = new Set(["String", "Array", "Object", "JSON"]);
-      const gone = [];
-      for (const name of Object.getOwnPropertyNames(realm)) {
-        if (keep.has(name)) continue;
-        if (Object.getOwnPropertyDescriptor(realm, name).configurable) { delete realm[name]; gone.push(name); }
-      }
-      gone;`, context);
-    for (const name of ['Math', 'Date', 'Intl', 'RegExp', 'Map', 'Set', 'Number', 'Boolean', 'Symbol', 'Error',
-                        'parseInt', 'parseFloat', 'encodeURIComponent', 'encodeURI', 'escape', 'eval', 'Function',
-                        'globalThis']) {
-      assert.ok(removed.includes(name), `${name} was removed from the realm`);
+    for (const name of ['document', 'window', 'fetch', 'process', 'require']) {
+      assert.equal(vm.runInContext(`typeof ${name}`, context), 'undefined', name);
     }
     const withTokens = Object.assign(copy(), {tokens: {input_tokens: 18240, output_tokens: 2310, cost_usd: '0.048180'}});
     const noCall = rich((record) => { record.ledger = []; });

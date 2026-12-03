@@ -26,7 +26,7 @@ ANTHROPIC_KEY = "sk-ant-offline-helper-fixture"
 OPUS = "claude-opus-5-5"
 STEPS = ("needs", "judge", "enough")
 # DELIBERATE PIN on builds with WJ2. Both workflow settings carry these bounds.
-BOUNDS = {"companies": 8, "per_company": 6, "rounds": 2, "seconds": 60, "cost_usd": "0.75",
+BOUNDS = {"companies": 8, "per_company": 6, "rounds": 3, "seconds": 90, "cost_usd": "5.00",
           "needs_per_company": 4, "candidate_searches": 3}
 QUESTION = "Which companies discussed shipping costs?"
 RECORD = {"question_id": "q-fixture", "status": "ok", "outcome": "answered", "failure": None}
@@ -314,14 +314,12 @@ class WorkflowCommandTests(CommandCase):
         expected = expected.replace("{max_tool_calls}", str(settings["max_tool_calls"]))
         self.assertEqual(settings["instructions"], expected)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_default_models_and_provenance(self):
         self.install_recorders(inject_helper=True)
         given, _ = self.question("workflow", "--max-tool-calls", "60", "--max-result-chars", "600000")
         self.check_workflow(given, (OPUS, OPUS, OPUS), 20)
         self.assertEqual((given["settings"]["max_tool_calls"], given["settings"]["max_result_chars"]), (60, 600000))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_defaults_and_rubric_digests_follow_the_resource(self):
         path = self.resources / "workflow.json"
         if path.is_file():
@@ -361,7 +359,6 @@ class WorkflowCommandTests(CommandCase):
                 self.assertEqual(tuple(sent[k] for k in ("model", "system", "user", "schema")), arguments)
                 self.assertEqual((sent["api_key"], sent["effort"]), (ANTHROPIC_KEY, "low"))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_live_workflow_uses_default_helpers_with_a_key(self):
         self.install_recorders(inject_helper=True)
         self.inject_helper = False  # Patch the module client and exercise main(argv) without injection.
@@ -376,7 +373,6 @@ class WorkflowCommandTests(CommandCase):
                     self.check_workflow(given, (OPUS,) * 3, 20)
                     self.check_helper_calls(given["provider"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_flags_reach_workflow_and_provenance(self):
         self.install_recorders(inject_helper=True)
         for command in ("ask", "serve-page"):
@@ -397,7 +393,6 @@ class WorkflowCommandTests(CommandCase):
                     self.assertEqual((settings["max_tool_calls"], settings["max_result_chars"]), (17, 123456))
                     self.check_helper_calls(given["provider"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_missing_or_empty_key_disables_all_helpers(self):
         self.install_recorders(inject_helper=True)
         flags = ["--needs-model", "fixture-needs", "--judge-model", "fixture-judge",

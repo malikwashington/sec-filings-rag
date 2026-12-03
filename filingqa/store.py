@@ -8,7 +8,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
@@ -22,16 +22,7 @@ import page_truth
 
 
 def use_root(root: Path) -> None:
-    catalog = root / "data" / "catalog.sqlite"
-    if not catalog.is_file():
-        raise ValueError(f"no catalog under {root}")
-
-    audit = root / "audit"
-    check_extraction.ROOT = root
-    check_extraction.CATALOG = catalog
-    check_extraction.AUDIT = audit / "check_extraction"
-    check_extraction.PINS = audit / "page_readings.jsonl"
-    check_extraction.PIN_LOG = audit / "pins.jsonl"
+    check_extraction.use_root(root)
 
 
 def select_accessions(tickers: Sequence[str] | None = None) -> list[str]:
@@ -215,18 +206,23 @@ def insert_extraction(db, accession: str, extraction: dict) -> None:
 
 def derive_facts(db, accession: str) -> None:
     groups = {}
-    for ordinal, name, members, numerator, denominator, start, end, label, value in db.execute(
+    for ordinal, name, members, numerator, denominator, start, end, label, value, place, printed in db.execute(
         """SELECT f.ordinal, f.name, CAST(f.members AS TEXT),
                   CAST(u.numerator AS TEXT), CAST(u.denominator AS TEXT),
-                  f.period_start, f.period_end, u.label, f.value
+                  f.period_start, f.period_end, u.label, f.value,
+                  CASE WHEN f.row IS NOT NULL THEN 'table'
+                       WHEN f.block IS NOT NULL THEN 'prose' END,
+                  c.text
            FROM figure AS f JOIN unit AS u USING (accession, unit_id)
+           LEFT JOIN cell AS c ON c.accession = f.accession AND c.block = f.block
+                              AND c.row = f.row AND c.position = f.position
            WHERE f.accession = ? AND f.value IS NOT NULL AND f.period_end IS NOT NULL
              AND u.conflict = 0
            ORDER BY f.ordinal""",
         (accession,),
     ):
         key = (name, members, numerator, denominator, start, end)
-        groups.setdefault(key, []).append((ordinal, label, value))
+        groups.setdefault(key, []).append((ordinal, label, value, place, printed))
 
     for (name, members, numerator, denominator, start, end), figures in groups.items():
         identity = [
@@ -245,9 +241,14 @@ def derive_facts(db, accession: str) -> None:
             else:
                 span = "other"
 
-        _, label, value = figures[0]
+        _, label, value, _, _ = figures[0]
         first_value = Decimal(value)
-        conflict = any(Decimal(other_value) != first_value for _, _, other_value in figures[1:])
+        conflict = any(Decimal(other_value) != first_value for _, _, other_value, _, _ in figures[1:])
+        if conflict:
+            settled = _table_value_with_rounded_prose(figures)
+            if settled is not None:
+                label, value = settled
+                conflict = False
         db.execute(
             """INSERT INTO fact (fact_id, accession, name, numerator, denominator, unit_label,
                                  period_start, period_end, span, members, value, conflict)
@@ -257,8 +258,65 @@ def derive_facts(db, accession: str) -> None:
         )
         db.executemany(
             "INSERT INTO fact_figure (fact_id, ordinal) VALUES (?, ?)",
-            ((fact_id, ordinal) for ordinal, _, _ in figures),
+            ((fact_id, ordinal) for ordinal, _, _, _, _ in figures),
         )
+
+
+def _printed_exponent(value: str, text: str | None) -> int:
+    """The exponent of the last digit a table cell prints, in the fact's units.
+
+    "2,089" holding 2089000 prints to the thousand: 3. When the cell text is
+    not just the number (or is missing), the value is taken as printed in
+    full, so no rounding is assumed.
+    """
+    whole = Decimal(value)
+    number = (text or "").strip().replace(",", "").replace("$", "").strip()
+    if number.startswith("(") and number.endswith(")"):
+        number = number[1:-1].strip()
+    try:
+        printed = Decimal(number)
+    except InvalidOperation:
+        printed = None
+    if printed is not None and printed.is_finite():
+        sign, digits, exponent = printed.as_tuple()
+        for shift in (0, 3, 6, 9):
+            # Shifting the exponent avoids rounding through the decimal context.
+            if Decimal((0, digits, exponent + shift)) == abs(whole):
+                return exponent + shift
+    return whole.as_tuple().exponent
+
+
+def _table_value_with_rounded_prose(figures):
+    """The (label, value) of a fact whose figures disagree only by rounding.
+
+    A statement prints "2,104" while the text says "$2.1 billion", or prints
+    "2,089" (thousands) while the text says 2,089,231: each pair is tagged as
+    one fact. Every table figure must give the same value, and every other
+    figure must be visible prose that agrees with it once the more precise of
+    the two is rounded to the other's precision: the prose's last non-zero
+    digit, or the last digit the table cell prints. The fact keeps the table
+    value. Anything else, including two table figures that differ, is a real
+    conflict and gives None.
+    """
+    table = [(label, value, printed) for _, label, value, place, printed in figures if place == "table"]
+    if not table or any(Decimal(value) != Decimal(table[0][1]) for _, value, _ in table):
+        return None
+    exact = Decimal(table[0][1])
+    table_precision = min(_printed_exponent(value, printed) for _, value, printed in table)
+    for _, _, value, place, _ in figures:
+        if place == "table":
+            continue
+        if place != "prose":
+            return None
+        other = Decimal(value)
+        if other == exact:
+            continue
+        precision = other.normalize().as_tuple().exponent
+        # The coarser figure must be the finer one rounded: within half a unit of its last digit.
+        coarser = max(precision, table_precision)
+        if precision == table_precision or 2 * abs(exact - other) > Decimal(1).scaleb(coarser):
+            return None
+    return table[0][:2]
 
 
 def rebuild(db: sqlite3.Connection, accession: str) -> dict:
@@ -442,9 +500,10 @@ def load(
     with closing(open_store(check_extraction.CATALOG)) as catalog:
         for accession in accessions:
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
-            page_sha256 = hashlib.sha256(page).hexdigest()
-            if page_sha256 != pins[accession]["page_sha256"]:
+            # The pin holds the canonical digest; the store keeps the file's own.
+            if check_extraction.page_digest(page) != pins[accession]["page_sha256"]:
                 raise LoadRefused("page_changed")
+            page_sha256 = hashlib.sha256(page).hexdigest()
 
             for unit_id, unit in read_units(page).items():
                 numerator = [[measure.namespace, measure.local] for measure in unit.numerator]

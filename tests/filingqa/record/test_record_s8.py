@@ -98,27 +98,31 @@ class RecordKeysTests(unittest.TestCase):
         self.assertIn(param.kind, (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY))
         self.assertIsNone(param.default)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
-    def test_27_keys_and_previous_values(self):
+    def test_31_keys_and_previous_values(self):
         response = s4.provider_response(EMPTY_REPLY, [])
         response["usage"] = {"input_tokens": 41, "output_tokens": 7}
         built = build(response)
-        self.assertEqual(len(built), 27)
+        self.assertEqual(len(built), 31)
         keys = list(built)
-        self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 3], ["resolution", "workflow"])
+        self.assertEqual(keys[keys.index("scope") + 1:keys.index("scope") + 5],
+                         ["scope_requested", "scope_note", "resolution", "workflow"])
         self.assertEqual(built, {
             "record_version": 1, "question_id": s4.QUESTION_ID, "submission_id": "submission-s4",
             "question": "What did the companies report?", "created": "2026-11-30T19:00:00Z",
             "status": "ok", "failure": None, "outcome": "not_found",
-            "scope": {"tickers": ["NVDA", "AMD"], "forms": ["10-K"]}, "resolution": None, "workflow": None,
+            "scope": {"tickers": ["NVDA", "AMD"], "forms": ["10-K"]}, "scope_requested": None,
+            "scope_note": None, "resolution": None, "workflow": None,
             "instructions_version": "s4-1", "model": "stand-in",
             "settings": {"max_tool_calls": 8, "max_result_chars": 24000}, "key_sha256": "0" * 64,
             "store_sha256": None, "provider_calls": 1, "seconds": 0.0, "tokens": response["usage"],
             "cost": {
                 "answer": {"provider": "openai", "model": "stand-in", "calls": 1, "cost_usd": None},
                 "helpers": {"provider": "anthropic", "models": [], "calls": 0, "cost_usd": "0", "by_step": {}},
+                "embeddings": {"provider": "voyage", "model": "voyage-4-large", "calls": 0, "tokens": 0, "cost_usd": "0"},
                 "total_usd": None, "mismatch": None,
+                "total_excludes": [],
             },
+            "key_figures": None, "not_searched": [],
             "ledger": [], "reply": EMPTY_REPLY, "sections": [], "rejected": [], "not_found": [],
             "unavailable": [], "provenance": {"v": 1, "setup": {"fingerprint": None, "parts": {},
                 "errors": {"setup": "not given to build_record"}}, "sources": []},
@@ -189,7 +193,6 @@ class QuotationTests(s4.ComputedCase):
             ("select_evidence", handles, True),
         ])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_filing_supplies_company_and_the_quote_keeps_all_other_fields(self):
         accession = "0000002488-26-000001"
         later = s4.nvidia(["A turbine exhibit is attached."], accession=accession)
@@ -210,7 +213,7 @@ class QuotationTests(s4.ComputedCase):
                 self.assertEqual(rendered, {"kind": "text", "company": ticker, "quote": quote,
                                            "context": context, "accession": source, "filed": s4.FILED,
                                            "sec_url": url, "block": block, "start": start, "end": end,
-                                           "link": url + "#:~:text=" + quote})
+                                           "link": url})  # RD22: the first word is dropped (it may be cut mid-word), so a one-word quote gets no fragment
                 self.assertEqual(len(statements), 1, "RD16 reads the ticker in the quotation query")
 
 

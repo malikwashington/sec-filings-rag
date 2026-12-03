@@ -315,24 +315,32 @@ function legacyRecord() {
   return record;
 }
 
-const withoutWorkflowToday = "<article class=\"report\"><header><h1>What was NVIDIA&#39;s revenue in its latest fiscal year, and what does NVIDIA say about export controls?</h1><span class=\"badge amber\">Partly answered</span><p>Companies: KEY · Filings: 10-K · Asked: 2026-11-30T19:00:00Z · Model: stand-in · Instructions: s1-1</p></header><section id=\"lineage\"><h2>Data lineage</h2></section><section><h2>What was looked up</h2><ol></ol></section></article>";
-const withEmptyWorkflowToday = "<article class=\"report\"><header><h1>What was NVIDIA&#39;s revenue in its latest fiscal year, and what does NVIDIA say about export controls?</h1><span class=\"badge amber\">Partly answered</span><p>Companies: KEY · Filings: 10-K · Asked: 2026-11-30T19:00:00Z · Model: stand-in · Instructions: s1-1</p></header><section><h2>KEY · 0 passages gathered, 0 judged relevant</h2><p>Nothing in the filings searched answered this.</p></section><section id=\"lineage\"><h2>Data lineage</h2></section><section><h2>What was looked up</h2><ol></ol></section></article>";
-
 describe('RN41 legacy compatibility', () => {
-  test('DELIBERATE PIN absent, null, empty-rounds, and pre-enough records remain byte-identical to today', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('legacy records show available round counts and omit verdicts and stop reasons', () => {
     const absent = legacyRecord();
     delete absent.workflow;
     const nullWorkflow = legacyRecord();
     nullWorkflow.workflow = null;
-    assert.equal(renderBody(absent), withoutWorkflowToday);
-    assert.equal(renderBody(nullWorkflow), withoutWorkflowToday);
-
     const empty = legacyRecord();
     empty.workflow.stopped = 'nothing_new';
-    const old = legacyRecord();
-    old.workflow.stopped = 'nothing_new';
-    old.workflow.rounds = [{ n: 1, actions: [], judged: [] }];
-    assert.equal(renderBody(empty), withEmptyWorkflowToday);
-    assert.equal(renderBody(old), withEmptyWorkflowToday);
+    const preEnough = structuredClone(empty);
+    preEnough.workflow.rounds = [{ n: 1, actions: [], judged: [] }];
+
+    for (const [record, count] of [[absent, null], [nullWorkflow, null], [empty, 0], [preEnough, 1]]) {
+      const html = renderBody(record);
+      const details = html.match(/<table class="details">([\s\S]*?)<\/table>/)?.[1];
+      assert.ok(details, 'report details table');
+      assert.match(details, /<th scope="row">Companies<\/th><td>KEY<\/td>/);
+      assert.doesNotMatch(html, /workflow-rounds|workflow-stopped/);
+
+      if (count === null) {
+        assert.doesNotMatch(details, /Search rounds/);
+        assert.doesNotMatch(html, /<h2>KEY<\/h2>|class="passage-count"/);
+      } else {
+        assert.ok(details.includes(`<th scope="row">Search rounds</th><td>${count} of 2</td>`));
+        assert.ok(html.includes('<section><h2>KEY</h2><p class="passage-count">0 passages gathered, 0 judged relevant</p>'
+          + '<p>Nothing in the filings searched answered this.</p></section>'));
+      }
+    }
   });
 });

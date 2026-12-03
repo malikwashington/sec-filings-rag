@@ -1,18 +1,30 @@
-"""Download every document of every catalogued filing and keep the raw bytes.
+"""Download catalogued filings from the SEC and keep the raw bytes.
 
 For each filing: read its index page, record one `documents` row per file,
 then save each wanted file gzip-compressed under data/raw/filings/ with its
-SHA-256. Text extraction is a separate step (extract_text.py) so a parser
-change never needs another download.
+SHA-256. Extraction is a separate step, so a parser change never needs
+another download.
 
-Wanted: the main document and every exhibit numbered EX-1 to EX-99.
-Skipped: images, and the XBRL data files (EX-101, EX-104, XML, Excel, zip).
-Those repeat the figures already tagged inside the main document.
+By default only what the store is built from is downloaded: 10-K and 10-Q
+filings (amendments keep their base form in the catalog, so they are
+included) and, of each, the HTML main document. That is the page
+extract_filing.py and check_extraction.py read. The index page is always
+kept, and every file it lists is recorded, so a later run with wider options
+fetches the rest without reading the index again.
+
+--forms all --all-documents restores the original download: every
+catalogued form, and the main document plus every exhibit numbered EX-1 to
+EX-99. Images and the XBRL data files (EX-101, EX-104, XML, Excel, zip) are
+never fetched; they repeat the figures tagged inside the main document.
+
+--limit N takes the N newest filings still to do (by filing date); with
+--catalog-order it takes them in the original order instead.
 
 SEC's archive host refuses requests without a declared contact. Set
-SEC_CONTACT (an email address) in the environment or in .env.
+SEC_CONTACT (an email address) in the environment or in the repository's .env.
 
-Usage: python3 scripts/fetch_filings.py [--limit N] [--tickers AAPL,NVDA]
+Usage: python3 scripts/fetch_filings.py [--root DIR] [--tickers AAPL,NVDA]
+           [--forms 10-K,10-Q | --forms all] [--all-documents] [--limit N] [--catalog-order]
 """
 from __future__ import annotations
 
@@ -28,11 +40,10 @@ import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DB = ROOT / "data" / "catalog.sqlite"
-RAW = ROOT / "data" / "raw" / "filings"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -53,6 +64,12 @@ CREATE TABLE IF NOT EXISTS documents (
 """
 
 SKIPPED_TYPES = ("EX-101", "EX-104", "GRAPHIC", "XML", "EXCEL", "ZIP", "JSON")
+DEFAULT_FORMS = "10-K,10-Q"
+# The documents a run fetches. MAIN_PAGE is the rule extract_filing.py and
+# check_extraction.py select pages by; a main document filed as PDF is not
+# read by them, so it is not fetched by default.
+WANTED = "d.wanted = 1"
+MAIN_PAGE = "d.wanted = 1 AND d.is_main = 1 AND lower(d.filename) LIKE '%.htm%'"
 REQUESTS_PER_SECOND = 7   # SEC's stated limit is 10
 WORKERS = 6
 BATCH = 150
@@ -67,6 +84,7 @@ ORDER BY
   CASE f.form WHEN '10-K' THEN 0 WHEN '10-Q' THEN 0 WHEN '8-K' THEN 2 ELSE 1 END,
   c.tickers, f.period_of_report
 """
+NEWEST = "ORDER BY f.filing_date DESC, f.accession DESC"
 
 
 class RateLimiter:
@@ -135,12 +153,12 @@ def parse_index(page: str, form: str) -> list[tuple]:
     return docs
 
 
-def fetch_index(row: tuple) -> tuple:
+def fetch_index(raw: Path, row: tuple) -> tuple:
     accession, cik, form = row
     base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}"
     try:
         page = get(f"{base}/{accession}-index.htm")
-        folder = RAW / str(cik) / accession
+        folder = raw / str(cik) / accession
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "index.htm.gz").write_bytes(gzip.compress(page))
         return accession, parse_index(page.decode("utf-8", "replace"), form), None
@@ -148,45 +166,82 @@ def fetch_index(row: tuple) -> tuple:
         return accession, [], str(e)
 
 
-def fetch_document(row: tuple) -> tuple:
+def fetch_document(root: Path, row: tuple) -> tuple:
     accession, cik, filename = row
     url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accession.replace('-', '')}/{filename}"
     try:
         data = get(url)
-        path = RAW / str(cik) / accession / (filename + ".gz")
+        path = root / "data" / "raw" / "filings" / str(cik) / accession / (filename + ".gz")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(gzip.compress(data))
-        return accession, filename, str(path.relative_to(ROOT)), hashlib.sha256(data).hexdigest(), None
+        return accession, filename, str(path.relative_to(root)), hashlib.sha256(data).hexdigest(), None
     except Exception as e:  # noqa: BLE001
         return accession, filename, None, None, str(e)
 
 
-def main() -> int:
-    global USER_AGENT
-    ap = argparse.ArgumentParser()
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="Download catalogued SEC filings.")
+    ap.add_argument("--root", type=Path, default=ROOT,
+                    help="folder holding data/catalog.sqlite; raw files go to its data/raw/filings (default: the repository)")
     ap.add_argument("--tickers", default="", help="comma-separated")
-    ap.add_argument("--limit", type=int, default=0, help="stop after N filings")
-    args = ap.parse_args()
-    USER_AGENT = f"eliza-corpus-research {contact()}"
+    ap.add_argument("--forms", default=DEFAULT_FORMS,
+                    help=f"comma-separated catalog forms, or 'all' (default: {DEFAULT_FORMS}; amendments are included)")
+    ap.add_argument("--all-documents", dest="main_only", action="store_false",
+                    help="also fetch the exhibits and non-HTML main documents (default: the HTML main document only)")
+    ap.add_argument("--limit", type=int, default=0, help="stop after N filings, newest first")
+    ap.add_argument("--catalog-order", dest="newest_first", action="store_false",
+                    help="with --limit, take filings in the original order (priority companies, then oldest first)")
+    return ap.parse_args(argv)
 
-    db = sqlite3.connect(DB, timeout=60)
+
+def selection(args: argparse.Namespace) -> tuple[str, str, list]:
+    """The document rule, and the filing conditions and their parameters, for a run."""
+    where, params = "", []
+    if args.tickers:
+        wanted = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
+        where += " AND (" + " OR ".join("',' || c.tickers || ',' LIKE ?" for _ in wanted) + ")"
+        params += [f"%,{t},%" for t in wanted]
+    forms = [f.strip().upper() for f in args.forms.split(",") if f.strip()]
+    if forms != ["ALL"]:
+        if not forms or "ALL" in forms:
+            raise SystemExit("--forms takes a comma-separated list of forms, or 'all' alone")
+        where += f" AND f.form IN ({','.join('?' * len(forms))})"
+        params += forms
+    return (MAIN_PAGE if args.main_only else WANTED), where, params
+
+
+def filings_to_do(db: sqlite3.Connection, args: argparse.Namespace) -> list[tuple]:
+    """(accession, cik, form) of each selected filing still to do, in the order a run takes them.
+
+    A filing is done when its index is read and none of the documents this
+    run fetches is still pending.
+    """
+    documents, where, params = selection(args)
+    order = NEWEST if args.newest_first else ORDER
+    todo = db.execute(
+        "SELECT f.accession, f.cik, f.form FROM filings f JOIN company_classes c USING (cik) "
+        "WHERE (f.index_status != 'fetched' OR EXISTS (SELECT 1 FROM documents d WHERE "
+        f"d.accession = f.accession AND {documents} AND d.status = 'pending')) {where} {order}",
+        params).fetchall()
+    return todo[: args.limit] if args.limit else todo
+
+
+def main(argv: list[str] | None = None) -> int:
+    global USER_AGENT
+    args = parse_args(argv)
+    root = args.root.resolve()
+    catalog = root / "data" / "catalog.sqlite"
+    if not catalog.is_file():
+        sys.exit(f"no catalog at {catalog}; run build_catalog.py first")
+    USER_AGENT = f"eliza-corpus-research {contact()}"
+    documents, _, _ = selection(args)
+
+    db = sqlite3.connect(catalog, timeout=60)
     db.executescript(SCHEMA)
     if "index_status" not in [r[1] for r in db.execute("PRAGMA table_info(filings)")]:
         db.execute("ALTER TABLE filings ADD COLUMN index_status TEXT NOT NULL DEFAULT 'pending'")
 
-    where, params = "", []
-    if args.tickers:
-        wanted = [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
-        where = "AND (" + " OR ".join("',' || c.tickers || ',' LIKE ?" for _ in wanted) + ")"
-        params = [f"%,{t},%" for t in wanted]
-    # A filing is done when its index is read and no wanted document is still pending.
-    todo = db.execute(
-        "SELECT f.accession, f.cik, f.form FROM filings f JOIN company_classes c USING (cik) "
-        "WHERE (f.index_status != 'fetched' OR EXISTS (SELECT 1 FROM documents d WHERE "
-        f"d.accession = f.accession AND d.wanted = 1 AND d.status = 'pending')) {where} {ORDER}",
-        params).fetchall()
-    if args.limit:
-        todo = todo[: args.limit]
+    todo = filings_to_do(db, args)
     print(f"{len(todo)} filings to process", flush=True)
 
     done = failed = 0
@@ -196,7 +251,7 @@ def main() -> int:
             cik_of = {acc: cik for acc, cik, _ in batch}
             need_index = [r for r in batch if db.execute(
                 "SELECT index_status FROM filings WHERE accession=?", (r[0],)).fetchone()[0] != "fetched"]
-            for accession, docs, error in pool.map(fetch_index, need_index):
+            for accession, docs, error in pool.map(partial(fetch_index, root / "data" / "raw" / "filings"), need_index):
                 if error:
                     failed += 1
                     print(f"INDEX FAILED {accession}: {error}", file=sys.stderr, flush=True)
@@ -211,10 +266,10 @@ def main() -> int:
 
             marks = ",".join("?" * len(batch))
             pending = db.execute(
-                f"SELECT accession, filename FROM documents WHERE wanted=1 AND status='pending' "
+                f"SELECT accession, filename FROM documents d WHERE {documents} AND status='pending' "
                 f"AND accession IN ({marks})", [r[0] for r in batch]).fetchall()
             jobs = [(acc, cik_of[acc], name) for acc, name in pending]
-            for accession, filename, raw_path, digest, error in pool.map(fetch_document, jobs):
+            for accession, filename, raw_path, digest, error in pool.map(partial(fetch_document, root), jobs):
                 if error:
                     failed += 1
                     print(f"FAILED {accession} {filename}: {error}", file=sys.stderr, flush=True)
@@ -225,6 +280,7 @@ def main() -> int:
             done += len(batch)
             print(f"{done}/{len(todo)} filings, {failed} failures", flush=True)
 
+    db.close()
     return 1 if failed else 0
 
 

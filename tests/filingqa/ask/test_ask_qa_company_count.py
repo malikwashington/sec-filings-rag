@@ -91,10 +91,10 @@ class AskCompanyCountTests(unittest.TestCase):
     def test_three_scoped_override_two_resolved(self):
         self.compare(PAIR, TICKERS, resolved=TICKERS[:2], keep=True)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_two_scoped_override_three_resolved(self):
-        """DELIBERATE PIN. The smaller explicit scope keeps the comparison partial."""
-        self.compare(COMPARE, TICKERS[:2], resolved=TICKERS, keep=False)
+        """DELIBERATE PIN. The named companies join the scope, so three are in scope and the
+        three-way comparison is kept."""
+        self.compare(COMPARE, TICKERS[:2], resolved=TICKERS, keep=True)
 
     def test_no_companies(self):
         """DELIBERATE PIN. An unnamed comparison rejects the number and keeps its neighbour."""

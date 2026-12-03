@@ -48,17 +48,23 @@ class NoSearchTests(unittest.TestCase):
         self.assertIn("usage", response)
         self.assertIsNone(response["usage"])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_all_needs_dropped_without_budget(self):
+        # The model's need names MSFT, who is out of scope, so it is dropped. The key figures
+        # that every in-scope company gets (standard needs) remain, so fact lookups for AAPL
+        # run and no search_text does.
         response = self.gather([scripted.need(company="MSFT")])
-        self.assertEqual(response["workflow"]["needs"]["items"], [])
+        items = response["workflow"]["needs"]["items"]
         self.assertTrue(response["workflow"]["needs"]["dropped"])
+        self.assertEqual([need["metric"] for need in items], list(retrieve_first.KEY_METRICS))
+        self.assertTrue(all(need["standard"] is True and need["company"] == "each" for need in items))
+        self.assertEqual(self.calls, ["get_facts"] * len(retrieve_first.KEY_METRICS))
         self.assertEqual(response["workflow"]["rounds"][0]["enough"]["verdict"], "cannot_answer")
-        self.assert_no_search(response, {})
+        self.assertNotEqual(response["workflow"]["stopped"], "no_search")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_empty_gather_reports_only_the_two_budget_limits(self):
-        limits = {"max_tool_calls": 13, "max_result_chars": 505123}
+        # With no model need, the key-figure lookups are still planned; this budget cannot
+        # admit even one, so nothing is dispatched.
+        limits = {"max_tool_calls": 1, "max_result_chars": 505123}
         response = self.gather([], budget={**limits, "per_call": 31415})
         self.assert_no_search(response, limits)
 

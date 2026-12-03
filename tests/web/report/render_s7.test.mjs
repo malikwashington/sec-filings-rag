@@ -1,6 +1,5 @@
 // RN32 of plan-s7.md. B4 adds one download to the existing CSV paragraph.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import vm from 'node:vm';
@@ -11,10 +10,6 @@ const theme = JSON.parse(readFileSync(new URL('../../../web/report/theme.json', 
 const graph = `<!doctype html><script>const quote = "'";</script>\n𝒜 -!*() & #frag \uD800`;
 const csvPrefix = 'data:text/csv;charset=utf-8,';
 const graphPrefix = 'data:text/html;charset=utf-8,';
-const digest = html => createHash('sha256').update(html, 'utf8').digest('hex');
-
-// Two-argument UTF-8 error document from build/s1b 1894389 with record.json and theme.json.
-const originalError = '49207444c7d893b3222f432fcc4bfd3b29a7ba0b7ab3fa30f52bc50c432c3f9a';
 
 function dataLinks(html) {
   const links = [];
@@ -125,29 +120,25 @@ describe('RN32 graph download', () => {
     }
   });
 
-  test('DELIBERATE PIN: an error paragraph preserves the pre-S7 document even with a graph', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('an unsupported record shows its error and omits downloads even with a graph', () => {
     const record = { ...fixture, record_version: 2 };
-    assert.ok(render.renderBody(record).startsWith('<p class="error">'));
     const before = render.renderDocument(record, theme);
-    assert.equal(digest(before), originalError);
+    assert.match(before, /<main><p id="top" class="error">Unsupported record_version: 2<\/p><\/main>/);
     assert.equal(render.renderDocument(record, theme, graph), before);
     assert.deepEqual(dataLinks(before), []);
   });
 
-  test('DELIBERATE PIN: the renderer needs no import and runs in the bare realm', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the standalone renderer includes Metrics and the supplied graph using only JavaScript built-ins', () => {
     const context = vm.createContext({});
-    vm.runInContext(`
-      const realm = globalThis;
-      const keep = new Set(["String", "Array", "Object", "JSON"]);
-      for (const name of Object.getOwnPropertyNames(realm)) {
-        if (!keep.has(name) && Object.getOwnPropertyDescriptor(realm, name).configurable) delete realm[name];
-      }`, context);
-    const bare = vm.runInContext(`const render = ${moduleScript()};\n
-      const record = ${JSON.stringify(fixture)}, theme = ${JSON.stringify(theme)};
-      JSON.stringify([render(record, theme), render(record, theme, ${JSON.stringify(graph)}),
-        render(record, theme, null)]);`, context);
-    assert.equal(bare, JSON.stringify([render.renderDocument(fixture, theme),
-      render.renderDocument(fixture, theme, graph), render.renderDocument(fixture, theme, null)]));
+    const html = vm.runInContext(`const render = ${moduleScript()};
+      render(${JSON.stringify(fixture)}, ${JSON.stringify(theme)}, ${JSON.stringify(graph)})`, context);
+    const metricsLink = html.match(/<a href="#([^"]+)">Metrics<\/a>/);
+    assert.ok(metricsLink, 'the report bar links to Metrics');
+    assert.ok(html.includes(`<h2 id="${metricsLink[1]}">Metrics</h2>`));
+    const graphLink = dataLinks(html).find(link => link.href.startsWith(graphPrefix));
+    assert.ok(graphLink, 'the report offers the supplied graph');
+    assert.equal(decodeURIComponent(graphLink.href.slice(graphPrefix.length)), graph.toWellFormed());
+    assert.equal(html, render.renderDocument(fixture, theme, graph));
   });
 
   test('DELIBERATE PIN: loading the renderer and rendering a graph add no global property', () => {

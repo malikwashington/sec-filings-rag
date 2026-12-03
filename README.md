@@ -31,7 +31,7 @@ mkdir -p $D/root/data $D/root/pages $D/root/audit
 cp tests/fixtures/s1/catalog.sqlite $D/root/data/
 cp tests/fixtures/s1/pages/*.htm.gz $D/root/pages/
 cp tests/fixtures/s1/page_readings.jsonl tests/fixtures/s1/pins.jsonl $D/root/audit/
-cp -R tests/fixtures/s1/check_extraction $D/root/audit/
+cp -R tests/fixtures/s1/check_extraction $D/root/data/
 .venv/bin/python -m filingqa load --root $D/root --extractions tests/fixtures/s1/extractions --all --out $D/nvda.sqlite
 .venv/bin/python -m filingqa search --store $D/nvda.sqlite --tickers NVDA --query "data center demand" --k 3 --text
 cat > $D/script.json <<'JSON'
@@ -55,18 +55,45 @@ sleep 3
 
 What you should see:
 
-- `load` prints a JSON report that includes the store's SHA-256: 2 filings, 519 passages, 2,142 facts and 16 conflicts. It refuses any folder without a passing checker run in `audit/`, so the pins and the run log are copied first.
+- `load` prints a JSON report that includes the store's SHA-256: 2 filings, 519 passages, 2,142 facts and no conflicts. It refuses any folder without a passing checker run in `data/check_extraction/` against the pins in `audit/`, so the pins and the run log are copied first.
 - `search` prints three passages from the fiscal 2025 10-K, each with its handle (`S-<accession>/<block>@<start>-<end>`).
 - `ask` prints `{"outcome":"partial",...,"status":"ok"}`. The third claim typed "216 billion dollars", so the check rejected it. The first claim shows revenue of 215,938 million USD, taken from the store with its printed label and location.
 - http://127.0.0.1:8792/ shows the report: the question, the kept claims, "Figures cited", and "Filings cited" with sec.gov links. It also shows the data lineage table and buttons to download the report, the lineage CSV and the lineage graph. On this small store the lineage section says the filings cannot be checked by digest, because the fixture has no source-digest file.
 
 When you are done, stop the two background servers and remove `$D`.
 
+## Rebuild from SEC filings
+
+The whole corpus is 4,507 filings of 228 companies, filed from 2022 on. It takes up an SQLite store of 13 GB and a vector index of 1.9 GB. **Neither file is distributed with this repository.** One command builds both from the SEC's own filings. The company list and filing window are committed in `corpus/companies.json`, and the check compares every extraction with the readings pinned in `audit/page_readings.jsonl`.
+
+Copy `.env.example` to `.env` and fill it in. A rebuild needs `SEC_CONTACT`, the email address every SEC request declares, and `VOYAGE_API_KEY` for the index. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `FILINGQA_TOKEN` are for asking questions afterwards. Then, from the repository root:
+
+```sh
+set -a; . ./.env; set +a
+.venv/bin/python scripts/rebuild.py --root DIR
+```
+
+`DIR` is a new folder; everything the build makes goes under it. The command runs nine steps in order (catalog, fetch, extract, check, load, index, digests, companies, labels) and prints each step's command before running it. `--dry-run` prints the commands and writes nothing.
+
+To build part of the corpus, name the companies:
+
+```sh
+.venv/bin/python scripts/rebuild.py --root DIR --tickers AAPL
+```
+
+`--tickers` takes the named companies from `corpus/companies.json`, with every ticker they have, and checks them against the committed pins as a part of the corpus.
+
+The index step is the only paid one. Before it, the command prints an estimate: passages, characters, tokens and dollars at the Voyage price in `filingqa/resources/prices.json`. For the whole corpus the estimate is 919,557 passages, about 243 million tokens and about $29. Treat $29 as an upper estimate: the estimate assumes 4 characters a token (`CHARACTERS_PER_TOKEN` in `filingqa/index.py`), while voyage-4-large measures about 4.7 on this corpus, which puts the real cost nearer $25. It embeds only with `--index`, or when you answer y at the prompt. Otherwise the index step is skipped, the later steps still run, and you can run the same command again with `--index` later.
+
+If a step fails, the command stops, names the step and its command, and exits with that step's code. Fix the cause and run the same command again: steps whose output is already complete are skipped. `--from-step STEP` runs `STEP` and every step after it again, complete or not.
+
+The whole corpus needs about 22 GB of disk: the store 13 GB, the extractions 5.6 GB, the index 1.9 GB, the 4,507 fetched main pages 0.9 GB (gzip-compressed) and the catalog with the SEC submissions files 0.3 GB. These are the sizes of the live build. An earlier estimate of 22.5 GB counted 1.9 GB of raw files that included exhibits, which the fetch no longer takes by default. Once the build is done, `DIR/data/extractions/` can be deleted; running the command again would then extract again. The load took 69 minutes and the embedding about 2.4 hours.
+
+[scripts/README.md](scripts/README.md) has each step's command, its options and its exit codes, and the label check's baseline.
+
 ## Run it on the whole corpus
 
-The whole corpus is 4,507 filings of 228 companies, filed from 2022 on. It takes up an SQLite store of 13 GB and a vector index of 1.9 GB. **Neither file is distributed with this repository.** [scripts/README.md](scripts/README.md) lists the steps that built them. The load took 69 minutes and the embedding about 2.4 hours. Rebuilding the same corpus also needs a filing catalog that is not in the repository.
-
-If you have both files, put the keys in `.env`: `OPENAI_API_KEY` for the answer, `VOYAGE_API_KEY` for query embeddings and `ANTHROPIC_API_KEY` for the helper model. Then start the tool server:
+A rebuild leaves the store at `DIR/store.sqlite` and the index at `DIR/index.idx`; use them for `STORE.sqlite` and `INDEX.idx` below. The keys in `.env` are `OPENAI_API_KEY` for the answer, `VOYAGE_API_KEY` for query embeddings and `ANTHROPIC_API_KEY` for the helper model. Then start the tool server:
 
 ```sh
 set -a; . ./.env; set +a
@@ -141,7 +168,7 @@ The architecture document covers each of these with its alternative. In short:
 - The loop that gathers evidence runs in code, not inside the provider. Its bounds are fixed: 3 rounds (a question may ask for 1 to 5: `filingqa ask --rounds N`, or `rounds` in the page's `/api/ask` request), 8 companies, $5.00 of helper spend and 90 seconds a question. If gathering made no search and no facts call at all, no answer is asked for and the record says so (stop `no_search`).
 - Citations are checked against the ledger of what the tool server served for this question, not against what exists in the store.
 - Computed figures (EBITDA, margins, growth, free cash flow) are defined in `filingqa/resources/metrics.json` and calculated by code. The model has no calculator tool.
-- If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". An audit of every annual report in the store found 301 of 12,080 annual figures withheld this way. A sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone. The audit ran before the two label fixes under Known limits and has not been run again.
+- If a tagged figure's printed row label does not mean the metric, the figure is withheld, and the report gives the reason under "Not available, and why". Over every annual report in the store, the label check withholds 291 of 12,096 annual figures this way on the 12 metrics first audited, and 299 of 13,139 with `pretax_income` (`scripts/metric_check.py labels`, run on 2026-12-02). That is 10 fewer withheld than in the first audit, from the two label fixes under Known limits, and 16 more annual figures counted, because periods from amended 10-Ks are now included. In the first audit, a sample of 28 withheld figures with a printed label held 13 real catches and 8 false alarms; the other 7 could not be judged from the label alone.
 - Extraction was checked before anything was built on it. An independent page reader produced a reading of each filing, its digest is pinned per filing, and 4,507 of 4,507 filings pass.
 - Search uses `voyage-4-large` vectors, chosen on a gold set: for 62 of 68 paraphrased questions it ranked the gold passage in the top 5, against 46 for OpenAI `text-embedding-3-small`.
 

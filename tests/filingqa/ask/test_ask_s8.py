@@ -14,6 +14,8 @@ from tests.filingqa.ask import test_ask_wb2 as wb
 
 QUESTION = "Compare NVIDIA, Google and Tesla.\nWhat changed?"
 MARKET = Scope((), ("10-Q", "10-K"))
+BOTH = ("10-K", "10-Q")  # since 2026-12-02 every question's scope carries both forms, in this order
+NAMED = Scope(("NVDA", "GOOGL"), BOTH)  # the market question's resolved companies join the scope
 NARROWED = Scope(("YUM", "CMG"), MARKET.forms)
 RESOLUTION = {
     "v": 1,
@@ -30,7 +32,7 @@ MINIMAL_KEYS = {
     "record_version", "question_id", "submission_id", "question", "created", "status", "failure",
     "outcome", "scope", "instructions_version", "model", "settings", "key_sha256", "store_sha256",
     "provider_calls", "seconds", "tokens", "ledger", "reply", "sections", "rejected", "not_found",
-    "unavailable", "provenance",
+    "unavailable", "provenance", "cost",
 }
 
 
@@ -78,7 +80,6 @@ class AskCase(s6.AskCase):
 
 
 class OpenQuestionTests(AskCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_empty_scope_and_per_call(self):
         for mode, given, expected in (
             ("loop", {}, 6000),
@@ -97,9 +98,10 @@ class OpenQuestionTests(AskCase):
                 opened.assert_called_once()
                 args, kwargs = opened.call_args
                 bound = inspect.signature(opening).bind(*args, **kwargs)
-                self.assertEqual(bound.arguments["scope"], MARKET)
-                self.assertEqual(self.ledger.scope_of(self.request_key(provider)), MARKET)
-                self.assertEqual(result["scope"], {"tickers": [], "forms": ["10-Q", "10-K"]})
+                self.assertEqual(bound.arguments["scope"], NAMED)
+                self.assertEqual(self.ledger.scope_of(self.request_key(provider)), NAMED)
+                self.assertEqual(result["scope"], {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]})
+                self.assertEqual(result["scope_requested"], {"tickers": [], "forms": ["10-Q", "10-K"]})
                 self.assertIn("per_call", tuple(bound.arguments))
                 self.assertEqual(bound.arguments["per_call"], expected)
 
@@ -124,34 +126,32 @@ class OpenQuestionTests(AskCase):
 
 
 class ScopeLineTests(AskCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_named_companies_in_workflow_and_loop(self):
-        for mode, line in (
-            ("workflow", "Companies in scope: NVDA (NVIDIA Corporation), GOOGL (Alphabet Inc.) "
-                         "(chosen by the workflow from the question)."),
-            ("loop", "Companies in scope: every company in the corpus; named in the question: "
-                     "NVDA (NVIDIA Corporation), GOOGL (Alphabet Inc.)."),
-        ):
+        # With a table the named companies join the scope in both modes, so the line is plain.
+        for mode in ("workflow", "loop"):
             with self.subTest(mode=mode):
                 provider = wb.CountingProvider()
                 result = self.market_ask(provider, submission_id=mode, ask_mode=mode, scope_in_input=True)
                 self.assertEqual(provider.calls, 1)
                 self.assertEqual(provider.requests[0]["input"],
-                                 QUESTION + "\n\n" + line + "\nForms in scope: 10-Q, 10-K.")
+                                 QUESTION + "\n\nCompanies in scope: NVDA, GOOGL.\nForms in scope: 10-K, 10-Q.")
                 self.assertEqual(result["question"], QUESTION)
                 self.assertEqual(result["provider_calls"], 1)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
-    def test_explicit_tickers_keep_the_s3_input(self):
-        """DELIBERATE PIN. A resolved name cannot replace an explicit narrowing."""
+    def test_explicit_tickers_are_set_aside_for_named_companies(self):
+        """DELIBERATE PIN. Companies named in the question replace the chosen tickers, and the record says so."""
         for mode in ("workflow", "loop"):
             with self.subTest(mode=mode):
                 provider = wb.CountingProvider()
-                self.market_ask(provider, submission_id=mode, scope=NARROWED,
-                                ask_mode=mode, scope_in_input=True)
-                self.assertEqual(self.ledger.scope_of(self.request_key(provider)), NARROWED)
+                result = self.market_ask(provider, submission_id=mode, scope=NARROWED,
+                                         ask_mode=mode, scope_in_input=True)
+                self.assertEqual(self.ledger.scope_of(self.request_key(provider)), NAMED)
+                self.assertEqual(result["scope"], {"tickers": ["NVDA", "GOOGL"], "forms": ["10-K", "10-Q"]})
+                self.assertEqual(result["scope_requested"], {"tickers": ["YUM", "CMG"], "forms": ["10-Q", "10-K"]})
+                self.assertEqual(result["scope_note"],
+                                 "The companies chosen (YUM, CMG) were set aside: the question names NVDA, GOOGL.")
                 self.assertEqual(provider.requests[0]["input"],
-                                 QUESTION + "\n\nCompanies in scope: YUM, CMG.\nForms in scope: 10-Q, 10-K.")
+                                 QUESTION + "\n\nCompanies in scope: NVDA, GOOGL.\nForms in scope: 10-K, 10-Q.")
 
     def test_only_boolean_true_appends_market_scope(self):
         """DELIBERATE PIN. With market scope the S3 opt-in is still boolean True."""
@@ -162,7 +162,6 @@ class ScopeLineTests(AskCase):
                     self.market_ask(provider, submission_id=f"{mode}-{index}", ask_mode=mode, **flags)
                     self.assertEqual(provider.requests[0]["input"], QUESTION)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_scope_line_without_resolved_names(self):
         # Design question 1. C1 specifies the framing; this is our reading of the fallback text.
         self.resolve.return_value = {**RESOLUTION, "companies": [], "not_in_corpus": []}
@@ -177,11 +176,10 @@ class ScopeLineTests(AskCase):
                                  settings={**wb.SETTINGS, "ask_mode": mode, "scope_in_input": True, **tables})
                     self.assertEqual(provider.calls, 1)
                     self.assertEqual(provider.requests[0]["input"], question +
-                                     "\n\nCompanies in scope: every company in the corpus.\nForms in scope: 10-Q, 10-K.")
+                                     "\n\nCompanies in scope: every company in the corpus.\nForms in scope: 10-K, 10-Q.")
 
 
 class ResolutionTests(AskCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_resolve_once_per_new_question(self):
         provider = wb.CountingProvider()
         settings = {**wb.SETTINGS, "companies": self.table, "ask_mode": "workflow", "scope_in_input": True}
@@ -203,8 +201,7 @@ class ResolutionTests(AskCase):
         self.assert_builds(build, google)
         self.assertEqual(provider.calls, 2)
         self.assertEqual(provider.requests[1]["input"], next_question +
-                         "\n\nCompanies in scope: GOOGL (Alphabet Inc.) (chosen by the workflow from the question)."
-                         "\nForms in scope: 10-Q, 10-K.")
+                         "\n\nCompanies in scope: GOOGL.\nForms in scope: 10-K, 10-Q.")
 
     def test_sector_only_resolution_reaches_the_record_builder(self):
         question = "What changed for semiconductors?"
@@ -315,7 +312,6 @@ class ResolutionTests(AskCase):
 
 
 class MinimalRecordTests(AskCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_minimal_record_omits_resolution(self):
         """DELIBERATE PIN. Even with a table the minimal stored record has no resolution."""
         provider = wb.CountingProvider(error=RuntimeError("provider"))
@@ -327,7 +323,6 @@ class MinimalRecordTests(AskCase):
         self.assertIsNone(result["provenance"])
         self.assertEqual(set(result), MINIMAL_KEYS)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_minimal_after_two_store_failures_discards_full_record_fields(self):
         """DELIBERATE PIN. Both full records existed before the ledger accepted the minimal record."""
         real_build = record.build_record

@@ -11,6 +11,10 @@ The comparison is on letters and digits only. It does not prove punctuation
 (decimal points, minus signs, brackets), the part of an OEC body before the
 cover page, or that the header describes the filing.
 
+The OEC folder is not in git. Unzip edgar_corpus.zip (untracked too) and pass the
+folder with --oec DIR; the default is <repo>/edgar_corpus. The store does not use
+this step's output.
+
 Without --write nothing in the catalog changes. The report is written before any
 catalog write. Exit codes: 0 every filing confirmed; 1 at least one was not; 2
 the OEC folder, its manifest or one of its headers could not be read; 3 the
@@ -231,17 +235,29 @@ def check_one(db: sqlite3.Connection, path: Path, now: str) -> dict:
     return row
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog="The OEC folder is the client-supplied corpus. It is not in git: unzip "
+               "edgar_corpus.zip (also untracked) so that the folder holds manifest.json and "
+               "the *.txt filings, and pass it with --oec. The store does not need this step; "
+               "only the catalog's oec_* tables and the filing_origin view do.")
     ap.add_argument("--write", action="store_true", help="replace the oec_filings table with this run's result")
-    args = ap.parse_args()
+    ap.add_argument("--oec", type=Path, default=None, metavar="DIR",
+                    help="the unzipped OEC folder (default: <repo>/edgar_corpus)")
+    args = ap.parse_args(argv)
+    oec = OEC if args.oec is None else args.oec
 
+    if not oec.is_dir():
+        print(f"OEC folder {str(oec)!r} not found. It is not in git: unzip edgar_corpus.zip "
+              "and pass the folder with --oec DIR.", file=sys.stderr)
+        return 2
     try:
-        listed = json.loads((OEC / "manifest.json").read_text())["files"]
+        listed = json.loads((oec / "manifest.json").read_text())["files"]
     except (OSError, ValueError, KeyError) as e:
         print(f"cannot read the OEC manifest: {e}", file=sys.stderr)
         return 2
-    present = sorted(p.name for p in OEC.glob("*.txt"))
+    present = sorted(p.name for p in oec.glob("*.txt"))
     if sorted(listed) != present:
         print(f"manifest and folder differ: {sorted(set(listed) ^ set(present))[:10]}", file=sys.stderr)
         return 2
@@ -256,7 +272,7 @@ def main() -> int:
     rows, unreadable_headers = [], []
     for name in present:
         try:
-            rows.append(check_one(db, OEC / name, now))
+            rows.append(check_one(db, oec / name, now))
         except ValueError as e:  # a header this script cannot read; not a filing-level result
             unreadable_headers.append({"oec_file": name, "error": str(e)})
     db.close()

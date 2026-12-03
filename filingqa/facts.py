@@ -44,6 +44,11 @@ def load_metrics(path: Path) -> dict:
             owner = owners.setdefault(tag, name)
             if owner != name:
                 raise ValueError(f"duplicate candidate {tag!r} in metrics {owner!r} and {name!r}")
+        for part in _validate_parts(name, metric):
+            for tag in part["candidates"]:
+                owner = owners.setdefault(tag, name)
+                if owner != name:
+                    raise ValueError(f"duplicate candidate {tag!r} in metrics {owner!r} and {name!r}")
 
     tagged_names = {name for name, metric in metrics.items() if metric["kind"] in ("duration", "instant")}
     for name, metric in metrics.items():
@@ -78,6 +83,71 @@ def _validate_label_rule(name: str, metric: dict) -> None:
             raise ValueError(f"metric {name!r} statements must be a non-empty list of statement names")
     elif metric.get("statement_required"):
         raise ValueError(f"metric {name!r} statement_required needs statements")
+
+
+_PART_FIELDS = {"candidates", "label", "label_strict", "statements", "statement_required"}
+
+
+def _validate_parts(name: str, metric: dict) -> list[dict]:
+    # `parts` lists the separately tagged pieces of a figure (depreciation, then
+    # amortisation) for filings that never tag the figure as a whole.
+    if "parts" not in metric:
+        return []
+    parts = metric["parts"]
+    if metric["kind"] != "duration" or not isinstance(parts, list) or len(parts) < 2:
+        raise ValueError(f"metric {name!r} parts must be a list of at least two parts on a duration metric")
+    for part in parts:
+        if not isinstance(part, dict) or not part.keys() <= _PART_FIELDS:
+            raise ValueError(f"metric {name!r} parts must be objects with fields {sorted(_PART_FIELDS)}")
+        candidates = part.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not all(
+            isinstance(tag, str) for tag in candidates
+        ):
+            raise ValueError(f"metric {name!r} part candidates must be a nonempty list of strings")
+        for flag in ("statement_required", "label_strict"):
+            if flag in part and not isinstance(part[flag], bool):
+                raise ValueError(f"metric {name!r} part {flag} must be a boolean")
+        _validate_label_rule(name, part)
+    return parts
+
+
+def part_definitions(definition: dict) -> list[dict]:
+    """Each part as a tagged-metric definition: the parent's kind, unit and sign
+    rule, the part's own tags and label rule; the first passing tag wins."""
+    inherited = {field: definition[field] for field in ("kind", "unit", "positive") if field in definition}
+    return [dict(inherited, rule="first", **part) for part in definition.get("parts", ())]
+
+
+def part_sum_picks(db, tickers, definition, span, period_end, forms, covered) -> list[dict]:
+    """Picks for filing periods whose figure is the sum of its tagged parts.
+
+    A filing period gets a pick only when it is not in `covered` (the
+    (accession, period_end) pairs the metric's own tags answered) and every
+    part has a value for it in that same filing. A missing part means no pick,
+    never a partial sum. The pick carries the total as its value and, under
+    "parts", the fact behind each addend.
+    """
+    parts = part_definitions(definition)
+    if not parts:
+        return []
+    by_part = []
+    for part in parts:
+        picks, _, _ = _filing_picks_with_refused(db, tickers, part, span, period_end, forms)
+        by_part.append({(pick["accession"], pick["period_end"]): pick for pick in picks})
+
+    sums = []
+    for key, first in sorted(by_part[0].items()):
+        if key in covered:
+            continue
+        addends = [first, *(found.get(key) for found in by_part[1:])]
+        if any(pick is None or pick["period_start"] != first["period_start"] for pick in addends):
+            continue
+        sums.append(dict(
+            first, handle=None, tag=None,
+            value=str(sum(Decimal(pick["value"]) for pick in addends)),
+            parts=addends,
+        ))
+    return sums
 
 
 def _validate_calculated_metric(name: str, metric: dict, tagged_names: set[str]) -> None:

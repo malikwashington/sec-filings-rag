@@ -118,11 +118,22 @@ def filing_values(picks, definition) -> dict:
             "filed": first["filed"],
             "period_start": first["period_start"],
             "inputs": [
-                {"role": role, "metric": metric, "handle": pick["handle"], "value": pick["value"]}
-                for (role, metric), pick in zip(roles, selected)
+                entry for (role, metric), pick in zip(roles, selected)
+                for entry in _input_entries(role, metric, pick)
             ],
         }
     return {}
+
+
+def _input_entries(role, metric, pick):
+    if "parts" not in pick:
+        return [{"role": role, "metric": metric, "handle": pick["handle"], "value": pick["value"]}]
+    # A figure summed from its parts enters as one input per part, each naming
+    # the tag it came from, so the total can be traced and recomputed.
+    return [
+        {"role": role, "metric": metric, "handle": part["handle"], "value": part["value"], "tag": part["tag"]}
+        for part in pick["parts"]
+    ]
 
 
 def _missing_input(metric, refusals):
@@ -188,6 +199,11 @@ def _calculate(db, metrics, name, definition, tickers, span, period_end, forms) 
         picks, _, refused = facts._filing_picks_with_refused(
             db, tickers, metrics[metric], span, None if growth else period_end, forms
         )
+        if "parts" in metrics[metric]:
+            covered = {(pick["accession"], pick["period_end"]) for pick in picks}
+            picks += facts.part_sum_picks(
+                db, tickers, metrics[metric], span, None if growth else period_end, forms, covered
+            )
         if period_end is not None:
             for refusal in refused:
                 refusals[metric, refusal["ticker"], refusal["period_end"]].append(refusal)

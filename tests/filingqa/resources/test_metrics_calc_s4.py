@@ -31,12 +31,21 @@ SHIPPED = ROOT / "filingqa" / "resources" / "metrics.json"
 # Design part C2, key for key.
 CALCULATED = {
     "ebitda": {"kind": "calculated", "unit": "USD", "rule": "sum",
-               "plus": ["operating_income", "depreciation_amortization"]},
+               "plus": ["operating_income", "depreciation_amortization"],
+               "basis": "operating", "label": "EBITDA",
+               "fallback": {"when_missing": "operating_income", "basis": "pretax",
+                            "label": "EBITDA (from pre-tax income)",
+                            "plus": ["pretax_income", "interest_expense", "depreciation_amortization"]}},
     "free_cash_flow": {"kind": "calculated", "unit": "USD", "rule": "sum",
                        "plus": ["operating_cash_flow"], "minus": ["capex"]},
     "ebitda_margin": {"kind": "calculated", "unit": "ratio", "rule": "ratio",
                       "plus": ["operating_income", "depreciation_amortization"],
-                      "over": ["revenue"], "places": 4},
+                      "over": ["revenue"], "places": 4,
+                      "basis": "operating", "label": "EBITDA margin",
+                      "fallback": {"when_missing": "operating_income", "basis": "pretax",
+                                   "label": "EBITDA margin (from pre-tax income)",
+                                   "plus": ["pretax_income", "interest_expense", "depreciation_amortization"],
+                                   "over": ["revenue"]}},
     "operating_margin": {"kind": "calculated", "unit": "ratio", "rule": "ratio",
                          "plus": ["operating_income"], "over": ["revenue"], "places": 4},
     "revenue_growth": {"kind": "calculated", "unit": "ratio", "rule": "growth", "of": "revenue",
@@ -171,7 +180,7 @@ def status(text, metric, ticker, *, period_end="2025-12-31", span="year"):
             "period_end": period_end}
 
 
-def served(metric, ticker, accession, filed, period, unit, rule, places, value, inputs):
+def served(metric, ticker, accession, filed, period, unit, rule, places, value, inputs, **extra):
     """The item of C2, whole: each input with the handle of the fact it was read from."""
     item = {
         "kind": "evidence", "ticker": ticker, "metric": metric, "span": "year",
@@ -179,6 +188,7 @@ def served(metric, ticker, accession, filed, period, unit, rule, places, value, 
         "rule": rule, "version": 1, "places": places, "accession": accession, "filed": filed,
         "inputs": [{"role": role, "metric": name, "handle": fact_id(accession, tag, span), "value": amount}
                    for role, name, tag, span, amount in inputs],
+        **extra,
     }
     item["handle"] = own_calc_id(item)
     return item
@@ -199,7 +209,10 @@ def mcd(metric, period=FY):
             ("current", "revenue", REV, FY, "26885000000"), ("prior", "revenue", REV, PY, "25920000000")]),
     }
     unit, rule, places, values, inputs = rows[metric]
-    return served(metric, "MCD", MCD_K, "2026-02-24", period, unit, rule, places, values[period], inputs)
+    # The EBITDA figures now say which route they were computed by and carry their display label.
+    labels = {"ebitda": "EBITDA", "ebitda_margin": "EBITDA margin"}
+    extra = {"basis": "operating", "label": labels[metric]} if metric in labels else {}
+    return served(metric, "MCD", MCD_K, "2026-02-24", period, unit, rule, places, values[period], inputs, **extra)
 
 
 def msft_free_cash_flow():
@@ -208,7 +221,6 @@ def msft_free_cash_flow():
 
 
 class ShippedCalculatedDefinitionTests(unittest.TestCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_each_of_the_five_is_in_the_file_exactly_as_c2_writes_it(self):
         document = shipped()
         for name, definition in CALCULATED.items():
@@ -234,7 +246,6 @@ class ShippedCalculatedDefinitionTests(unittest.TestCase):
                     self.assertIn(document[metric]["kind"], ("duration", "instant"))
         self.assertLessEqual(INPUTS, set(document))
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_loader_accepts_the_file_and_gives_the_definitions_back(self):
         loaded = facts.load_metrics(SHIPPED)
         for name, definition in CALCULATED.items():
@@ -300,7 +311,6 @@ class ShippedCase(unittest.TestCase):
 
 
 class SwitchedOnTests(ShippedCase):
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_shipped_file_serves_each_of_the_five_as_the_whole_item_of_c2(self):
         # F1. EBITDA is operating income 12,393 million plus the D&A total of 2,199 million, not
         # the 457 million part that stands under the first candidate. Every input is from the
@@ -310,9 +320,9 @@ class SwitchedOnTests(ShippedCase):
             with self.subTest(metric=metric):
                 self.assertEqual(self.get(metric), [mcd(metric)])
         self.assertEqual(self.get("free_cash_flow", "MSFT", "2026-06-30"), [msft_free_cash_flow()])
-        self.assertEqual(set(mcd("ebitda")), CALC_KEYS)
+        self.assertEqual(set(mcd("ebitda")), CALC_KEYS | {"basis", "label"})
+        self.assertEqual(set(mcd("operating_margin")), CALC_KEYS)
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_with_no_date_every_fiscal_year_is_served_each_from_its_own_inputs(self):
         # F1, question 1: one call, no date. 2024 is 11,712 + 2,097, never paired with 2025's.
         self.assertEqual(self.get("ebitda", period_end=None), [mcd("ebitda", PY), mcd("ebitda", FY)])
@@ -324,7 +334,6 @@ class SwitchedOnTests(ShippedCase):
         self.assertEqual(self.get("revenue_growth", period_end=None), [mcd("revenue_growth")])
         self.assertEqual(self.get("free_cash_flow", "MSFT", None), [msft_free_cash_flow()])
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_the_tool_serves_exactly_what_was_asked(self):
         for metric, ticker, end, wanted in (
             ("ebitda", "MCD", None, [mcd("ebitda", PY), mcd("ebitda", FY)]),
@@ -340,7 +349,6 @@ class SwitchedOnTests(ShippedCase):
                 for handle in tools.handles(result):
                     self.assertRegex(handle, r"\AC-[0-9a-f]{16}\Z")
 
-    @unittest.skip("pins pre-2026-12-02 behaviour; see tests/backend-tests.md")
     def test_several_companies_in_one_call_each_get_their_own_answer(self):
         result = self.call("ebitda", ("MSFT", "MCD", "JPM"))
         self.assertEqual(result["items"], [
@@ -358,9 +366,8 @@ class SwitchedOnTests(ShippedCase):
             ("operating_margin", "JPM", "inputs missing: operating_income"),
             ("revenue_growth", "JPM", "inputs missing: revenue"),
             ("free_cash_flow", "JPM", "inputs missing: operating_cash_flow, capex"),
-            # No total is tagged; the sum of the parts is refused.
-            ("ebitda", "PRT", "inputs missing: depreciation_amortization"),
-            ("ebitda_margin", "PRT", "inputs missing: depreciation_amortization"),
+            # PRT (no total, both parts) is no longer refused since 2026-12-02: its parts are
+            # summed. See tests/filingqa/calc/test_calc_da_parts.py.
             # 2023 is not the year before 2025.
             ("revenue_growth", "GAP", "inputs missing: revenue"),
             ("ebitda", "SPL", "inputs not in one filing: operating_income, depreciation_amortization"),

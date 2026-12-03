@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import vm from 'node:vm';
-import { lineageCsv, lineageRows, renderBody, renderLineage, renderReport } from '../../../web/report/render.mjs';
+import { lineageCsv, lineageRows, renderBody, renderDocument, renderLineage, renderReport } from '../../../web/report/render.mjs';
 
 const sourceUrl = new URL('../../../web/report/render.mjs', import.meta.url);
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/s1/record.json', import.meta.url)));
@@ -84,19 +84,21 @@ function passageRecord() {
   return record;
 }
 
-function headingSuffix(html, ticker) {
-  const titles = [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)]
-    .map(match => decoded(match[2].replace(/<[^>]+>/g, '')));
-  const matches = titles.filter(title => {
-    const [prefix] = title.split(' · ');
-    return prefix === ticker || prefix.endsWith('(' + ticker + ')');
-  });
-  assert.equal(matches.length, 1, 'one passage heading for ' + ticker);
-  return matches[0].slice(matches[0].indexOf(' · '));
+function sectionContents(html, heading) {
+  const sections = [...html.matchAll(/<section\b[^>]*>\s*<h2\b[^>]*>(.*?)<\/h2>(.*?)<\/section>/gs)];
+  const matches = sections.filter(match => decoded(match[1]) === heading);
+  assert.equal(matches.length, 1, 'one section headed ' + heading);
+  return matches[0][2];
 }
 
-describe('RN37 passage headings', () => {
-  for (const [name, ticker, suffix] of [
+function passageCount(section) {
+  const count = section.match(/^\s*<p class="passage-count">([^<]*)<\/p>/);
+  assert.ok(count, 'passage count directly below the company heading');
+  return decoded(count[1]);
+}
+
+describe('RN37 company passage counts', () => {
+  for (const [name, ticker, expected] of [
     ['bounds in the second round wins even over all models none', 'KEY',
       "3 passages gathered, relevance not judged (the judge's cost or time bound was reached)"],
     ['mixed models and no bounds for this company', 'AMD',
@@ -107,21 +109,29 @@ describe('RN37 passage headings', () => {
       "2 passages gathered, relevance not judged (the judge's reply could not be read)"],
     ['only the refetch is scored', 'MPWR', '3 passages gathered, 2 judged relevant'],
   ]) {
-    test('DELIBERATE PIN ' + name, { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => assert.equal(headingSuffix(renderBody(passageRecord()), ticker), ' · ' + suffix));
+    test(name, () => {
+      const section = sectionContents(renderDocument(passageRecord()), ticker);
+      assert.equal(passageCount(section), expected);
+    });
   }
 
-  test('DELIBERATE PIN all models none above a cited claim', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('the no-judge count appears above the cited company claim', () => {
     const record = passageRecord();
-    const section = savedQuoteSection(renderBody(record), record);
-    assert.equal(headingSuffix(section, 'RF'), ' · 2 passages gathered, relevance not judged (no judge was configured)');
+    const section = sectionContents(renderDocument(record), 'Regions Financial (RF)');
+    assert.equal(passageCount(section), '2 passages gathered, relevance not judged (no judge was configured)');
+    const { quote, context } = record.sections[0].blocks[0].parts[1].rendered;
+    assert.match(section, /<p>The company describes its exposure: <sup><a href="#L1">\[1\]<\/a><\/sup><\/p>/);
+    assert.equal(decoded(section.match(/<blockquote\b[^>]*>(.*?)<\/blockquote>/s)[1]), quote);
+    assert.equal(decoded(section.match(/<details><summary>Show full passage<\/summary><p>(.*?)<\/p><\/details>/s)[1]), context);
+    assert.match(section, /<p class="claim-source">10-K · filed 2026-02-25 · <a href="https:\/\/www\.sec\.gov\/[^"]+">Open in SEC filing ↗<\/a>/);
   });
 
-  test('DELIBERATE PIN a configured judge hitting a bound takes precedence over an unreadable reply', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('a configured judge hitting a bound takes precedence over an unreadable reply', () => {
     const record = passageRecord();
     const first = record.workflow.rounds[0].judged.find(batch => batch.ticker === 'AMD');
     Object.assign(first, { model: 'stand-in', reason: 'bounds' });
-    assert.equal(headingSuffix(renderBody(record), 'AMD'),
-      " · 3 passages gathered, relevance not judged (the judge's cost or time bound was reached)");
+    const section = sectionContents(renderDocument(record), 'AMD');
+    assert.equal(passageCount(section), "3 passages gathered, relevance not judged (the judge's cost or time bound was reached)");
   });
 });
 
@@ -317,30 +327,27 @@ function notFoundItems(html) {
 }
 
 describe('RN40 cited not-found wording', () => {
-  test('keeps the reworded partial item beside the cited company', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('lists the cited company’s partial wording and shows the unmet topic under the uncited company', () => {
     const record = quoteRecord();
     record.workflow.scope.tickers.push('RF');
     const need = 'credit losses';
-    record.not_found = [{ reason: 'no evidence served', subject: 'RF', wording: 'Unused wording.', need }];
+    record.not_found = [
+      { reason: 'no evidence served', subject: 'KEY', wording: partial, cited: true },
+      { reason: 'no evidence served', subject: 'RF', wording: 'Unused wording.', need },
+    ];
     record.workflow.unmet = [{ need: 'n2', ticker: 'RF', topic: need, metric: null }];
-    for (const render of [renderBody, renderReport]) {
-      // RN34 adds the topic in the global list. RN40 must preserve the uncited row on either build.
-      const control = notFoundItems(render(record)).map(decoded);
-      assert.equal(control.length, 1);
-      const fixed = 'RF: No evidence was found for this.';
-      assert.ok(control[0] === fixed || control[0] === fixed + ' ' + need);
-      const mixed = { ...record, not_found: [
-        { reason: 'no evidence served', subject: 'KEY', wording: partial, cited: true }, ...record.not_found,
-      ] };
-      const html = render(mixed);
-      savedQuoteSection(html, mixed);
-      assert.deepEqual(notFoundItems(html).map(decoded), ['KEY: ' + partial, ...control]);
-      if (render === renderBody) {
-        const groups = [...html.matchAll(/<section\b[^>]*>\s*<h([1-6])\b[^>]*>(.*?)<\/h\1>([\s\S]*?)<\/section>/gs)];
-        const rf = groups.find(group => /(?:^RF|\(RF\)) · /.test(decoded(group[2])));
-        assert.ok(rf && decoded(rf[3]).includes(need), 'RF’s company section retains its unmet topic');
-      }
-    }
+    const html = renderDocument(record);
+    const gap = 'No evidence was found for this. ' + need;
+    const expected = ['KEY: ' + partial, 'RF: ' + gap];
+    assert.deepEqual(notFoundItems(html).map(decoded), expected);
+    assert.deepEqual(notFoundItems(renderReport(record)).map(decoded), expected);
+    const key = sectionContents(html, 'KEY');
+    const rf = sectionContents(html, 'RF');
+    const preview = key.match(/<blockquote\b[^>]*>(.*?)<\/blockquote>/s);
+    assert.ok(preview, 'KEY retains its cited quotation');
+    assert.equal(decoded(preview[1]), record.sections[0].blocks[0].parts[1].rendered.quote);
+    assert.ok(!key.includes(need), 'the unmet RF topic stays out of the KEY section');
+    assert.ok(rf.includes('<li>' + gap + '</li>'));
   });
 
   test('escapes the cited item’s own wording and subject', () => {
@@ -369,7 +376,7 @@ describe('RN40 cited not-found wording', () => {
 });
 
 describe('renderer runtime', () => {
-  test('DELIBERATE PIN S8c report paths need no import and run in the bare realm', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => {
+  test('renders the full report with standard JavaScript built-ins and no imports', () => {
     const source = readFileSync(sourceUrl, 'utf8');
     assert.doesNotMatch(source, /^\s*import\b|\bimport\s*\(|\brequire\s*\(/m);
     const local = source.replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '')
@@ -377,19 +384,13 @@ describe('renderer runtime', () => {
     const quote = quoteRecord();
     quote.workflow.stop = stopAt('judge', 'seconds', 'The 90-second bound was reached.', true);
     quote.not_found = [{ subject: 'KEY', reason: 'no evidence served', wording: partial, cited: true }];
-    const records = [passageRecord(), quote];
-    const expected = records.map(renderBody);
-    for (const html of expected) assert.match(html, /^<article/);
-
-    const context = vm.createContext({});
-    vm.runInContext(`{
-      const realm = globalThis;
-      for (const key of Object.getOwnPropertyNames(realm)) {
-        if (!['String','Array','Object','JSON'].includes(key)
-            && Object.getOwnPropertyDescriptor(realm, key).configurable) delete realm[key];
-      }
-    }`, context);
-    const expression = '(() => { "use strict";\n' + local + '\nreturn ' + JSON.stringify(records) + '.map(renderBody); })()';
-    assert.deepEqual(Array.from(vm.runInContext(expression, context)), expected);
+    const records = [passageRecord(), quote, fixture];
+    const expected = records.map(record => renderDocument(record));
+    const expression = '(() => { "use strict";\n' + local + '\nreturn ' + JSON.stringify(records)
+      + '.map(record => renderDocument(record)); })()';
+    const reports = Array.from(vm.runInNewContext(expression));
+    assert.deepEqual(reports, expected);
+    for (const html of reports) assert.match(html, /<article\b[^>]*>\s*<header>/);
+    assert.match(sectionContents(reports[2], 'Summary'), />\$215\.9B<\/a>/);
   });
 });
