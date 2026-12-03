@@ -38,7 +38,6 @@ class AskRoundsTests(s8.CommandCase):
                     options.reset_mock()
                     given, _ = self.question("workflow", "--rounds", str(rounds))
                     self.assertEqual(options.call_args.args[0].rounds, rounds)
-                    _, settings, _ = options.spy_return if hasattr(options, "spy_return") else (None, None, None)
                     self.assertEqual(given["settings"]["retrieve"]["bounds"]["rounds"], rounds)
 
     def test_workflow_options_takes_rounds_from_args(self):
