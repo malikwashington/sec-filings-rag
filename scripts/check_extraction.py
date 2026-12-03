@@ -97,7 +97,10 @@ if str(Path(__file__).resolve().parent.parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from filingqa import source_digest  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
+# The repository this script runs from. The commit a run logs is this code's,
+# whatever --root points at.
+CODE = Path(__file__).resolve().parent.parent
+ROOT = CODE
 CATALOG = ROOT / "data" / "catalog.sqlite"
 AUDIT = ROOT / "data" / "check_extraction"     # run log; data/ is not in git
 PINS = ROOT / "audit" / "page_readings.jsonl"
@@ -410,13 +413,14 @@ def failure_rows(accession: str, result: dict) -> list[dict]:
 
 
 def commit_state() -> dict:
-    """The commit the run was made at, and whether anything on disk differed
-    from it, files not yet added to git included. The folders runs write
-    their logs to are left out, since that must not read as a change to the
-    code; the pin table and the pin log are not left out."""
+    """The commit of the code making the run (the repository this script is
+    in, not --root), and whether anything in that checkout differed from it,
+    files not yet added to git included. The folders runs write their logs to
+    are left out, since that must not read as a change to the code; the pin
+    table and the pin log are not left out."""
     def git(*args: str) -> str | None:
         try:
-            return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
+            return subprocess.run(["git", "-C", str(CODE), *args], capture_output=True, text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
     status = git("status", "--porcelain", "--", ".", ":(exclude)audit/check_extraction", ":(exclude)audit/tests")
