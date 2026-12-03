@@ -89,5 +89,23 @@ class ReverseRoundingTests(unittest.TestCase):
                          ("2089000", 0))
 
 
+class NegativeInParenthesesTests(unittest.TestCase):
+    def test_a_parenthesised_whole_number_prints_to_the_thousand(self):
+        self.assertEqual(store._printed_exponent("-1234000", "(1,234)"), 3)
+
+    def test_a_parenthesised_decimal_prints_to_the_hundred_thousand(self):
+        self.assertEqual(store._printed_exponent("-1200000", "(1.2)"), 5)
+
+    def test_a_parenthesised_dollar_figure_is_read_the_same(self):
+        self.assertEqual(store._printed_exponent("-1234000", "($1,234)"), 3)
+
+    def test_a_negative_table_value_in_parentheses_keeps_the_table_value_over_rounded_prose(self):
+        self.assertEqual(derive(table("-2089000", "(2,089)"), prose("-2089231")), ("-2089000", 0))
+
+    def test_a_negative_decimal_cell_rounds_prose_within_half_a_unit(self):
+        self.assertEqual(derive(table("-2100000", "(2.1)"), prose("-2051000")), ("-2100000", 0))
+        self.assertEqual(derive(table("-2100000", "(2.1)"), prose("-2049000")), (None, 1))
+
+
 if __name__ == "__main__":
     unittest.main()
