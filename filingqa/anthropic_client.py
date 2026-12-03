@@ -54,6 +54,19 @@ def _validate_schema(schema):
         _validate_schema(subschema)
 
 
+def _json_equal(left, right):
+    """JSON Schema equality: booleans never equal numbers, though 1 and 1.0 do."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left == right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_json_equal(left[key], right[key]) for key in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(map(_json_equal, left, right))
+    return type(left) is type(right) and left == right
+
+
 def _matches_shape(value, schema):
     if isinstance(schema, bool):
         return schema
@@ -62,9 +75,9 @@ def _matches_shape(value, schema):
         types = (types,)
     if types and not any(type(value) in _JSON_TYPES[kind] for kind in types):
         return False
-    if "const" in schema and value != schema["const"]:
+    if "const" in schema and not _json_equal(value, schema["const"]):
         return False
-    if "enum" in schema and value not in schema["enum"]:
+    if "enum" in schema and not any(_json_equal(value, item) for item in schema["enum"]):
         return False
     if "anyOf" in schema and not any(_matches_shape(value, branch) for branch in schema["anyOf"]):
         return False
