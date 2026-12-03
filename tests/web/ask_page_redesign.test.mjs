@@ -153,6 +153,15 @@ test('the form labels its controls and offers rounds 1–5 with 3 selected', () 
   assert.equal(byId(ask, 'ask-spinner').hidden, true);
 });
 
+test('the question placeholder starts with e.g. and uses the muted colour', () => {
+  const question = byId(pageTree(), 'question');
+  assert.match(question.placeholder, /^e\.g\.\s+\S/);
+  const html = readFileSync(web('index.html'), 'utf8');
+  const rule = html.match(/textarea::placeholder\s*\{([^}]*)\}/);
+  assert.ok(rule, 'textarea placeholder rule');
+  assert.match(rule[1], /(?:^|;)\s*color\s*:\s*var\(\s*--color-muted\s*\)\s*(?:;|$)/);
+});
+
 test('the markup and app contain no external hosts', () => {
   const html = readFileSync(web('index.html'), 'utf8');
   const withoutNamespace = html.replace(/<svg\b[^>]*>/gi, tag =>
@@ -258,6 +267,22 @@ test('Ask tracks validity and the counter as the question changes', async t => {
   }
 });
 
+const emptyQuestionError = /Type a question\./;
+
+test('the empty question error first appears on input and clears for a valid question', async t => {
+  const {get} = await openPage(t);
+  const question = get('question');
+  const form = question.form;
+  assert.equal(question.value, '');
+  assert.doesNotMatch(form.textContent, emptyQuestionError);
+  change(question, ' ', 'input');
+  assert.match(form.textContent, emptyQuestionError);
+  change(question, 'What changed?', 'input');
+  assert.doesNotMatch(form.textContent, emptyQuestionError);
+  change(question, '', 'input');
+  assert.match(form.textContent, emptyQuestionError);
+});
+
 function keydown(question, key, modifiers = {}) {
   const event = Object.assign(new Event('keydown', {cancelable: true}), {key, ...modifiers});
   question.dispatchEvent(event);
@@ -265,7 +290,7 @@ function keydown(question, key, modifiers = {}) {
 }
 
 for (const modifier of ['ctrlKey', 'metaKey']) {
-  test(modifier + '+Enter submits only when Ask is enabled', async t => {
+  test(modifier + '+Enter shows the empty question error and submits only when Ask is enabled', async t => {
     const {get, requests} = await openPage(t, {postStatus: 400});
     const question = get('question');
     const ask = get('ask');
@@ -273,7 +298,9 @@ for (const modifier of ['ctrlKey', 'metaKey']) {
     ask.form.addEventListener('submit', submit);
     const shortcut = () => keydown(question, 'Enter', {[modifier]: true});
     assert.equal(ask.disabled, true);
+    assert.doesNotMatch(ask.form.textContent, emptyQuestionError);
     assert.equal(shortcut().defaultPrevented, true);
+    assert.match(ask.form.textContent, emptyQuestionError);
     assert.equal(submit.mock.callCount(), 0);
     change(question, 'What changed?', 'input');
     assert.equal(keydown(question, 'Enter').defaultPrevented, false);

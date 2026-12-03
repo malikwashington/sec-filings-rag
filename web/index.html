@@ -73,7 +73,7 @@
       color: var(--color-text);
     }
     textarea { resize: vertical; }
-    textarea::placeholder { color: var(--color-detail); opacity: 1; }
+    textarea::placeholder { color: var(--color-muted); opacity: 1; }
     :is(textarea, select, button):focus-visible {
       outline: 3px solid var(--color-accent);
       outline-offset: 2px;
@@ -156,7 +156,7 @@
     <p class="intro">Questions are answered from the companies' 10-K and 10-Q filings. Every claim in the report links back to its passage or figure.</p>
     <form hidden>
       <label for="question">Question</label>
-      <textarea id="question" rows="5" autofocus aria-describedby="question-count" placeholder="How did Apple's revenue change between its last two annual reports?"></textarea>
+      <textarea id="question" rows="5" autofocus aria-describedby="question-count" placeholder="e.g. How did Apple's revenue change between its last two annual reports?"></textarea>
       <small id="question-count">0 / 500</small>
       <div class="form-row">
         <div>

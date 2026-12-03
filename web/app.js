@@ -17,6 +17,7 @@ const examples = byId('examples');
 let state = 'loading';
 let options;
 let submitting = false;
+let questionTouched = false;
 
 function transition(event, poll) {
   state = nextState(state, event);
@@ -40,7 +41,7 @@ function readForm() {
 }
 
 function updateForm(errors = validateForm(readForm(), options.limits)) {
-  questionError.textContent = errors.question ?? '';
+  questionError.textContent = questionTouched ? (errors.question ?? '') : '';
   const count = [...question.value.trim()].length;
   const limit = options.limits.max_question_chars;
   questionCount.textContent = `${count} / ${limit}`;
@@ -123,10 +124,19 @@ try {
     examples.append(...options.examples.map(({ title }, index) => new Option(title, String(index))));
     byId('model-line').textContent = `Model: ${options.model}. `
       + 'One request per question. Figures and quotations are printed from the filings, not written by the model.';
-    question.addEventListener('input', formChanged);
+    question.addEventListener('input', () => {
+      questionTouched = true;
+      formChanged();
+    });
     question.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
+        const errors = validateForm(readForm(), options.limits);
+        if (errors.question) {
+          questionTouched = true;
+          updateForm(errors);
+          return;
+        }
         ask.click();
       }
     });
