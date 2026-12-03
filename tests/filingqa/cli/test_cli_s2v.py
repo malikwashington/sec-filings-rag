@@ -293,7 +293,8 @@ class IndexCommandTests(CliCase):
         self.assertTrue(stdout.endswith("\n"))
         report = json.loads(stdout)
         self.assertEqual(stdout, canonical_text(report) + "\n")
-        self.assertEqual(set(report), REPORT_KEYS)
+        # Revised 2026-12-02: the command adds what the embedding cost (rebuild audit item 10).
+        self.assertEqual(set(report), REPORT_KEYS | {"embedding"})
 
     def test_the_report_is_the_build_s(self):
         code, stdout, _ = self.run_index()
