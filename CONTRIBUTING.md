@@ -23,7 +23,7 @@ sh scripts/ci/one_file_per_commit.sh origin/main..HEAD    # build branches only
 
 Python is exactly 3.14.8 (`.python-version`, `pyproject.toml`). The test results depend on that interpreter's HTML parser, so no other version may stand in.
 
-`scripts/run_tests.py` runs the same suite and appends a line to `audit/tests/runs.jsonl`, so it changes the repository. Use it only when the run is meant to be recorded.
+`scripts/run_tests.py` runs the same suite and writes nothing. `scripts/run_tests.py --record` also appends a line to `audit/tests/runs.jsonl`, so it changes the repository. Use `--record` only when the run is meant to be recorded.
 
 ## Branches and pull requests
 

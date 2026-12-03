@@ -524,7 +524,9 @@ class Main(unittest.TestCase):
             self.assertEqual(self.check_run(), 1)
             self.assertEqual(self.runs()[-1]["status"], "refused", text[:40])
 
-    def test_a_pinned_filing_missing_from_the_catalog_fails_the_run(self):
+    # Revised 2026-12-02 (rebuild audit G3): the catalog is the run's scope, so a pinned
+    # filing it does not list is counted as outside the scope, not failed as not_in_catalog.
+    def test_a_pinned_filing_missing_from_the_catalog_is_counted_outside_the_scope(self):
         self.pin("--reason", "first")
         self.write("a", faithful())
         self.write("b", faithful())
@@ -532,20 +534,24 @@ class Main(unittest.TestCase):
         db.execute("DELETE FROM documents WHERE accession = 'b'")
         db.commit()
         db.close()
-        self.assertEqual(self.check_run(), 1)
-        run = self.runs()[-1]
-        self.assertEqual((run["summary"]["filings"], run["summary"]["failed"], run["summary"]["met"]), (2, {"not_in_catalog": 1}, False))
-        self.assertEqual([(f["accession"], f["failure"]) for f in self.failures()], [("b", "not_in_catalog")])
+        self.assertEqual(self.check_run(), 0)
+        summary = self.runs()[-1]["summary"]
+        self.assertEqual((summary["filings"], summary["pinned_outside_scope"], summary["failed"], summary["met"]),
+                         (1, 1, {}, True))
+        self.assertEqual(self.failures(), [])
 
-    def test_a_limit_counts_pinned_filings_in_what_was_left_unchecked(self):
+    def test_a_limit_counts_only_filings_in_the_scope_as_unchecked(self):
         self.pin("--reason", "first")
         self.write("a", faithful())
+        self.write("b", faithful())
+        self.assertEqual(self.check_run("--limit", "1"), 1)
+        self.assertEqual(self.runs()[-1]["summary"]["unchecked"], 1)
         db = sqlite3.connect(self.root / "catalog.sqlite")
         db.execute("DELETE FROM documents WHERE accession = 'b'")
         db.commit()
         db.close()
-        self.assertEqual(self.check_run("--limit", "1"), 1)
-        self.assertEqual(self.runs()[-1]["summary"]["unchecked"], 1)
+        self.assertEqual(self.check_run("--limit", "1"), 0)
+        self.assertEqual((self.runs()[-1]["summary"]["unchecked"], self.runs()[-1]["summary"]["pinned_outside_scope"]), (0, 1))
 
     def test_a_pinned_filing_is_dropped_from_the_table_only_on_purpose(self):
         self.pin("--reason", "first")
@@ -689,7 +695,8 @@ class CommitState(unittest.TestCase):
             (root / "tracked").write_text("x")
             git("add", "tracked")
             git("commit", "-q", "-m", "first")
-            with mock.patch.object(ce, "ROOT", root):
+            # Revised 2026-12-02: the state is the code's repository (CODE), not --root.
+            with mock.patch.object(ce, "CODE", root):
                 clean = ce.commit_state()
                 (root / "new-file").write_text("x")
                 dirty = ce.commit_state()
@@ -712,8 +719,9 @@ class CommitState(unittest.TestCase):
             (root / "audit" / "page_readings.jsonl").write_text("{}\n")
             git("add", "-A")
             git("commit", "-q", "-m", "first")
-            for module in (ce, run_tests):
-                with self.subTest(module=module.__name__), mock.patch.object(module, "ROOT", root):
+            # Revised 2026-12-02: check_extraction reads git in CODE, run_tests in ROOT.
+            for module, name in ((ce, "CODE"), (run_tests, "ROOT")):
+                with self.subTest(module=module.__name__), mock.patch.object(module, name, root):
                     for folder_name in ("check_extraction", "tests"):
                         (root / "audit" / folder_name / "runs.jsonl").write_text("{}\n{}\n")
                         (root / "audit" / folder_name / "new.jsonl").write_text("{}\n")
@@ -726,7 +734,7 @@ class CommitState(unittest.TestCase):
                     git("checkout", "--", "tracked")
 
     def test_outside_a_repository_the_state_is_unknown_not_clean(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ce, "ROOT", Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ce, "CODE", Path(folder)):     # revised 2026-12-02
             self.assertEqual(ce.commit_state(), {"commit": None, "uncommitted_changes": None})
 
 

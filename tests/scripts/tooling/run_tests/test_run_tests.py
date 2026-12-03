@@ -125,7 +125,8 @@ class Main(unittest.TestCase):
         self.addCleanup(sys.path.__setitem__, slice(None), path)
         with mock.patch.multiple(run_tests, ROOT=self.root, AUDIT=self.root / "audit"), \
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            return run_tests.main(list(argv))
+            # Revised 2026-12-02: only --record writes the audit trail these tests read.
+            return run_tests.main([*argv, "--record"])
 
     def lines(self, name):
         path = self.root / "audit" / name

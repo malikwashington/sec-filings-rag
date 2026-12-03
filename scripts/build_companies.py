@@ -1,3 +1,18 @@
+"""Build the company table from the catalog and the SEC submissions files.
+
+    build_companies.py --catalog data/catalog.sqlite --submissions data/raw/sec_submissions
+        [--full] [--out FILE] [--aliases FILE]
+
+Only a build run with --full may write the tracked filingqa/resources/companies.json.
+Without it the build is taken to cover part of the catalog and goes to
+data/companies.json unless --out names another file; give that file to the tools with
+--companies.
+
+Every target of company_aliases.json is checked before anything is written. A full build
+must hold each target. A partial build may lack a target that the tracked full table
+holds (the loader drops that alias); a target in neither table is a typo. Exit 1 on a
+missing input or a bad alias target, 2 on a refused output path.
+"""
 import argparse
 import hashlib
 import json
@@ -8,8 +23,17 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from filingqa import canonical
 from filingqa.companies import normalise
+
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCES = ROOT / "filingqa" / "resources"
+TRACKED = RESOURCES / "companies.json"
+ALIASES = RESOURCES / "company_aliases.json"
+PARTIAL_OUT = ROOT / "data" / "companies.json"
 
 
 _LEGAL_WORDS = frozenset(
@@ -148,12 +172,38 @@ def build(catalog_path, submissions_dir) -> dict:
     }
 
 
+def _tickers(companies) -> set:
+    return {ticker for company in companies for ticker in company["tickers"]}
+
+
+def alias_errors(document, aliases_path, full) -> list[str]:
+    """One line per alias target the built table cannot take; empty when all is well."""
+    built = _tickers(document["companies"])
+    names = json.loads(Path(aliases_path).read_bytes())["names"]
+    missing = sorted({target for target in names.values() if target not in built}, key=str)
+    if missing and not full:
+        known = _tickers(json.loads(TRACKED.read_bytes())["companies"])
+        missing = [target for target in missing if target not in known]
+    scope = "the full catalog" if full else "this catalog or the full table"
+    return [f"{aliases_path}: alias target {target!r} is not a ticker of {scope}" for target in missing]
+
+
 def main(argv) -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Build the company table.")
     parser.add_argument("--catalog", type=Path, required=True)
     parser.add_argument("--submissions", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--full", action="store_true",
+                        help="the catalog is the whole S&P 500: write the tracked table")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="default: filingqa/resources/companies.json with --full, "
+                             "data/companies.json without")
+    parser.add_argument("--aliases", type=Path, default=ALIASES,
+                        help="hand aliases to check (default: filingqa/resources/company_aliases.json)")
     args = parser.parse_args(argv)
+    out = args.out if args.out is not None else TRACKED if args.full else PARTIAL_OUT
+    if not args.full and out.resolve() == TRACKED.resolve():
+        print(f"{str(out)!r} is the tracked full table: only --full writes it", file=sys.stderr)
+        return 2
 
     if not args.catalog.is_file():
         print(f"Missing catalog {str(args.catalog)!r}", file=sys.stderr)
@@ -162,7 +212,13 @@ def main(argv) -> int:
         print(f"Missing submissions directory {str(args.submissions)!r}", file=sys.stderr)
         return 1
 
-    args.out.write_bytes(canonical(build(args.catalog, args.submissions)))
+    document = build(args.catalog, args.submissions)
+    errors = alias_errors(document, args.aliases, args.full)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(canonical(document))
     return 0
 
 

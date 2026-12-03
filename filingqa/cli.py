@@ -42,15 +42,30 @@ def _index(args) -> int:
         if args.progress:
             print(f"embedded {done}/{total}", file=sys.stderr, flush=True)
 
+    # Calls and provider-reported tokens of this run only: a resumed build
+    # counts what it embedded, not what an earlier run did.
+    # A fake embedder makes no calls and reports nothing, so it is not asked to.
+    usage = {"calls": 0, "tokens": 0}
     try:
         embedder = embed.load_embedder(args.embedder)
-        report = index.build(store_path, out, embedder, batch=args.batch, progress=progress)
+        counted = None if isinstance(embedder, embed.FakeEmbedder) else usage
+        report = index.build(store_path, out, embedder, batch=args.batch, progress=progress, usage=counted)
     except (ValueError, RuntimeError, embed.EmbedError, OSError, sqlite3.Error, KeyboardInterrupt) as exc:
         if not had_output and not embedded and out.is_file():
             out.unlink()
+        if usage["calls"]:
+            print(f"embedding calls made: {usage['calls']}, tokens: {usage['tokens']}", file=sys.stderr)
         print(str(exc) or "index build interrupted", file=sys.stderr)
         return 1
 
+    from filingqa.record import embedding_cost_usd
+
+    tokens = usage["tokens"]
+    if usage["calls"] == 0:
+        cost = "0"
+    else:
+        cost = None if tokens is None else embedding_cost_usd(embedder.name, tokens)
+    report["embedding"] = {"model": embedder.name, "calls": usage["calls"], "tokens": tokens, "cost_usd": cost}
     print(canonical(report).decode("utf-8"))
     return 0
 

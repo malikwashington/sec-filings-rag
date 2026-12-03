@@ -136,6 +136,7 @@ class LoadRootTests(LoadCommandTestCase):
         corpus = self.corpus(patched=False)
         (corpus.root / "data").mkdir()
         shutil.copyfile(corpus.catalog, corpus.root / "data" / "catalog.sqlite")
+        shutil.copytree(corpus.audit, corpus.root / "data" / "check_extraction")     # where use_root reads the run log
         return corpus
 
     def test_root_points_the_loader_at_another_repository(self):
