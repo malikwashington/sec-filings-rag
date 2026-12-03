@@ -53,7 +53,7 @@
   <text x="40" y="364" font-size="16" font-weight="bold" fill="#52606D" font-family="Helvetica, Arial, sans-serif" text-anchor="start">2  SERVE EVIDENCE  (filingqa serve-mcp)</text>
   <rect x="40" y="396" width="470" height="140" rx="6" fill="#FFFFFF" stroke="#3E4C59" stroke-width="1.5"/>
   <text x="56" y="424" font-size="18" font-weight="bold" fill="#1F2933" font-family="Helvetica, Arial, sans-serif" text-anchor="start">Metrics layer, label check</text>
-  <text x="56" y="452" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">12 tagged: revenue, net income, operating income,</text>
+  <text x="56" y="452" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">13 tagged: revenue, net income, operating income,</text>
   <text x="56" y="474" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">cash flow, capex, D&amp;A, tax, interest, stock comp ...</text>
   <text x="56" y="496" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">5 computed: EBITDA, EBITDA margin, operating</text>
   <text x="56" y="518" font-size="15" font-weight="normal" fill="#3E4C59" font-family="Helvetica, Arial, sans-serif" text-anchor="start">margin, free cash flow, revenue growth</text>
