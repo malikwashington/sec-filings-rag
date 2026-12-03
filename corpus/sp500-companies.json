@@ -1,0 +1,9508 @@
+{
+ "about": "The build inputs of filingqa/resources/companies.json, written by scripts/build_companies.py --save-inputs: per registrant the catalog row and, from its SEC submissions file, the former names and tickers (null when there is no file). catalog_sha256 is the digest of the catalog they were read from.",
+ "catalog_sha256": "4d7916b98b8707109e691955b6213f054aac43ee973b3d93648ab15e5a9cd88a",
+ "companies": [
+  {
+   "cik": 1800,
+   "name": "ABBOTT LABORATORIES",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ABT"
+    ]
+   },
+   "tickers": [
+    "ABT"
+   ]
+  },
+  {
+   "cik": 2488,
+   "name": "ADVANCED MICRO DEVICES INC",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AMD"
+    ]
+   },
+   "tickers": [
+    "AMD"
+   ]
+  },
+  {
+   "cik": 2969,
+   "name": "Air Products & Chemicals, Inc.",
+   "sector": "Materials",
+   "sic": "2810",
+   "sic_label": "Industrial Inorganic Chemicals",
+   "sub_industry": "Industrial Gases",
+   "submission": {
+    "former_names": [
+     "AIR PRODUCTS & CHEMICALS INC /DE/"
+    ],
+    "tickers": [
+     "APD"
+    ]
+   },
+   "tickers": [
+    "APD"
+   ]
+  },
+  {
+   "cik": 4127,
+   "name": "SKYWORKS SOLUTIONS, INC.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "SKYWORKS SOLUTIONS INC",
+     "ALPHA INDUSTRIES INC"
+    ],
+    "tickers": [
+     "SWKS"
+    ]
+   },
+   "tickers": [
+    "SWKS"
+   ]
+  },
+  {
+   "cik": 4281,
+   "name": "Howmet Aerospace Inc.",
+   "sector": "Industrials",
+   "sic": "3350",
+   "sic_label": "Rolling Drawing & Extruding of  Nonferrous Metals",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "Arconic Inc.",
+     "ALCOA INC.",
+     "ALCOA INC",
+     "ALUMINUM CO OF AMERICA"
+    ],
+    "tickers": [
+     "HWM"
+    ]
+   },
+   "tickers": [
+    "HWM"
+   ]
+  },
+  {
+   "cik": 4904,
+   "name": "AMERICAN ELECTRIC POWER CO INC",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "AMERICAN ELECTRIC POWER COMPANY INC"
+    ],
+    "tickers": [
+     "AEP"
+    ]
+   },
+   "tickers": [
+    "AEP"
+   ]
+  },
+  {
+   "cik": 4962,
+   "name": "AMERICAN EXPRESS CO",
+   "sector": "Financials",
+   "sic": "6199",
+   "sic_label": "Finance Services",
+   "sub_industry": "Consumer Finance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AXP"
+    ]
+   },
+   "tickers": [
+    "AXP"
+   ]
+  },
+  {
+   "cik": 4977,
+   "name": "AFLAC INC",
+   "sector": "Financials",
+   "sic": "6321",
+   "sic_label": "Accident & Health Insurance",
+   "sub_industry": "Life & Health Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AFL"
+    ]
+   },
+   "tickers": [
+    "AFL"
+   ]
+  },
+  {
+   "cik": 5272,
+   "name": "AMERICAN INTERNATIONAL GROUP, INC.",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Multi-line Insurance",
+   "submission": {
+    "former_names": [
+     "AMERICAN INTERNATIONAL GROUP INC"
+    ],
+    "tickers": [
+     "AIG"
+    ]
+   },
+   "tickers": [
+    "AIG"
+   ]
+  },
+  {
+   "cik": 6281,
+   "name": "ANALOG DEVICES INC",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ADI"
+    ]
+   },
+   "tickers": [
+    "ADI"
+   ]
+  },
+  {
+   "cik": 6951,
+   "name": "APPLIED MATERIALS INC /DE",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductor Materials & Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AMAT"
+    ]
+   },
+   "tickers": [
+    "AMAT"
+   ]
+  },
+  {
+   "cik": 7084,
+   "name": "Archer-Daniels-Midland Co",
+   "sector": "Consumer Staples",
+   "sic": "2070",
+   "sic_label": "Fats & Oils",
+   "sub_industry": "Agricultural Products & Services",
+   "submission": {
+    "former_names": [
+     "Archer-Daniels-Midland Co",
+     "ARCHER DANIELS MIDLAND CO"
+    ],
+    "tickers": [
+     "ADM"
+    ]
+   },
+   "tickers": [
+    "ADM"
+   ]
+  },
+  {
+   "cik": 8670,
+   "name": "AUTOMATIC DATA PROCESSING INC",
+   "sector": "Industrials",
+   "sic": "7374",
+   "sic_label": "Services-Computer Processing & Data Preparation",
+   "sub_industry": "Human Resource & Employment Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ADP"
+    ]
+   },
+   "tickers": [
+    "ADP"
+   ]
+  },
+  {
+   "cik": 8818,
+   "name": "Avery Dennison Corp",
+   "sector": "Materials",
+   "sic": "2670",
+   "sic_label": "Converted Paper & Paperboard Prods (No Contaners/Boxes)",
+   "sub_industry": "Paper & Plastic Packaging Products & Materials",
+   "submission": {
+    "former_names": [
+     "AVERY DENNISON CORPORATION"
+    ],
+    "tickers": [
+     "AVY"
+    ]
+   },
+   "tickers": [
+    "AVY"
+   ]
+  },
+  {
+   "cik": 9389,
+   "name": "BALL Corp",
+   "sector": "Materials",
+   "sic": "3411",
+   "sic_label": "Metal Cans",
+   "sub_industry": "Metal, Glass & Plastic Containers",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BALL"
+    ]
+   },
+   "tickers": [
+    "BALL"
+   ]
+  },
+  {
+   "cik": 10456,
+   "name": "BAXTER INTERNATIONAL INC",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BAX"
+    ]
+   },
+   "tickers": [
+    "BAX"
+   ]
+  },
+  {
+   "cik": 10795,
+   "name": "BECTON DICKINSON & CO",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BDX"
+    ]
+   },
+   "tickers": [
+    "BDX"
+   ]
+  },
+  {
+   "cik": 11544,
+   "name": "BERKLEY W R CORP",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WRB",
+     "WRB-PE",
+     "WRB-PF",
+     "WRB-PG",
+     "WRB-PH"
+    ]
+   },
+   "tickers": [
+    "WRB"
+   ]
+  },
+  {
+   "cik": 12927,
+   "name": "BOEING CO",
+   "sector": "Industrials",
+   "sic": "3721",
+   "sic_label": "Aircraft",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BA",
+     "BA-PA"
+    ]
+   },
+   "tickers": [
+    "BA"
+   ]
+  },
+  {
+   "cik": 14272,
+   "name": "BRISTOL MYERS SQUIBB CO",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BMY",
+     "CELG-RI"
+    ]
+   },
+   "tickers": [
+    "BMY"
+   ]
+  },
+  {
+   "cik": 14693,
+   "name": "BROWN FORMAN CORP",
+   "sector": "Consumer Staples",
+   "sic": "2080",
+   "sic_label": "Beverages",
+   "sub_industry": "Distillers & Vintners",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BF-B",
+     "BF-A"
+    ]
+   },
+   "tickers": [
+    "BF.B"
+   ]
+  },
+  {
+   "cik": 16918,
+   "name": "CONSTELLATION BRANDS, INC.",
+   "sector": "Consumer Staples",
+   "sic": "2080",
+   "sic_label": "Beverages",
+   "sub_industry": "Distillers & Vintners",
+   "submission": {
+    "former_names": [
+     "CONSTELLATION BRANDS INC",
+     "CANANDAIGUA BRANDS INC",
+     "CANANDAIGUA WINE CO INC"
+    ],
+    "tickers": [
+     "STZ"
+    ]
+   },
+   "tickers": [
+    "STZ"
+   ]
+  },
+  {
+   "cik": 18230,
+   "name": "CATERPILLAR INC",
+   "sector": "Industrials",
+   "sic": "3531",
+   "sic_label": "Construction Machinery & Equip",
+   "sub_industry": "Construction Machinery & Heavy Transportation Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CAT"
+    ]
+   },
+   "tickers": [
+    "CAT"
+   ]
+  },
+  {
+   "cik": 19617,
+   "name": "JPMORGAN CHASE & CO",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "JPMORGAN CHASE & CO",
+     "J P MORGAN CHASE & CO",
+     "CHASE MANHATTAN CORP /DE/",
+     "CHEMICAL BANKING CORP"
+    ],
+    "tickers": [
+     "JPM",
+     "JPM-PC",
+     "AMJB",
+     "JPM-PD",
+     "JPM-PJ",
+     "JPM-PK",
+     "JPM-PL",
+     "JPM-PM",
+     "VYLD"
+    ]
+   },
+   "tickers": [
+    "JPM"
+   ]
+  },
+  {
+   "cik": 20286,
+   "name": "CINCINNATI FINANCIAL CORP",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CINF"
+    ]
+   },
+   "tickers": [
+    "CINF"
+   ]
+  },
+  {
+   "cik": 21076,
+   "name": "CLOROX CO /DE/",
+   "sector": "Consumer Staples",
+   "sic": "2842",
+   "sic_label": "Specialty Cleaning, Polishing and Sanitation Preparations",
+   "sub_industry": "Household Products",
+   "submission": {
+    "former_names": [
+     "CLOROX CO /DE/"
+    ],
+    "tickers": [
+     "CLX"
+    ]
+   },
+   "tickers": [
+    "CLX"
+   ]
+  },
+  {
+   "cik": 21344,
+   "name": "COCA COLA CO",
+   "sector": "Consumer Staples",
+   "sic": "2080",
+   "sic_label": "Beverages",
+   "sub_industry": "Soft Drinks & Non-alcoholic Beverages",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "KO"
+    ]
+   },
+   "tickers": [
+    "KO"
+   ]
+  },
+  {
+   "cik": 21665,
+   "name": "COLGATE PALMOLIVE CO",
+   "sector": "Consumer Staples",
+   "sic": "2844",
+   "sic_label": "Perfumes, Cosmetics & Other Toilet Preparations",
+   "sub_industry": "Household Products",
+   "submission": {
+    "former_names": [
+     "COLGATE PALMOLIVE CO"
+    ],
+    "tickers": [
+     "CL"
+    ]
+   },
+   "tickers": [
+    "CL"
+   ]
+  },
+  {
+   "cik": 24741,
+   "name": "CORNING INC /NY",
+   "sector": "Information Technology",
+   "sic": "3357",
+   "sic_label": "Drawing & Insulating of  Nonferrous Wire",
+   "sub_industry": "Electronic Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GLW"
+    ]
+   },
+   "tickers": [
+    "GLW"
+   ]
+  },
+  {
+   "cik": 26172,
+   "name": "CUMMINS INC",
+   "sector": "Industrials",
+   "sic": "3510",
+   "sic_label": "Engines & Turbines",
+   "sub_industry": "Construction Machinery & Heavy Transportation Equipment",
+   "submission": {
+    "former_names": [
+     "CUMMINS ENGINE CO INC"
+    ],
+    "tickers": [
+     "CMI"
+    ]
+   },
+   "tickers": [
+    "CMI"
+   ]
+  },
+  {
+   "cik": 27419,
+   "name": "TARGET CORP",
+   "sector": "Consumer Staples",
+   "sic": "5331",
+   "sic_label": "Retail-Variety Stores",
+   "sub_industry": "Consumer Staples Merchandise Retail",
+   "submission": {
+    "former_names": [
+     "DAYTON HUDSON CORP"
+    ],
+    "tickers": [
+     "TGT"
+    ]
+   },
+   "tickers": [
+    "TGT"
+   ]
+  },
+  {
+   "cik": 27904,
+   "name": "DELTA AIR LINES, INC.",
+   "sector": "Industrials",
+   "sic": "4512",
+   "sic_label": "Air Transportation, Scheduled",
+   "sub_industry": "Passenger Airlines",
+   "submission": {
+    "former_names": [
+     "DELTA AIR LINES INC /DE/"
+    ],
+    "tickers": [
+     "DAL"
+    ]
+   },
+   "tickers": [
+    "DAL"
+   ]
+  },
+  {
+   "cik": 29534,
+   "name": "DOLLAR GENERAL CORP",
+   "sector": "Consumer Staples",
+   "sic": "5331",
+   "sic_label": "Retail-Variety Stores",
+   "sub_industry": "Consumer Staples Merchandise Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DG"
+    ]
+   },
+   "tickers": [
+    "DG"
+   ]
+  },
+  {
+   "cik": 29905,
+   "name": "DOVER Corp",
+   "sector": "Industrials",
+   "sic": "3530",
+   "sic_label": "Construction, Mining & Materials Handling Machinery & Equip",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DOV"
+    ]
+   },
+   "tickers": [
+    "DOV"
+   ]
+  },
+  {
+   "cik": 29989,
+   "name": "OMNICOM GROUP INC.",
+   "sector": "Communication Services",
+   "sic": "7311",
+   "sic_label": "Services-Advertising Agencies",
+   "sub_industry": "Advertising",
+   "submission": {
+    "former_names": [
+     "OMNICOM GROUP INC"
+    ],
+    "tickers": [
+     "OMC"
+    ]
+   },
+   "tickers": [
+    "OMC"
+   ]
+  },
+  {
+   "cik": 31462,
+   "name": "ECOLAB INC.",
+   "sector": "Materials",
+   "sic": "2840",
+   "sic_label": "Soap, Detergents, Cleang Preparations, Perfumes, Cosmetics",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [
+     "ECOLAB INC"
+    ],
+    "tickers": [
+     "ECL"
+    ]
+   },
+   "tickers": [
+    "ECL"
+   ]
+  },
+  {
+   "cik": 31791,
+   "name": "REVVITY, INC.",
+   "sector": "Health Care",
+   "sic": "3826",
+   "sic_label": "Laboratory Analytical Instruments",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "PERKINELMER INC",
+     "EG&G INC"
+    ],
+    "tickers": [
+     "RVTY"
+    ]
+   },
+   "tickers": [
+    "RVTY"
+   ]
+  },
+  {
+   "cik": 32604,
+   "name": "EMERSON ELECTRIC CO",
+   "sector": "Industrials",
+   "sic": "3600",
+   "sic_label": "Electronic & Other Electrical Equipment (No Computer Equip)",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EMR"
+    ]
+   },
+   "tickers": [
+    "EMR"
+   ]
+  },
+  {
+   "cik": 33185,
+   "name": "EQUIFAX INC",
+   "sector": "Industrials",
+   "sic": "7320",
+   "sic_label": "Services-Consumer Credit Reporting, Collection Agencies",
+   "sub_industry": "Research & Consulting Services",
+   "submission": {
+    "former_names": [
+     "EQUIFAX INC"
+    ],
+    "tickers": [
+     "EFX"
+    ]
+   },
+   "tickers": [
+    "EFX"
+   ]
+  },
+  {
+   "cik": 33213,
+   "name": "EQT Corp",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "EQUITABLE RESOURCES INC /PA/"
+    ],
+    "tickers": [
+     "EQT"
+    ]
+   },
+   "tickers": [
+    "EQT"
+   ]
+  },
+  {
+   "cik": 34088,
+   "name": "EXXON MOBIL CORP",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Integrated Oil & Gas",
+   "submission": {
+    "former_names": [
+     "EXXON CORP"
+    ],
+    "tickers": []
+   },
+   "tickers": [
+    "XOM"
+   ]
+  },
+  {
+   "cik": 34903,
+   "name": "FEDERAL REALTY INVESTMENT TRUST",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Retail REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FRT",
+     "FRT-PC"
+    ]
+   },
+   "tickers": [
+    "FRT"
+   ]
+  },
+  {
+   "cik": 35527,
+   "name": "FIFTH THIRD BANCORP",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FITB",
+     "FITB-PA",
+     "FITB-PI",
+     "FITB-PK",
+     "FITB-PM"
+    ]
+   },
+   "tickers": [
+    "FITB"
+   ]
+  },
+  {
+   "cik": 36104,
+   "name": "US BANCORP \\DE\\",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "FIRST BANK SYSTEM INC"
+    ],
+    "tickers": [
+     "USB",
+     "USB-PA",
+     "USB-PH",
+     "USB-PP",
+     "USB-PQ",
+     "USB-PR",
+     "USB-PS"
+    ]
+   },
+   "tickers": [
+    "USB"
+   ]
+  },
+  {
+   "cik": 36270,
+   "name": "M&T BANK CORP",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [
+     "FIRST EMPIRE STATE CORP"
+    ],
+    "tickers": [
+     "MTB",
+     "MTB-PH",
+     "MTB-PJ",
+     "MTB-PK",
+     "MTB-PL"
+    ]
+   },
+   "tickers": [
+    "MTB"
+   ]
+  },
+  {
+   "cik": 37996,
+   "name": "FORD MOTOR CO",
+   "sector": "Consumer Discretionary",
+   "sic": "3711",
+   "sic_label": "Motor Vehicles & Passenger Car Bodies",
+   "sub_industry": "Automobile Manufacturers",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "F",
+     "F-PB",
+     "F-PC",
+     "F-PD"
+    ]
+   },
+   "tickers": [
+    "F"
+   ]
+  },
+  {
+   "cik": 38777,
+   "name": "FRANKLIN TEMPLETON INC",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "FRANKLIN RESOURCES INC"
+    ],
+    "tickers": [
+     "BEN"
+    ]
+   },
+   "tickers": [
+    "BEN"
+   ]
+  },
+  {
+   "cik": 40533,
+   "name": "GENERAL DYNAMICS CORP",
+   "sector": "Industrials",
+   "sic": "3730",
+   "sic_label": "Ship & Boat Building & Repairing",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GD"
+    ]
+   },
+   "tickers": [
+    "GD"
+   ]
+  },
+  {
+   "cik": 40545,
+   "name": "GENERAL ELECTRIC CO",
+   "sector": "Industrials",
+   "sic": "3600",
+   "sic_label": "Electronic & Other Electrical Equipment (No Computer Equip)",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GE"
+    ]
+   },
+   "tickers": [
+    "GE"
+   ]
+  },
+  {
+   "cik": 40704,
+   "name": "GENERAL MILLS INC",
+   "sector": "Consumer Staples",
+   "sic": "2040",
+   "sic_label": "Grain Mill Products",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GIS"
+    ]
+   },
+   "tickers": [
+    "GIS"
+   ]
+  },
+  {
+   "cik": 40987,
+   "name": "GENUINE PARTS CO",
+   "sector": "Consumer Discretionary",
+   "sic": "5013",
+   "sic_label": "Wholesale-Motor Vehicle Supplies & New Parts",
+   "sub_industry": "Distributors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GPC"
+    ]
+   },
+   "tickers": [
+    "GPC"
+   ]
+  },
+  {
+   "cik": 45012,
+   "name": "HALLIBURTON CO",
+   "sector": "Energy",
+   "sic": "1389",
+   "sic_label": "Oil & Gas Field Services, NEC",
+   "sub_industry": "Oil & Gas Equipment & Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HAL"
+    ]
+   },
+   "tickers": [
+    "HAL"
+   ]
+  },
+  {
+   "cik": 46080,
+   "name": "HASBRO, INC.",
+   "sector": "Consumer Discretionary",
+   "sic": "3944",
+   "sic_label": "Games, Toys & Children's Vehicles (No Dolls & Bicycles)",
+   "sub_industry": "Leisure Products",
+   "submission": {
+    "former_names": [
+     "HASBRO INC"
+    ],
+    "tickers": [
+     "HAS"
+    ]
+   },
+   "tickers": [
+    "HAS"
+   ]
+  },
+  {
+   "cik": 47111,
+   "name": "HERSHEY CO",
+   "sector": "Consumer Staples",
+   "sic": "2060",
+   "sic_label": "Sugar & Confectionery Products",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "HERSHEY FOODS CORP"
+    ],
+    "tickers": [
+     "HSY"
+    ]
+   },
+   "tickers": [
+    "HSY"
+   ]
+  },
+  {
+   "cik": 47217,
+   "name": "HP INC",
+   "sector": "Information Technology",
+   "sic": "3570",
+   "sic_label": "Computer & office Equipment",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "HEWLETT PACKARD CO"
+    ],
+    "tickers": [
+     "HPQ"
+    ]
+   },
+   "tickers": [
+    "HPQ"
+   ]
+  },
+  {
+   "cik": 48465,
+   "name": "HORMEL FOODS CORP /DE/",
+   "sector": "Consumer Staples",
+   "sic": "2011",
+   "sic_label": "Meat Packing Plants",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "HORMEL GEO A & CO"
+    ],
+    "tickers": [
+     "HRL"
+    ]
+   },
+   "tickers": [
+    "HRL"
+   ]
+  },
+  {
+   "cik": 48898,
+   "name": "HUBBELL INC",
+   "sector": "Industrials",
+   "sic": "3670",
+   "sic_label": "Electronic Components & Accessories",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HUBB"
+    ]
+   },
+   "tickers": [
+    "HUBB"
+   ]
+  },
+  {
+   "cik": 49071,
+   "name": "HUMANA INC",
+   "sector": "Health Care",
+   "sic": "6324",
+   "sic_label": "Hospital & Medical Service Plans",
+   "sub_industry": "Managed Health Care",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HUM"
+    ]
+   },
+   "tickers": [
+    "HUM"
+   ]
+  },
+  {
+   "cik": 49196,
+   "name": "HUNTINGTON BANCSHARES INC /MD/",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [
+     "HUNTINGTON BANCSHARES INC /MD/",
+     "HUNTINGTON BANCSHARES INC/MD"
+    ],
+    "tickers": [
+     "HBAN",
+     "HBANL",
+     "HBANM",
+     "HBANP",
+     "HBANZ"
+    ]
+   },
+   "tickers": [
+    "HBAN"
+   ]
+  },
+  {
+   "cik": 49826,
+   "name": "ILLINOIS TOOL WORKS INC",
+   "sector": "Industrials",
+   "sic": "3560",
+   "sic_label": "General Industrial Machinery & Equipment",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ITW"
+    ]
+   },
+   "tickers": [
+    "ITW"
+   ]
+  },
+  {
+   "cik": 50863,
+   "name": "INTEL CORP",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "INTC"
+    ]
+   },
+   "tickers": [
+    "INTC"
+   ]
+  },
+  {
+   "cik": 51143,
+   "name": "INTERNATIONAL BUSINESS MACHINES CORP",
+   "sector": "Information Technology",
+   "sic": "3570",
+   "sic_label": "Computer & office Equipment",
+   "sub_industry": "IT Consulting & Other Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IBM"
+    ]
+   },
+   "tickers": [
+    "IBM"
+   ]
+  },
+  {
+   "cik": 51253,
+   "name": "INTERNATIONAL FLAVORS & FRAGRANCES INC",
+   "sector": "Materials",
+   "sic": "2860",
+   "sic_label": "Industrial Organic Chemicals",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IFF"
+    ]
+   },
+   "tickers": [
+    "IFF"
+   ]
+  },
+  {
+   "cik": 51434,
+   "name": "INTERNATIONAL PAPER CO /NEW/",
+   "sector": "Materials",
+   "sic": "2621",
+   "sic_label": "Paper Mills",
+   "sub_industry": "Paper & Plastic Packaging Products & Materials",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IP",
+     "INPAP"
+    ]
+   },
+   "tickers": [
+    "IP"
+   ]
+  },
+  {
+   "cik": 52988,
+   "name": "JACOBS SOLUTIONS INC.",
+   "sector": "Industrials",
+   "sic": "1600",
+   "sic_label": "Heavy Construction Other Than Bldg Const - Contractors",
+   "sub_industry": "Construction & Engineering",
+   "submission": {
+    "former_names": [
+     "JACOBS ENGINEERING GROUP INC /DE/"
+    ],
+    "tickers": [
+     "J"
+    ]
+   },
+   "tickers": [
+    "J"
+   ]
+  },
+  {
+   "cik": 55785,
+   "name": "KIMBERLY CLARK CORP",
+   "sector": "Consumer Staples",
+   "sic": "2670",
+   "sic_label": "Converted Paper & Paperboard Prods (No Contaners/Boxes)",
+   "sub_industry": "Household Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "KMB"
+    ]
+   },
+   "tickers": [
+    "KMB"
+   ]
+  },
+  {
+   "cik": 56873,
+   "name": "KROGER CO",
+   "sector": "Consumer Staples",
+   "sic": "5411",
+   "sic_label": "Retail-Grocery Stores",
+   "sub_industry": "Food Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "KR"
+    ]
+   },
+   "tickers": [
+    "KR"
+   ]
+  },
+  {
+   "cik": 59478,
+   "name": "ELI LILLY & Co",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [
+     "LILLY ELI & CO",
+     "LILLY ELI & CO ET AL"
+    ],
+    "tickers": [
+     "LLY"
+    ]
+   },
+   "tickers": [
+    "LLY"
+   ]
+  },
+  {
+   "cik": 60086,
+   "name": "LOEWS CORP",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Multi-line Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "L"
+    ]
+   },
+   "tickers": [
+    "L"
+   ]
+  },
+  {
+   "cik": 60667,
+   "name": "LOWES COMPANIES INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5211",
+   "sic_label": "Retail-Lumber & Other Building Materials Dealers",
+   "sub_industry": "Home Improvement Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LOW"
+    ]
+   },
+   "tickers": [
+    "LOW"
+   ]
+  },
+  {
+   "cik": 62709,
+   "name": "MARSH & MCLENNAN COMPANIES, INC.",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [
+     "MARSH & MCLENNAN COMPANIES INC"
+    ],
+    "tickers": [
+     "MRSH"
+    ]
+   },
+   "tickers": [
+    "MRSH"
+   ]
+  },
+  {
+   "cik": 62996,
+   "name": "MASCO CORP /DE/",
+   "sector": "Industrials",
+   "sic": "3430",
+   "sic_label": "Heating Equip, Except Elec & Warm Air; & Plumbing Fixtures",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MAS"
+    ]
+   },
+   "tickers": [
+    "MAS"
+   ]
+  },
+  {
+   "cik": 63754,
+   "name": "MCCORMICK & CO INC",
+   "sector": "Consumer Staples",
+   "sic": "2090",
+   "sic_label": "Miscellaneous Food Preparations & Kindred Products",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "MCCORMICK & CO INC"
+    ],
+    "tickers": [
+     "MKC",
+     "MKC-V"
+    ]
+   },
+   "tickers": [
+    "MKC"
+   ]
+  },
+  {
+   "cik": 63908,
+   "name": "MCDONALDS CORP",
+   "sector": "Consumer Discretionary",
+   "sic": "5812",
+   "sic_label": "Retail-Eating  Places",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MCD"
+    ]
+   },
+   "tickers": [
+    "MCD"
+   ]
+  },
+  {
+   "cik": 64040,
+   "name": "S&P Global Inc.",
+   "sector": "Financials",
+   "sic": "7320",
+   "sic_label": "Services-Consumer Credit Reporting, Collection Agencies",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "MCGRAW HILL FINANCIAL INC",
+     "MCGRAW-HILL COMPANIES INC",
+     "MCGRAW HILL INC"
+    ],
+    "tickers": [
+     "SPGI"
+    ]
+   },
+   "tickers": [
+    "SPGI"
+   ]
+  },
+  {
+   "cik": 64803,
+   "name": "CVS HEALTH Corp",
+   "sector": "Health Care",
+   "sic": "5912",
+   "sic_label": "Retail-Drug Stores and Proprietary Stores",
+   "sub_industry": "Health Care Services",
+   "submission": {
+    "former_names": [
+     "CVS CAREMARK CORP",
+     "CVS/CAREMARK CORP",
+     "CVS CORP",
+     "MELVILLE CORP"
+    ],
+    "tickers": [
+     "CVS"
+    ]
+   },
+   "tickers": [
+    "CVS"
+   ]
+  },
+  {
+   "cik": 65984,
+   "name": "ENTERGY CORP /DE/",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "ENTERGY CORP/FL"
+    ],
+    "tickers": [
+     "ETR"
+    ]
+   },
+   "tickers": [
+    "ETR"
+   ]
+  },
+  {
+   "cik": 66740,
+   "name": "3M CO",
+   "sector": "Industrials",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Industrial Conglomerates",
+   "submission": {
+    "former_names": [
+     "MINNESOTA MINING & MANUFACTURING CO"
+    ],
+    "tickers": [
+     "MMM"
+    ]
+   },
+   "tickers": [
+    "MMM"
+   ]
+  },
+  {
+   "cik": 68505,
+   "name": "Motorola Solutions, Inc.",
+   "sector": "Information Technology",
+   "sic": "3663",
+   "sic_label": "Radio & Tv Broadcasting & Communications Equipment",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [
+     "MOTOROLA INC"
+    ],
+    "tickers": [
+     "MSI"
+    ]
+   },
+   "tickers": [
+    "MSI"
+   ]
+  },
+  {
+   "cik": 70858,
+   "name": "BANK OF AMERICA CORP /DE/",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "BANKAMERICA CORP/DE/",
+     "NATIONSBANK CORP"
+    ],
+    "tickers": [
+     "BAC",
+     "BML-PG",
+     "BML-PL",
+     "BAC-PB",
+     "BAC-PK",
+     "BAC-PE",
+     "BAC-PL",
+     "BAC-PM",
+     "BAC-PN",
+     "BAC-PO",
+     "BAC-PP",
+     "BAC-PQ",
+     "BAC-PS",
+     "BACRP",
+     "BML-PH",
+     "BML-PJ",
+     "MER-PK"
+    ]
+   },
+   "tickers": [
+    "BAC"
+   ]
+  },
+  {
+   "cik": 72331,
+   "name": "NORDSON CORP",
+   "sector": "Industrials",
+   "sic": "3569",
+   "sic_label": "General Industrial Machinery & Equipment, NEC",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NDSN"
+    ]
+   },
+   "tickers": [
+    "NDSN"
+   ]
+  },
+  {
+   "cik": 72741,
+   "name": "EVERSOURCE ENERGY",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "NORTHEAST UTILITIES",
+     "NORTHEAST UTILITIES SYSTEM"
+    ],
+    "tickers": [
+     "ES"
+    ]
+   },
+   "tickers": [
+    "ES"
+   ]
+  },
+  {
+   "cik": 72903,
+   "name": "XCEL ENERGY INC",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "NORTHERN STATES POWER CO /MN/"
+    ],
+    "tickers": [
+     "XEL",
+     "XELLL"
+    ]
+   },
+   "tickers": [
+    "XEL"
+   ]
+  },
+  {
+   "cik": 72971,
+   "name": "WELLS FARGO & COMPANY/MN",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "WELLS FARGO & CO/MN",
+     "NORWEST CORP"
+    ],
+    "tickers": [
+     "WFC",
+     "WFC-PY",
+     "WFC-PL",
+     "WFC-PC",
+     "WFCNP",
+     "WFC-PA",
+     "WFC-PD",
+     "WFC-PZ"
+    ]
+   },
+   "tickers": [
+    "WFC"
+   ]
+  },
+  {
+   "cik": 73124,
+   "name": "NORTHERN TRUST CORP",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NTRS",
+     "NTRSO"
+    ]
+   },
+   "tickers": [
+    "NTRS"
+   ]
+  },
+  {
+   "cik": 73309,
+   "name": "NUCOR CORP",
+   "sector": "Materials",
+   "sic": "3312",
+   "sic_label": "Steel Works, Blast Furnaces & Rolling Mills (Coke Ovens)",
+   "sub_industry": "Steel",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NUE"
+    ]
+   },
+   "tickers": [
+    "NUE"
+   ]
+  },
+  {
+   "cik": 74208,
+   "name": "UDR, Inc.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Multi-Family Residential REITs",
+   "submission": {
+    "former_names": [
+     "UNITED DOMINION REALTY TRUST INC"
+    ],
+    "tickers": [
+     "UDR"
+    ]
+   },
+   "tickers": [
+    "UDR"
+   ]
+  },
+  {
+   "cik": 75362,
+   "name": "PACCAR INC",
+   "sector": "Industrials",
+   "sic": "3711",
+   "sic_label": "Motor Vehicles & Passenger Car Bodies",
+   "sub_industry": "Construction Machinery & Heavy Transportation Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PCAR"
+    ]
+   },
+   "tickers": [
+    "PCAR"
+   ]
+  },
+  {
+   "cik": 75677,
+   "name": "PACKAGING CORP OF AMERICA",
+   "sector": "Materials",
+   "sic": "2650",
+   "sic_label": "Paperboard Containers & Boxes",
+   "sub_industry": "Paper & Plastic Packaging Products & Materials",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PKG"
+    ]
+   },
+   "tickers": [
+    "PKG"
+   ]
+  },
+  {
+   "cik": 76334,
+   "name": "Parker-Hannifin Corp",
+   "sector": "Industrials",
+   "sic": "3490",
+   "sic_label": "Miscellaneous Fabricated Metal Products",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "PARKER HANNIFIN CORP"
+    ],
+    "tickers": [
+     "PH"
+    ]
+   },
+   "tickers": [
+    "PH"
+   ]
+  },
+  {
+   "cik": 77360,
+   "name": "PENTAIR plc",
+   "sector": "Industrials",
+   "sic": "3550",
+   "sic_label": "Special Industry Machinery (No Metalworking Machinery)",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "PENTAIR LTD",
+     "PENTAIR INC"
+    ],
+    "tickers": [
+     "PNR"
+    ]
+   },
+   "tickers": [
+    "PNR"
+   ]
+  },
+  {
+   "cik": 77476,
+   "name": "PEPSICO INC",
+   "sector": "Consumer Staples",
+   "sic": "2080",
+   "sic_label": "Beverages",
+   "sub_industry": "Soft Drinks & Non-alcoholic Beverages",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PEP"
+    ]
+   },
+   "tickers": [
+    "PEP"
+   ]
+  },
+  {
+   "cik": 78003,
+   "name": "PFIZER INC",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [
+     "PFIZER INC"
+    ],
+    "tickers": [
+     "PFE"
+    ]
+   },
+   "tickers": [
+    "PFE"
+   ]
+  },
+  {
+   "cik": 79282,
+   "name": "BROWN & BROWN, INC.",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [
+     "BROWN & BROWN, INC",
+     "BROWN & BROWN INC",
+     "POE & BROWN INC"
+    ],
+    "tickers": [
+     "BRO"
+    ]
+   },
+   "tickers": [
+    "BRO"
+   ]
+  },
+  {
+   "cik": 79879,
+   "name": "PPG INDUSTRIES INC",
+   "sector": "Materials",
+   "sic": "2851",
+   "sic_label": "Paints, Varnishes, Lacquers, Enamels & Allied Prods",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PPG"
+    ]
+   },
+   "tickers": [
+    "PPG"
+   ]
+  },
+  {
+   "cik": 80424,
+   "name": "PROCTER & GAMBLE Co",
+   "sector": "Consumer Staples",
+   "sic": "2840",
+   "sic_label": "Soap, Detergents, Cleang Preparations, Perfumes, Cosmetics",
+   "sub_industry": "Personal Care Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PG"
+    ]
+   },
+   "tickers": [
+    "PG"
+   ]
+  },
+  {
+   "cik": 80661,
+   "name": "PROGRESSIVE CORP/OH/",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PGR"
+    ]
+   },
+   "tickers": [
+    "PGR"
+   ]
+  },
+  {
+   "cik": 84839,
+   "name": "ROLLINS INC",
+   "sector": "Industrials",
+   "sic": "7340",
+   "sic_label": "Services-To Dwellings & Other Buildings",
+   "sub_industry": "Environmental & Facilities Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ROL"
+    ]
+   },
+   "tickers": [
+    "ROL"
+   ]
+  },
+  {
+   "cik": 86312,
+   "name": "TRAVELERS COMPANIES, INC.",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [
+     "ST PAUL TRAVELERS COMPANIES INC",
+     "ST PAUL COMPANIES INC /MN/",
+     "ST PAUL FIRE & MARINE INSURANCE CO/MD"
+    ],
+    "tickers": [
+     "TRV"
+    ]
+   },
+   "tickers": [
+    "TRV"
+   ]
+  },
+  {
+   "cik": 87347,
+   "name": "SLB LIMITED/NV",
+   "sector": "Energy",
+   "sic": "1389",
+   "sic_label": "Oil & Gas Field Services, NEC",
+   "sub_industry": "Oil & Gas Equipment & Services",
+   "submission": {
+    "former_names": [
+     "SCHLUMBERGER LIMITED/NV",
+     "SCHLUMBERGER LTD /NV/",
+     "SCHLUMBERGER LTD /NY/"
+    ],
+    "tickers": [
+     "SLB"
+    ]
+   },
+   "tickers": [
+    "SLB"
+   ]
+  },
+  {
+   "cik": 89800,
+   "name": "SHERWIN WILLIAMS CO",
+   "sector": "Materials",
+   "sic": "5200",
+   "sic_label": "Retail-Building Materials, Hardware, Garden Supply",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SHW"
+    ]
+   },
+   "tickers": [
+    "SHW"
+   ]
+  },
+  {
+   "cik": 91142,
+   "name": "SMITH A O CORP",
+   "sector": "Industrials",
+   "sic": "3630",
+   "sic_label": "Household Appliances",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AOS"
+    ]
+   },
+   "tickers": [
+    "AOS"
+   ]
+  },
+  {
+   "cik": 91419,
+   "name": "J M SMUCKER Co",
+   "sector": "Consumer Staples",
+   "sic": "2033",
+   "sic_label": "Canned, Fruits, Veg, Preserves, Jams & Jellies",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "SMUCKER J M CO"
+    ],
+    "tickers": [
+     "SJM"
+    ]
+   },
+   "tickers": [
+    "SJM"
+   ]
+  },
+  {
+   "cik": 91440,
+   "name": "Snap-on Inc",
+   "sector": "Industrials",
+   "sic": "3420",
+   "sic_label": "Cutlery, Handtools & General Hardware",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "SNAP ON INC",
+     "SNAP ON TOOLS CORP"
+    ],
+    "tickers": [
+     "SNA"
+    ]
+   },
+   "tickers": [
+    "SNA"
+   ]
+  },
+  {
+   "cik": 91576,
+   "name": "KEYCORP /NEW/",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [
+     "KEYCORP/NEW",
+     "SOCIETY CORP"
+    ],
+    "tickers": [
+     "KEY",
+     "KEY-PK",
+     "KEY-PI",
+     "KEY-PJ",
+     "KEY-PL"
+    ]
+   },
+   "tickers": [
+    "KEY"
+   ]
+  },
+  {
+   "cik": 92122,
+   "name": "SOUTHERN CO",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "SOUTHERN CO"
+    ],
+    "tickers": [
+     "SO",
+     "SOJC",
+     "SOJD",
+     "SOJE",
+     "SOJF",
+     "SOMN"
+    ]
+   },
+   "tickers": [
+    "SO"
+   ]
+  },
+  {
+   "cik": 92230,
+   "name": "TRUIST FINANCIAL CORP",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "BB&T CORP",
+     "SOUTHERN NATIONAL CORP /NC/"
+    ],
+    "tickers": [
+     "TFC",
+     "TFC-PI",
+     "TFC-PO",
+     "TFC-PR"
+    ]
+   },
+   "tickers": [
+    "TFC"
+   ]
+  },
+  {
+   "cik": 92380,
+   "name": "SOUTHWEST AIRLINES CO",
+   "sector": "Industrials",
+   "sic": "4512",
+   "sic_label": "Air Transportation, Scheduled",
+   "sub_industry": "Passenger Airlines",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LUV"
+    ]
+   },
+   "tickers": [
+    "LUV"
+   ]
+  },
+  {
+   "cik": 93410,
+   "name": "CHEVRON CORP",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Integrated Oil & Gas",
+   "submission": {
+    "former_names": [
+     "CHEVRONTEXACO CORP"
+    ],
+    "tickers": [
+     "CVX"
+    ]
+   },
+   "tickers": [
+    "CVX"
+   ]
+  },
+  {
+   "cik": 93556,
+   "name": "STANLEY BLACK & DECKER, INC.",
+   "sector": "Industrials",
+   "sic": "3420",
+   "sic_label": "Cutlery, Handtools & General Hardware",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "STANLEY WORKS"
+    ],
+    "tickers": [
+     "SWK"
+    ]
+   },
+   "tickers": [
+    "SWK"
+   ]
+  },
+  {
+   "cik": 93751,
+   "name": "STATE STREET CORP",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "STATE STREET CORP",
+     "STATE STREET Corp",
+     "STATE STREET BOSTON CORP"
+    ],
+    "tickers": [
+     "STT",
+     "STT-PG"
+    ]
+   },
+   "tickers": [
+    "STT"
+   ]
+  },
+  {
+   "cik": 96021,
+   "name": "SYSCO CORP",
+   "sector": "Consumer Staples",
+   "sic": "5140",
+   "sic_label": "Wholesale-Groceries & Related Products",
+   "sub_industry": "Food Distributors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SYY"
+    ]
+   },
+   "tickers": [
+    "SYY"
+   ]
+  },
+  {
+   "cik": 97210,
+   "name": "TERADYNE, INC",
+   "sector": "Information Technology",
+   "sic": "3825",
+   "sic_label": "Instruments For Meas & Testing of  Electricity & Elec Signals",
+   "sub_industry": "Semiconductor Materials & Equipment",
+   "submission": {
+    "former_names": [
+     "TERADYNE INC"
+    ],
+    "tickers": [
+     "TER"
+    ]
+   },
+   "tickers": [
+    "TER"
+   ]
+  },
+  {
+   "cik": 97476,
+   "name": "TEXAS INSTRUMENTS INC",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TXN"
+    ]
+   },
+   "tickers": [
+    "TXN"
+   ]
+  },
+  {
+   "cik": 97745,
+   "name": "THERMO FISHER SCIENTIFIC INC.",
+   "sector": "Health Care",
+   "sic": "3829",
+   "sic_label": "Measuring & Controlling Devices, NEC",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "THERMO ELECTRON CORP"
+    ],
+    "tickers": [
+     "TMO"
+    ]
+   },
+   "tickers": [
+    "TMO"
+   ]
+  },
+  {
+   "cik": 100493,
+   "name": "TYSON FOODS, INC.",
+   "sector": "Consumer Staples",
+   "sic": "2015",
+   "sic_label": "Poultry Slaughtering and Processing",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "TYSON FOODS INC"
+    ],
+    "tickers": [
+     "TSN"
+    ]
+   },
+   "tickers": [
+    "TSN"
+   ]
+  },
+  {
+   "cik": 100517,
+   "name": "United Airlines Holdings, Inc.",
+   "sector": "Industrials",
+   "sic": "4512",
+   "sic_label": "Air Transportation, Scheduled",
+   "sub_industry": "Passenger Airlines",
+   "submission": {
+    "former_names": [
+     "United Continental Holdings, Inc.",
+     "UAL CORP /DE/"
+    ],
+    "tickers": [
+     "UAL"
+    ]
+   },
+   "tickers": [
+    "UAL"
+   ]
+  },
+  {
+   "cik": 100885,
+   "name": "UNION PACIFIC CORP",
+   "sector": "Industrials",
+   "sic": "4011",
+   "sic_label": "Railroads, Line-Haul Operating",
+   "sub_industry": "Rail Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "UNP"
+    ]
+   },
+   "tickers": [
+    "UNP"
+   ]
+  },
+  {
+   "cik": 101829,
+   "name": "RTX Corp",
+   "sector": "Industrials",
+   "sic": "3724",
+   "sic_label": "Aircraft Engines & Engine Parts",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "RAYTHEON TECHNOLOGIES CORP",
+     "UNITED TECHNOLOGIES CORP /DE/"
+    ],
+    "tickers": [
+     "RTX"
+    ]
+   },
+   "tickers": [
+    "RTX"
+   ]
+  },
+  {
+   "cik": 104169,
+   "name": "Walmart Inc.",
+   "sector": "Consumer Staples",
+   "sic": "5331",
+   "sic_label": "Retail-Variety Stores",
+   "sub_industry": "Consumer Staples Merchandise Retail",
+   "submission": {
+    "former_names": [
+     "Walmart Inc.",
+     "WAL MART STORES INC"
+    ],
+    "tickers": [
+     "WMT"
+    ]
+   },
+   "tickers": [
+    "WMT"
+   ]
+  },
+  {
+   "cik": 105634,
+   "name": "EMCOR Group, Inc.",
+   "sector": "Industrials",
+   "sic": "1731",
+   "sic_label": "Electrical Work",
+   "sub_industry": "Construction & Engineering",
+   "submission": {
+    "former_names": [
+     "EMCOR GROUP INC",
+     "JWP INC/DE/"
+    ],
+    "tickers": [
+     "EME"
+    ]
+   },
+   "tickers": [
+    "EME"
+   ]
+  },
+  {
+   "cik": 105770,
+   "name": "WEST PHARMACEUTICAL SERVICES INC",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Supplies",
+   "submission": {
+    "former_names": [
+     "WEST CO INC"
+    ],
+    "tickers": [
+     "WST"
+    ]
+   },
+   "tickers": [
+    "WST"
+   ]
+  },
+  {
+   "cik": 106040,
+   "name": "WESTERN DIGITAL CORP",
+   "sector": "Information Technology",
+   "sic": "3572",
+   "sic_label": "Computer Storage Devices",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WDC"
+    ]
+   },
+   "tickers": [
+    "WDC"
+   ]
+  },
+  {
+   "cik": 106535,
+   "name": "WEYERHAEUSER CO",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Timber REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WY"
+    ]
+   },
+   "tickers": [
+    "WY"
+   ]
+  },
+  {
+   "cik": 107263,
+   "name": "WILLIAMS COMPANIES, INC.",
+   "sector": "Energy",
+   "sic": "4922",
+   "sic_label": "Natural Gas Transmission",
+   "sub_industry": "Oil & Gas Storage & Transportation",
+   "submission": {
+    "former_names": [
+     "WILLIAMS COMPANIES INC"
+    ],
+    "tickers": [
+     "WMB"
+    ]
+   },
+   "tickers": [
+    "WMB"
+   ]
+  },
+  {
+   "cik": 109198,
+   "name": "TJX COMPANIES INC /DE/",
+   "sector": "Consumer Discretionary",
+   "sic": "5651",
+   "sic_label": "Retail-Family Clothing Stores",
+   "sub_industry": "Apparel Retail",
+   "submission": {
+    "former_names": [
+     "TJX COMPANIES INC /DE/"
+    ],
+    "tickers": [
+     "TJX"
+    ]
+   },
+   "tickers": [
+    "TJX"
+   ]
+  },
+  {
+   "cik": 200406,
+   "name": "JOHNSON & JOHNSON",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [
+     "JOHNSON & JOHNSON ET AL"
+    ],
+    "tickers": [
+     "JNJ"
+    ]
+   },
+   "tickers": [
+    "JNJ"
+   ]
+  },
+  {
+   "cik": 202058,
+   "name": "L3HARRIS TECHNOLOGIES, INC. /DE/",
+   "sector": "Industrials",
+   "sic": "3812",
+   "sic_label": "Search, Detection, Navigation, Guidance, Aeronautical Sys",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "HARRIS CORP /DE/"
+    ],
+    "tickers": [
+     "LHX"
+    ]
+   },
+   "tickers": [
+    "LHX"
+   ]
+  },
+  {
+   "cik": 217346,
+   "name": "TEXTRON INC",
+   "sector": "Industrials",
+   "sic": "3720",
+   "sic_label": "Aircraft & Parts",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TXT"
+    ]
+   },
+   "tickers": [
+    "TXT"
+   ]
+  },
+  {
+   "cik": 277135,
+   "name": "W.W. GRAINGER, INC.",
+   "sector": "Industrials",
+   "sic": "5000",
+   "sic_label": "Wholesale-Durable Goods",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "GRAINGER W W INC"
+    ],
+    "tickers": [
+     "GWW"
+    ]
+   },
+   "tickers": [
+    "GWW"
+   ]
+  },
+  {
+   "cik": 277948,
+   "name": "CSX CORP",
+   "sector": "Industrials",
+   "sic": "4011",
+   "sic_label": "Railroads, Line-Haul Operating",
+   "sub_industry": "Rail Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CSX"
+    ]
+   },
+   "tickers": [
+    "CSX"
+   ]
+  },
+  {
+   "cik": 310158,
+   "name": "Merck & Co., Inc.",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [
+     "Merck & Co. Inc.",
+     "SCHERING PLOUGH CORP"
+    ],
+    "tickers": [
+     "MRK"
+    ]
+   },
+   "tickers": [
+    "MRK"
+   ]
+  },
+  {
+   "cik": 310764,
+   "name": "STRYKER CORP",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SYK"
+    ]
+   },
+   "tickers": [
+    "SYK"
+   ]
+  },
+  {
+   "cik": 313616,
+   "name": "DANAHER CORP /DE/",
+   "sector": "Health Care",
+   "sic": "3823",
+   "sic_label": "Industrial Instruments For Measurement, Display, and Control",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DHR"
+    ]
+   },
+   "tickers": [
+    "DHR"
+   ]
+  },
+  {
+   "cik": 313927,
+   "name": "CHURCH & DWIGHT CO INC /DE/",
+   "sector": "Consumer Staples",
+   "sic": "2840",
+   "sic_label": "Soap, Detergents, Cleang Preparations, Perfumes, Cosmetics",
+   "sub_industry": "Household Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CHD"
+    ]
+   },
+   "tickers": [
+    "CHD"
+   ]
+  },
+  {
+   "cik": 315189,
+   "name": "DEERE & CO",
+   "sector": "Industrials",
+   "sic": "3523",
+   "sic_label": "Farm Machinery & Equipment",
+   "sub_industry": "Agricultural & Farm Machinery",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DE"
+    ]
+   },
+   "tickers": [
+    "DE"
+   ]
+  },
+  {
+   "cik": 315293,
+   "name": "Aon plc",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [
+     "AON CORP"
+    ],
+    "tickers": [
+     "AON"
+    ]
+   },
+   "tickers": [
+    "AON"
+   ]
+  },
+  {
+   "cik": 316709,
+   "name": "SCHWAB CHARLES CORP",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SCHW",
+     "SCHW-PD",
+     "SCHW-PJ"
+    ]
+   },
+   "tickers": [
+    "SCHW"
+   ]
+  },
+  {
+   "cik": 318154,
+   "name": "AMGEN INC",
+   "sector": "Health Care",
+   "sic": "2836",
+   "sic_label": "Biological Products, (No Diagnostic Substances)",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AMGN"
+    ]
+   },
+   "tickers": [
+    "AMGN"
+   ]
+  },
+  {
+   "cik": 319201,
+   "name": "KLA CORP",
+   "sector": "Information Technology",
+   "sic": "3827",
+   "sic_label": "Optical Instruments & Lenses",
+   "sub_industry": "Semiconductor Materials & Equipment",
+   "submission": {
+    "former_names": [
+     "KLA TENCOR CORP",
+     "KLA INSTRUMENTS CORP"
+    ],
+    "tickers": [
+     "KLAC"
+    ]
+   },
+   "tickers": [
+    "KLAC"
+   ]
+  },
+  {
+   "cik": 320187,
+   "name": "NIKE, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "3021",
+   "sic_label": "Rubber & Plastics Footwear",
+   "sub_industry": "Apparel, Accessories & Luxury Goods",
+   "submission": {
+    "former_names": [
+     "NIKE INC"
+    ],
+    "tickers": [
+     "NKE"
+    ]
+   },
+   "tickers": [
+    "NKE"
+   ]
+  },
+  {
+   "cik": 320193,
+   "name": "Apple Inc.",
+   "sector": "Information Technology",
+   "sic": "3571",
+   "sic_label": "Electronic Computers",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "APPLE INC",
+     "APPLE COMPUTER INC",
+     "APPLE COMPUTER INC/ FA"
+    ],
+    "tickers": [
+     "AAPL"
+    ]
+   },
+   "tickers": [
+    "AAPL"
+   ]
+  },
+  {
+   "cik": 320335,
+   "name": "GLOBE LIFE INC.",
+   "sector": "Financials",
+   "sic": "6311",
+   "sic_label": "Life Insurance",
+   "sub_industry": "Life & Health Insurance",
+   "submission": {
+    "former_names": [
+     "TORCHMARK CORP"
+    ],
+    "tickers": [
+     "GL",
+     "GL-PD"
+    ]
+   },
+   "tickers": [
+    "GL"
+   ]
+  },
+  {
+   "cik": 352541,
+   "name": "ALLIANT ENERGY CORP",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "ALLIANT ENERGY CORP",
+     "INTERSTATE ENERGY CORP",
+     "WPL HOLDINGS INC"
+    ],
+    "tickers": [
+     "LNT"
+    ]
+   },
+   "tickers": [
+    "LNT"
+   ]
+  },
+  {
+   "cik": 352915,
+   "name": "UNIVERSAL HEALTH SERVICES INC",
+   "sector": "Health Care",
+   "sic": "8062",
+   "sic_label": "Services-General Medical & Surgical Hospitals, NEC",
+   "sub_industry": "Health Care Facilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "UHS"
+    ]
+   },
+   "tickers": [
+    "UHS"
+   ]
+  },
+  {
+   "cik": 354190,
+   "name": "Arthur J. Gallagher & Co.",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [
+     "GALLAGHER ARTHUR J & CO"
+    ],
+    "tickers": [
+     "AJG"
+    ]
+   },
+   "tickers": [
+    "AJG"
+   ]
+  },
+  {
+   "cik": 354950,
+   "name": "HOME DEPOT, INC.",
+   "sector": "Consumer Discretionary",
+   "sic": "5211",
+   "sic_label": "Retail-Lumber & Other Building Materials Dealers",
+   "sub_industry": "Home Improvement Retail",
+   "submission": {
+    "former_names": [
+     "HOME DEPOT INC"
+    ],
+    "tickers": [
+     "HD"
+    ]
+   },
+   "tickers": [
+    "HD"
+   ]
+  },
+  {
+   "cik": 702165,
+   "name": "NORFOLK SOUTHERN CORP",
+   "sector": "Industrials",
+   "sic": "4011",
+   "sic_label": "Railroads, Line-Haul Operating",
+   "sub_industry": "Rail Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NSC"
+    ]
+   },
+   "tickers": [
+    "NSC"
+   ]
+  },
+  {
+   "cik": 707549,
+   "name": "LAM RESEARCH CORP",
+   "sector": "Information Technology",
+   "sic": "3559",
+   "sic_label": "Special Industry Machinery, NEC",
+   "sub_industry": "Semiconductor Materials & Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LRCX"
+    ]
+   },
+   "tickers": [
+    "LRCX"
+   ]
+  },
+  {
+   "cik": 711404,
+   "name": "COOPER COMPANIES, INC.",
+   "sector": "Health Care",
+   "sic": "3851",
+   "sic_label": "Ophthalmic Goods",
+   "sub_industry": "Health Care Supplies",
+   "submission": {
+    "former_names": [
+     "COOPER COMPANIES INC"
+    ],
+    "tickers": [
+     "COO"
+    ]
+   },
+   "tickers": [
+    "COO"
+   ]
+  },
+  {
+   "cik": 713676,
+   "name": "PNC FINANCIAL SERVICES GROUP, INC.",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "PNC FINANCIAL SERVICES GROUP INC",
+     "PNC BANK CORP"
+    ],
+    "tickers": [
+     "PNC"
+    ]
+   },
+   "tickers": [
+    "PNC"
+   ]
+  },
+  {
+   "cik": 715957,
+   "name": "DOMINION ENERGY, INC",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "DOMINION ENERGY INC /VA/",
+     "DOMINION RESOURCES INC /VA/"
+    ],
+    "tickers": [
+     "D"
+    ]
+   },
+   "tickers": [
+    "D"
+   ]
+  },
+  {
+   "cik": 719955,
+   "name": "WILLIAMS SONOMA INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5700",
+   "sic_label": "Retail-Home Furniture, Furnishings & Equipment Stores",
+   "sub_industry": "Homefurnishing Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WSM"
+    ]
+   },
+   "tickers": [
+    "WSM"
+   ]
+  },
+  {
+   "cik": 720005,
+   "name": "RAYMOND JAMES FINANCIAL INC",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "RJF"
+    ]
+   },
+   "tickers": [
+    "RJF"
+   ]
+  },
+  {
+   "cik": 721371,
+   "name": "CARDINAL HEALTH INC",
+   "sector": "Health Care",
+   "sic": "5122",
+   "sic_label": "Wholesale-Drugs, Proprietaries & Druggists' Sundries",
+   "sub_industry": "Health Care Distributors",
+   "submission": {
+    "former_names": [
+     "CARDINAL HEALTH INC",
+     "CARDINAL DISTRIBUTION INC"
+    ],
+    "tickers": [
+     "CAH"
+    ]
+   },
+   "tickers": [
+    "CAH"
+   ]
+  },
+  {
+   "cik": 723125,
+   "name": "MICRON TECHNOLOGY INC",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MU"
+    ]
+   },
+   "tickers": [
+    "MU"
+   ]
+  },
+  {
+   "cik": 723254,
+   "name": "CINTAS CORP",
+   "sector": "Industrials",
+   "sic": "2320",
+   "sic_label": "Men's & Boys' Furnishgs, Work Clothg, & Allied Garments",
+   "sub_industry": "Diversified Support Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CTAS"
+    ]
+   },
+   "tickers": [
+    "CTAS"
+   ]
+  },
+  {
+   "cik": 723531,
+   "name": "PAYCHEX INC",
+   "sector": "Industrials",
+   "sic": "8700",
+   "sic_label": "Services-Engineering, Accounting, Research, Management",
+   "sub_industry": "Human Resource & Employment Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PAYX"
+    ]
+   },
+   "tickers": [
+    "PAYX"
+   ]
+  },
+  {
+   "cik": 726728,
+   "name": "REALTY INCOME CORP",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Retail REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "O"
+    ]
+   },
+   "tickers": [
+    "O"
+   ]
+  },
+  {
+   "cik": 726958,
+   "name": "CASEYS GENERAL STORES INC",
+   "sector": "Consumer Staples",
+   "sic": "5500",
+   "sic_label": "Retail-Auto Dealers & Gasoline Stations",
+   "sub_industry": "Food Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CASY"
+    ]
+   },
+   "tickers": [
+    "CASY"
+   ]
+  },
+  {
+   "cik": 728535,
+   "name": "HUNT J B TRANSPORT SERVICES INC",
+   "sector": "Industrials",
+   "sic": "4213",
+   "sic_label": "Trucking (No Local)",
+   "sub_industry": "Cargo Ground Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "JBHT"
+    ]
+   },
+   "tickers": [
+    "JBHT"
+   ]
+  },
+  {
+   "cik": 731766,
+   "name": "UNITEDHEALTH GROUP INC",
+   "sector": "Health Care",
+   "sic": "6324",
+   "sic_label": "Hospital & Medical Service Plans",
+   "sub_industry": "Managed Health Care",
+   "submission": {
+    "former_names": [
+     "UNITED HEALTHCARE CORP"
+    ],
+    "tickers": [
+     "UNH"
+    ]
+   },
+   "tickers": [
+    "UNH"
+   ]
+  },
+  {
+   "cik": 731802,
+   "name": "ATMOS ENERGY CORP",
+   "sector": "Utilities",
+   "sic": "4924",
+   "sic_label": "Natural Gas Distribution",
+   "sub_industry": "Gas Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ATO"
+    ]
+   },
+   "tickers": [
+    "ATO"
+   ]
+  },
+  {
+   "cik": 732712,
+   "name": "VERIZON COMMUNICATIONS INC",
+   "sector": "Communication Services",
+   "sic": "4813",
+   "sic_label": "Telephone Communications (No Radiotelephone)",
+   "sub_industry": "Integrated Telecommunication Services",
+   "submission": {
+    "former_names": [
+     "BELL ATLANTIC CORP"
+    ],
+    "tickers": [
+     "VZ"
+    ]
+   },
+   "tickers": [
+    "VZ"
+   ]
+  },
+  {
+   "cik": 732717,
+   "name": "AT&T INC.",
+   "sector": "Communication Services",
+   "sic": "4813",
+   "sic_label": "Telephone Communications (No Radiotelephone)",
+   "sub_industry": "Integrated Telecommunication Services",
+   "submission": {
+    "former_names": [
+     "SBC COMMUNICATIONS INC",
+     "SOUTHWESTERN BELL CORP"
+    ],
+    "tickers": [
+     "T",
+     "TBB",
+     "T-PA",
+     "T-PC"
+    ]
+   },
+   "tickers": [
+    "T"
+   ]
+  },
+  {
+   "cik": 740260,
+   "name": "Ventas, Inc.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Health Care REITs",
+   "submission": {
+    "former_names": [
+     "VENTAS INC",
+     "VENCOR INC"
+    ],
+    "tickers": [
+     "VTR"
+    ]
+   },
+   "tickers": [
+    "VTR"
+   ]
+  },
+  {
+   "cik": 745732,
+   "name": "ROSS STORES, INC.",
+   "sector": "Consumer Discretionary",
+   "sic": "5651",
+   "sic_label": "Retail-Family Clothing Stores",
+   "sub_industry": "Apparel Retail",
+   "submission": {
+    "former_names": [
+     "ROSS STORES INC"
+    ],
+    "tickers": [
+     "ROST"
+    ]
+   },
+   "tickers": [
+    "ROST"
+   ]
+  },
+  {
+   "cik": 746515,
+   "name": "EXPEDITORS INTERNATIONAL OF WASHINGTON INC",
+   "sector": "Industrials",
+   "sic": "4731",
+   "sic_label": "Arrangement of  Transportation of  Freight & Cargo",
+   "sub_industry": "Air Freight & Logistics",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EXPD"
+    ]
+   },
+   "tickers": [
+    "EXPD"
+   ]
+  },
+  {
+   "cik": 749251,
+   "name": "GARTNER INC",
+   "sector": "Information Technology",
+   "sic": "8741",
+   "sic_label": "Services-Management Services",
+   "sub_industry": "IT Consulting & Other Services",
+   "submission": {
+    "former_names": [
+     "GARTNER GROUP INC"
+    ],
+    "tickers": [
+     "IT"
+    ]
+   },
+   "tickers": [
+    "IT"
+   ]
+  },
+  {
+   "cik": 753308,
+   "name": "NEXTERA ENERGY INC",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "FPL GROUP INC"
+    ],
+    "tickers": [
+     "NEE",
+     "NEE-PN",
+     "NEE-PS",
+     "NEE-PT",
+     "NEE-PU",
+     "NEE-PV",
+     "NEE-PW"
+    ]
+   },
+   "tickers": [
+    "NEE"
+   ]
+  },
+  {
+   "cik": 759944,
+   "name": "CITIZENS FINANCIAL GROUP INC/RI",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [
+     "CITIZENS FINANCIAL GROUP INC/DE"
+    ],
+    "tickers": [
+     "CFG",
+     "CFG-PE",
+     "CFG-PH",
+     "CFG-PI"
+    ]
+   },
+   "tickers": [
+    "CFG"
+   ]
+  },
+  {
+   "cik": 764180,
+   "name": "ALTRIA GROUP, INC.",
+   "sector": "Consumer Staples",
+   "sic": "2111",
+   "sic_label": "Cigarettes",
+   "sub_industry": "Tobacco",
+   "submission": {
+    "former_names": [
+     "ALTRIA GROUP INC",
+     "PHILIP MORRIS COMPANIES INC"
+    ],
+    "tickers": [
+     "MO"
+    ]
+   },
+   "tickers": [
+    "MO"
+   ]
+  },
+  {
+   "cik": 764478,
+   "name": "BEST BUY CO INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5731",
+   "sic_label": "Retail-Radio, Tv & Consumer Electronics Stores",
+   "sub_industry": "Computer & Electronics Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BBY"
+    ]
+   },
+   "tickers": [
+    "BBY"
+   ]
+  },
+  {
+   "cik": 764622,
+   "name": "PINNACLE WEST CAPITAL CORP",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PNW"
+    ]
+   },
+   "tickers": [
+    "PNW"
+   ]
+  },
+  {
+   "cik": 765880,
+   "name": "HEALTHPEAK PROPERTIES, INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Health Care REITs",
+   "submission": {
+    "former_names": [
+     "HCP, INC.",
+     "HEALTH CARE PROPERTY INVESTORS INC"
+    ],
+    "tickers": [
+     "DOC"
+    ]
+   },
+   "tickers": [
+    "DOC"
+   ]
+  },
+  {
+   "cik": 766704,
+   "name": "WELLTOWER INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Health Care REITs",
+   "submission": {
+    "former_names": [
+     "HEALTH CARE REIT INC /DE/"
+    ],
+    "tickers": [
+     "WELL"
+    ]
+   },
+   "tickers": [
+    "WELL"
+   ]
+  },
+  {
+   "cik": 769397,
+   "name": "Autodesk, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "AUTODESK INC"
+    ],
+    "tickers": [
+     "ADSK"
+    ]
+   },
+   "tickers": [
+    "ADSK"
+   ]
+  },
+  {
+   "cik": 773840,
+   "name": "HONEYWELL INTERNATIONAL INC",
+   "sector": "Industrials",
+   "sic": "3724",
+   "sic_label": "Aircraft Engines & Engine Parts",
+   "sub_industry": "Industrial Conglomerates",
+   "submission": {
+    "former_names": [
+     "ALLIEDSIGNAL INC",
+     "ALLIED SIGNAL INC"
+    ],
+    "tickers": [
+     "HON"
+    ]
+   },
+   "tickers": [
+    "HON"
+   ]
+  },
+  {
+   "cik": 779152,
+   "name": "JACK HENRY & ASSOCIATES INC",
+   "sector": "Financials",
+   "sic": "7373",
+   "sic_label": "Services-Computer Integrated Systems Design",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [
+     "HENRY JACK & ASSOCIATES INC"
+    ],
+    "tickers": [
+     "JKHY"
+    ]
+   },
+   "tickers": [
+    "JKHY"
+   ]
+  },
+  {
+   "cik": 783325,
+   "name": "WEC ENERGY GROUP, INC.",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "WISCONSIN ENERGY CORP"
+    ],
+    "tickers": [
+     "WEC"
+    ]
+   },
+   "tickers": [
+    "WEC"
+   ]
+  },
+  {
+   "cik": 788784,
+   "name": "PUBLIC SERVICE ENTERPRISE GROUP INC",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PEG"
+    ]
+   },
+   "tickers": [
+    "PEG"
+   ]
+  },
+  {
+   "cik": 789019,
+   "name": "MICROSOFT CORP",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MSFT"
+    ]
+   },
+   "tickers": [
+    "MSFT"
+   ]
+  },
+  {
+   "cik": 789570,
+   "name": "MGM Resorts International",
+   "sector": "Consumer Discretionary",
+   "sic": "7011",
+   "sic_label": "Hotels & Motels",
+   "sub_industry": "Casinos & Gaming",
+   "submission": {
+    "former_names": [
+     "MGM MIRAGE",
+     "MGM GRAND INC"
+    ],
+    "tickers": [
+     "MGM"
+    ]
+   },
+   "tickers": [
+    "MGM"
+   ]
+  },
+  {
+   "cik": 796343,
+   "name": "ADOBE INC.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "ADOBE SYSTEMS INC"
+    ],
+    "tickers": [
+     "ADBE"
+    ]
+   },
+   "tickers": [
+    "ADBE"
+   ]
+  },
+  {
+   "cik": 797468,
+   "name": "OCCIDENTAL PETROLEUM CORP /DE/",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "OXY",
+     "OXY-WT"
+    ]
+   },
+   "tickers": [
+    "OXY"
+   ]
+  },
+  {
+   "cik": 798354,
+   "name": "FISERV INC",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FISV"
+    ]
+   },
+   "tickers": [
+    "FISV"
+   ]
+  },
+  {
+   "cik": 804328,
+   "name": "QUALCOMM INC/DE",
+   "sector": "Information Technology",
+   "sic": "3663",
+   "sic_label": "Radio & Tv Broadcasting & Communications Equipment",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "QCOM"
+    ]
+   },
+   "tickers": [
+    "QCOM"
+   ]
+  },
+  {
+   "cik": 811156,
+   "name": "CMS ENERGY CORP",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CMS",
+     "CMSA",
+     "CMSC",
+     "CMSD",
+     "CMS-PC"
+    ]
+   },
+   "tickers": [
+    "CMS"
+   ]
+  },
+  {
+   "cik": 813672,
+   "name": "CADENCE DESIGN SYSTEMS INC",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CDNS"
+    ]
+   },
+   "tickers": [
+    "CDNS"
+   ]
+  },
+  {
+   "cik": 814547,
+   "name": "FAIR ISAAC CORP",
+   "sector": "Information Technology",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "FAIR ISAAC & COMPANY INC"
+    ],
+    "tickers": [
+     "FICO"
+    ]
+   },
+   "tickers": [
+    "FICO"
+   ]
+  },
+  {
+   "cik": 815097,
+   "name": "Carnival Corp Ltd.",
+   "sector": "Consumer Discretionary",
+   "sic": "4400",
+   "sic_label": "Water Transportation",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [
+     "CARNIVAL CORP",
+     "CARNIVAL CRUISE LINES INC"
+    ],
+    "tickers": [
+     "CCL"
+    ]
+   },
+   "tickers": [
+    "CCL"
+   ]
+  },
+  {
+   "cik": 815556,
+   "name": "FASTENAL CO",
+   "sector": "Industrials",
+   "sic": "5200",
+   "sic_label": "Retail-Building Materials, Hardware, Garden Supply",
+   "sub_industry": "Trading Companies & Distributors",
+   "submission": {
+    "former_names": [
+     "FASTENAL COMPANY"
+    ],
+    "tickers": [
+     "FAST"
+    ]
+   },
+   "tickers": [
+    "FAST"
+   ]
+  },
+  {
+   "cik": 820027,
+   "name": "AMERIPRISE FINANCIAL INC",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "AMERICAN EXPRESS FINANCIAL CORP",
+     "AMERICAN EXPRESS FINANCIAL ADVISORS",
+     "IDS FINANCIAL CORP/MN/"
+    ],
+    "tickers": [
+     "AMP"
+    ]
+   },
+   "tickers": [
+    "AMP"
+   ]
+  },
+  {
+   "cik": 820313,
+   "name": "AMPHENOL CORP /DE/",
+   "sector": "Information Technology",
+   "sic": "3678",
+   "sic_label": "Electronic Connectors",
+   "sub_industry": "Electronic Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "APH"
+    ]
+   },
+   "tickers": [
+    "APH"
+   ]
+  },
+  {
+   "cik": 820318,
+   "name": "COHERENT CORP.",
+   "sector": "Information Technology",
+   "sic": "3827",
+   "sic_label": "Optical Instruments & Lenses",
+   "sub_industry": "Electronic Components",
+   "submission": {
+    "former_names": [
+     "II-VI INC"
+    ],
+    "tickers": [
+     "COHR"
+    ]
+   },
+   "tickers": [
+    "COHR"
+   ]
+  },
+  {
+   "cik": 821189,
+   "name": "EOG RESOURCES INC",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "ENRON OIL & GAS CO"
+    ],
+    "tickers": [
+     "EOG"
+    ]
+   },
+   "tickers": [
+    "EOG"
+   ]
+  },
+  {
+   "cik": 822416,
+   "name": "PULTEGROUP INC/MI/",
+   "sector": "Consumer Discretionary",
+   "sic": "1531",
+   "sic_label": "Operative Builders",
+   "sub_industry": "Homebuilding",
+   "submission": {
+    "former_names": [
+     "PULTE HOMES INC/MI/",
+     "PULTE CORP"
+    ],
+    "tickers": [
+     "PHM"
+    ]
+   },
+   "tickers": [
+    "PHM"
+   ]
+  },
+  {
+   "cik": 823768,
+   "name": "WASTE MANAGEMENT INC",
+   "sector": "Industrials",
+   "sic": "4953",
+   "sic_label": "Refuse Systems",
+   "sub_industry": "Environmental & Facilities Services",
+   "submission": {
+    "former_names": [
+     "USA WASTE SERVICES INC"
+    ],
+    "tickers": [
+     "WM"
+    ]
+   },
+   "tickers": [
+    "WM"
+   ]
+  },
+  {
+   "cik": 827052,
+   "name": "EDISON INTERNATIONAL",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "SCECORP"
+    ],
+    "tickers": [
+     "EIX"
+    ]
+   },
+   "tickers": [
+    "EIX"
+   ]
+  },
+  {
+   "cik": 827054,
+   "name": "MICROCHIP TECHNOLOGY INC",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MCHP",
+     "MCHPP"
+    ]
+   },
+   "tickers": [
+    "MCHP"
+   ]
+  },
+  {
+   "cik": 829224,
+   "name": "STARBUCKS CORP",
+   "sector": "Consumer Discretionary",
+   "sic": "5810",
+   "sic_label": "Retail-Eating & Drinking Places",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SBUX"
+    ]
+   },
+   "tickers": [
+    "SBUX"
+   ]
+  },
+  {
+   "cik": 831001,
+   "name": "CITIGROUP INC",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Diversified Banks",
+   "submission": {
+    "former_names": [
+     "CITIGROUP INC",
+     "TRAVELERS GROUP INC",
+     "TRAVELERS INC"
+    ],
+    "tickers": [
+     "C",
+     "C-PN",
+     "C-PR"
+    ]
+   },
+   "tickers": [
+    "C"
+   ]
+  },
+  {
+   "cik": 831259,
+   "name": "FREEPORT-MCMORAN INC",
+   "sector": "Materials",
+   "sic": "1000",
+   "sic_label": "Metal Mining",
+   "sub_industry": "Copper",
+   "submission": {
+    "former_names": [
+     "FREEPORT MCMORAN COPPER & GOLD INC"
+    ],
+    "tickers": [
+     "FCX"
+    ]
+   },
+   "tickers": [
+    "FCX"
+   ]
+  },
+  {
+   "cik": 832101,
+   "name": "IDEX CORP /DE/",
+   "sector": "Industrials",
+   "sic": "3561",
+   "sic_label": "Pumps & Pumping Equipment",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IEX"
+    ]
+   },
+   "tickers": [
+    "IEX"
+   ]
+  },
+  {
+   "cik": 833444,
+   "name": "Johnson Controls International plc",
+   "sector": "Industrials",
+   "sic": "3585",
+   "sic_label": "Air-Cond & Warm Air Heatg Equip & Comm & Indl Refrig Equip",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [
+     "TYCO INTERNATIONAL plc",
+     "TYCO INTERNATIONAL LTD",
+     "TYCO INTERNATIONAL LTD /BER/",
+     "ADT LIMITED"
+    ],
+    "tickers": [
+     "JCI"
+    ]
+   },
+   "tickers": [
+    "JCI"
+   ]
+  },
+  {
+   "cik": 842023,
+   "name": "BIO-TECHNE Corp",
+   "sector": "Health Care",
+   "sic": "2836",
+   "sic_label": "Biological Products, (No Diagnostic Substances)",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "TECHNE CORP /MN/"
+    ],
+    "tickers": [
+     "TECH"
+    ]
+   },
+   "tickers": [
+    "TECH"
+   ]
+  },
+  {
+   "cik": 849395,
+   "name": "CRH PUBLIC LTD CO",
+   "sector": "Materials",
+   "sic": "3241",
+   "sic_label": "Cement, Hydraulic",
+   "sub_industry": "Construction Materials",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CRH"
+    ]
+   },
+   "tickers": [
+    "CRH"
+   ]
+  },
+  {
+   "cik": 849399,
+   "name": "Gen Digital Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [
+     "NortonLifeLock Inc.",
+     "SYMANTEC CORP"
+    ],
+    "tickers": [
+     "GEN",
+     "GENVR"
+    ]
+   },
+   "tickers": [
+    "GEN"
+   ]
+  },
+  {
+   "cik": 857005,
+   "name": "PTC INC.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "PARAMETRIC TECHNOLOGY CORP"
+    ],
+    "tickers": [
+     "PTC"
+    ]
+   },
+   "tickers": [
+    "PTC"
+   ]
+  },
+  {
+   "cik": 858877,
+   "name": "CISCO SYSTEMS, INC.",
+   "sector": "Information Technology",
+   "sic": "3576",
+   "sic_label": "Computer Communications Equipment",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [
+     "CISCO SYSTEMS, INC.",
+     "CISCO SYSTEMS INC"
+    ],
+    "tickers": [
+     "CSCO"
+    ]
+   },
+   "tickers": [
+    "CSCO"
+   ]
+  },
+  {
+   "cik": 860730,
+   "name": "HCA Healthcare, Inc.",
+   "sector": "Health Care",
+   "sic": "8062",
+   "sic_label": "Services-General Medical & Surgical Hospitals, NEC",
+   "sub_industry": "Health Care Facilities",
+   "submission": {
+    "former_names": [
+     "HCA Holdings, Inc.",
+     "HCA INC/TN",
+     "HCA THE HEALTHCARE CO",
+     "HCA-THE HEALTHCARE CO",
+     "COLUMBIA HCA HEALTHCARE CORP",
+     "COLUMBIA HCA HEALTHCARE CORP/",
+     "COLUMBIA HEALTHCARE CORP"
+    ],
+    "tickers": [
+     "HCA"
+    ]
+   },
+   "tickers": [
+    "HCA"
+   ]
+  },
+  {
+   "cik": 860731,
+   "name": "TYLER TECHNOLOGIES INC",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "TYLER CORP /NEW/"
+    ],
+    "tickers": [
+     "TYL"
+    ]
+   },
+   "tickers": [
+    "TYL"
+   ]
+  },
+  {
+   "cik": 864749,
+   "name": "TRIMBLE INC.",
+   "sector": "Information Technology",
+   "sic": "3829",
+   "sic_label": "Measuring & Controlling Devices, NEC",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "TRIMBLE NAVIGATION LTD /CA/"
+    ],
+    "tickers": [
+     "TRMB"
+    ]
+   },
+   "tickers": [
+    "TRMB"
+   ]
+  },
+  {
+   "cik": 865752,
+   "name": "Monster Beverage Corp",
+   "sector": "Consumer Staples",
+   "sic": "2086",
+   "sic_label": "Bottled & Canned Soft Drinks & Carbonated Waters",
+   "sub_industry": "Soft Drinks & Non-alcoholic Beverages",
+   "submission": {
+    "former_names": [
+     "HANSEN NATURAL CORP"
+    ],
+    "tickers": [
+     "MNST"
+    ]
+   },
+   "tickers": [
+    "MNST"
+   ]
+  },
+  {
+   "cik": 866374,
+   "name": "FLEX LTD.",
+   "sector": "Information Technology",
+   "sic": "3672",
+   "sic_label": "Printed Circuit Boards",
+   "sub_industry": "Electronic Manufacturing Services",
+   "submission": {
+    "former_names": [
+     "FLEXTRONICS INTERNATIONAL LTD.",
+     "FLEXTRONICS INTERNATIONAL LTD"
+    ],
+    "tickers": [
+     "FLEX"
+    ]
+   },
+   "tickers": [
+    "FLEX"
+   ]
+  },
+  {
+   "cik": 866787,
+   "name": "AUTOZONE INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5531",
+   "sic_label": "Retail-Auto & Home Supply Stores",
+   "sub_industry": "Automotive Retail",
+   "submission": {
+    "former_names": [
+     "AUTOZONE INC"
+    ],
+    "tickers": [
+     "AZO"
+    ]
+   },
+   "tickers": [
+    "AZO"
+   ]
+  },
+  {
+   "cik": 872589,
+   "name": "REGENERON PHARMACEUTICALS, INC.",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [
+     "REGENERON PHARMACEUTICALS INC"
+    ],
+    "tickers": [
+     "REGN"
+    ]
+   },
+   "tickers": [
+    "REGN"
+   ]
+  },
+  {
+   "cik": 874716,
+   "name": "IDEXX LABORATORIES INC /DE",
+   "sector": "Health Care",
+   "sic": "2835",
+   "sic_label": "In Vitro & In Vivo Diagnostic Substances",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IDXX"
+    ]
+   },
+   "tickers": [
+    "IDXX"
+   ]
+  },
+  {
+   "cik": 874761,
+   "name": "AES CORP",
+   "sector": "Utilities",
+   "sic": "4991",
+   "sic_label": "Cogeneration Services & Small Power Producers",
+   "sub_industry": "Independent Power Producers & Energy Traders",
+   "submission": {
+    "former_names": [
+     "AES CORPORATION"
+    ],
+    "tickers": [
+     "AES"
+    ]
+   },
+   "tickers": [
+    "AES"
+   ]
+  },
+  {
+   "cik": 874766,
+   "name": "HARTFORD INSURANCE GROUP, INC.",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [
+     "HARTFORD INSURANCE GROUP, INC.",
+     "HARTFORD FINANCIAL SERVICES GROUP, INC.",
+     "HARTFORD FINANCIAL SERVICES GROUP INC/DE",
+     "ITT HARTFORD GROUP INC /DE"
+    ],
+    "tickers": [
+     "HIG",
+     "HIG-PG"
+    ]
+   },
+   "tickers": [
+    "HIG"
+   ]
+  },
+  {
+   "cik": 875045,
+   "name": "BIOGEN INC.",
+   "sector": "Health Care",
+   "sic": "2836",
+   "sic_label": "Biological Products, (No Diagnostic Substances)",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [
+     "BIOGEN IDEC INC.",
+     "BIOGEN IDEC INC",
+     "IDEC PHARMACEUTICALS CORP / DE",
+     "IDEC PHARMACEUTICALS CORP / CA"
+    ],
+    "tickers": [
+     "BIIB"
+    ]
+   },
+   "tickers": [
+    "BIIB"
+   ]
+  },
+  {
+   "cik": 875320,
+   "name": "VERTEX PHARMACEUTICALS INC / MA",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "VRTX"
+    ]
+   },
+   "tickers": [
+    "VRTX"
+   ]
+  },
+  {
+   "cik": 877212,
+   "name": "ZEBRA TECHNOLOGIES CORP",
+   "sector": "Information Technology",
+   "sic": "3560",
+   "sic_label": "General Industrial Machinery & Equipment",
+   "sub_industry": "Electronic Equipment & Instruments",
+   "submission": {
+    "former_names": [
+     "ZEBRA TECHNOLOGIES CORP/DE"
+    ],
+    "tickers": [
+     "ZBRA"
+    ]
+   },
+   "tickers": [
+    "ZBRA"
+   ]
+  },
+  {
+   "cik": 878927,
+   "name": "OLD DOMINION FREIGHT LINE, INC.",
+   "sector": "Industrials",
+   "sic": "4213",
+   "sic_label": "Trucking (No Local)",
+   "sub_industry": "Cargo Ground Transportation",
+   "submission": {
+    "former_names": [
+     "OLD DOMINION FREIGHT LINE INC/VA"
+    ],
+    "tickers": [
+     "ODFL"
+    ]
+   },
+   "tickers": [
+    "ODFL"
+   ]
+  },
+  {
+   "cik": 879101,
+   "name": "KIMCO REALTY CORP",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Retail REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "KIM",
+     "KIM-PL",
+     "KIM-PM",
+     "KIM-PN"
+    ]
+   },
+   "tickers": [
+    "KIM"
+   ]
+  },
+  {
+   "cik": 879169,
+   "name": "INCYTE CORP",
+   "sector": "Health Care",
+   "sic": "8731",
+   "sic_label": "Services-Commercial Physical & Biological Research",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [
+     "INCYTE INC",
+     "INCYTE GENOMICS INC",
+     "INCYTE PHARMACEUTICALS INC"
+    ],
+    "tickers": [
+     "INCY"
+    ]
+   },
+   "tickers": [
+    "INCY"
+   ]
+  },
+  {
+   "cik": 882095,
+   "name": "GILEAD SCIENCES, INC.",
+   "sector": "Health Care",
+   "sic": "2836",
+   "sic_label": "Biological Products, (No Diagnostic Substances)",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [
+     "GILEAD SCIENCES INC"
+    ],
+    "tickers": [
+     "GILD"
+    ]
+   },
+   "tickers": [
+    "GILD"
+   ]
+  },
+  {
+   "cik": 882184,
+   "name": "HORTON D R INC /DE/",
+   "sector": "Consumer Discretionary",
+   "sic": "1531",
+   "sic_label": "Operative Builders",
+   "sub_industry": "Homebuilding",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DHI"
+    ]
+   },
+   "tickers": [
+    "DHI"
+   ]
+  },
+  {
+   "cik": 882835,
+   "name": "ROPER TECHNOLOGIES INC",
+   "sector": "Information Technology",
+   "sic": "3823",
+   "sic_label": "Industrial Instruments For Measurement, Display, and Control",
+   "sub_industry": "Electronic Equipment & Instruments",
+   "submission": {
+    "former_names": [
+     "ROPER TECHNOLOGIES INC",
+     "ROPER INDUSTRIES INC",
+     "ROPER INDUSTRIES INC /DE/"
+    ],
+    "tickers": [
+     "ROP"
+    ]
+   },
+   "tickers": [
+    "ROP"
+   ]
+  },
+  {
+   "cik": 883241,
+   "name": "SYNOPSYS INC",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SNPS"
+    ]
+   },
+   "tickers": [
+    "SNPS"
+   ]
+  },
+  {
+   "cik": 884887,
+   "name": "ROYAL CARIBBEAN CRUISES LTD",
+   "sector": "Consumer Discretionary",
+   "sic": "4400",
+   "sic_label": "Water Transportation",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "RCL"
+    ]
+   },
+   "tickers": [
+    "RCL"
+   ]
+  },
+  {
+   "cik": 885725,
+   "name": "BOSTON SCIENTIFIC CORP",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BSX"
+    ]
+   },
+   "tickers": [
+    "BSX"
+   ]
+  },
+  {
+   "cik": 886982,
+   "name": "GOLDMAN SACHS GROUP INC",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [
+     "GOLDMAN SACHS GROUP INC/"
+    ],
+    "tickers": [
+     "GS",
+     "GSCE",
+     "GS-PA",
+     "GS-PC",
+     "GS-PD"
+    ]
+   },
+   "tickers": [
+    "GS"
+   ]
+  },
+  {
+   "cik": 895126,
+   "name": "EXPAND ENERGY Corp",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "CHESAPEAKE ENERGY CORP"
+    ],
+    "tickers": [
+     "EXE"
+    ]
+   },
+   "tickers": [
+    "EXE"
+   ]
+  },
+  {
+   "cik": 895421,
+   "name": "MORGAN STANLEY",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [
+     "MORGAN STANLEY",
+     "MORGAN STANLEY",
+     "MORGAN STANLEY DEAN WITTER & CO",
+     "MORGAN STANLEY DEAN WITTER DISCOVER & CO",
+     "DEAN WITTER DISCOVER & CO"
+    ],
+    "tickers": [
+     "MS",
+     "MS-PK",
+     "MS-PE",
+     "MS-PA",
+     "MS-PF",
+     "MS-PI",
+     "MS-PL",
+     "MS-PO",
+     "MS-PP",
+     "MS-PQ"
+    ]
+   },
+   "tickers": [
+    "MS"
+   ]
+  },
+  {
+   "cik": 896159,
+   "name": "Chubb Ltd",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [
+     "ACE LTD",
+     "ACE Ltd"
+    ],
+    "tickers": [
+     "CB"
+    ]
+   },
+   "tickers": [
+    "CB"
+   ]
+  },
+  {
+   "cik": 896878,
+   "name": "INTUIT INC.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "INTUIT INC"
+    ],
+    "tickers": [
+     "INTU"
+    ]
+   },
+   "tickers": [
+    "INTU"
+   ]
+  },
+  {
+   "cik": 898173,
+   "name": "O REILLY AUTOMOTIVE INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5531",
+   "sic_label": "Retail-Auto & Home Supply Stores",
+   "sub_industry": "Automotive Retail",
+   "submission": {
+    "former_names": [
+     "OREILLY AUTOMOTIVE INC"
+    ],
+    "tickers": [
+     "ORLY"
+    ]
+   },
+   "tickers": [
+    "ORLY"
+   ]
+  },
+  {
+   "cik": 898293,
+   "name": "JABIL INC",
+   "sector": "Information Technology",
+   "sic": "3672",
+   "sic_label": "Printed Circuit Boards",
+   "sub_industry": "Electronic Manufacturing Services",
+   "submission": {
+    "former_names": [
+     "JABIL CIRCUIT INC"
+    ],
+    "tickers": [
+     "JBL"
+    ]
+   },
+   "tickers": [
+    "JBL"
+   ]
+  },
+  {
+   "cik": 899051,
+   "name": "ALLSTATE CORP",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ALL",
+     "ALL-PH",
+     "ALL-PB",
+     "ALL-PI",
+     "ALL-PJ"
+    ]
+   },
+   "tickers": [
+    "ALL"
+   ]
+  },
+  {
+   "cik": 900075,
+   "name": "COPART INC",
+   "sector": "Industrials",
+   "sic": "5500",
+   "sic_label": "Retail-Auto Dealers & Gasoline Stations",
+   "sub_industry": "Diversified Support Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CPRT"
+    ]
+   },
+   "tickers": [
+    "CPRT"
+   ]
+  },
+  {
+   "cik": 906107,
+   "name": "VIVMARK RESIDENTIAL",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Multi-Family Residential REITs",
+   "submission": {
+    "former_names": [
+     "EQUITY RESIDENTIAL",
+     "EQUITY RESIDENTIAL PROPERTIES TRUST"
+    ],
+    "tickers": [
+     "VMRK"
+    ]
+   },
+   "tickers": [
+    "VMRK"
+   ]
+  },
+  {
+   "cik": 906163,
+   "name": "NVR INC",
+   "sector": "Consumer Discretionary",
+   "sic": "1531",
+   "sic_label": "Operative Builders",
+   "sub_industry": "Homebuilding",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NVR"
+    ]
+   },
+   "tickers": [
+    "NVR"
+   ]
+  },
+  {
+   "cik": 906345,
+   "name": "CAMDEN PROPERTY TRUST",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Multi-Family Residential REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CPT"
+    ]
+   },
+   "tickers": [
+    "CPT"
+   ]
+  },
+  {
+   "cik": 909832,
+   "name": "COSTCO WHOLESALE CORP /NEW",
+   "sector": "Consumer Staples",
+   "sic": "5331",
+   "sic_label": "Retail-Variety Stores",
+   "sub_industry": "Consumer Staples Merchandise Retail",
+   "submission": {
+    "former_names": [
+     "COSTCO COMPANIES INC",
+     "PRICE/COSTCO INC"
+    ],
+    "tickers": [
+     "COST"
+    ]
+   },
+   "tickers": [
+    "COST"
+   ]
+  },
+  {
+   "cik": 910521,
+   "name": "DECKERS OUTDOOR CORP",
+   "sector": "Consumer Discretionary",
+   "sic": "3021",
+   "sic_label": "Rubber & Plastics Footwear",
+   "sub_industry": "Footwear",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DECK"
+    ]
+   },
+   "tickers": [
+    "DECK"
+   ]
+  },
+  {
+   "cik": 910606,
+   "name": "REGENCY CENTERS CORP",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Retail REITs",
+   "submission": {
+    "former_names": [
+     "REGENCY REALTY CORP"
+    ],
+    "tickers": [
+     "REG",
+     "REGCO",
+     "REGCP"
+    ]
+   },
+   "tickers": [
+    "REG"
+   ]
+  },
+  {
+   "cik": 912595,
+   "name": "MID AMERICA APARTMENT COMMUNITIES INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Multi-Family Residential REITs",
+   "submission": {
+    "former_names": [
+     "MID AMERICA APARTMENT COMMUNITIES INC"
+    ],
+    "tickers": [
+     "MAA"
+    ]
+   },
+   "tickers": [
+    "MAA"
+   ]
+  },
+  {
+   "cik": 914208,
+   "name": "Invesco Ltd.",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "Invesco Asset Management Deutschland GMBH",
+     "Invesco Ltd",
+     "INVESCO PLC/LONDON/",
+     "AMVESCAP PLC/LONDON/",
+     "AMVESCAP /LONDON/",
+     "INVESCO PLC /LONDON"
+    ],
+    "tickers": [
+     "IVZ"
+    ]
+   },
+   "tickers": [
+    "IVZ"
+   ]
+  },
+  {
+   "cik": 915913,
+   "name": "ALBEMARLE CORP",
+   "sector": "Materials",
+   "sic": "2821",
+   "sic_label": "Plastic Materials, Synth Resins & Nonvulcan Elastomers",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ALB",
+     "ALB-PA"
+    ]
+   },
+   "tickers": [
+    "ALB"
+   ]
+  },
+  {
+   "cik": 916076,
+   "name": "MARTIN MARIETTA MATERIALS INC",
+   "sector": "Materials",
+   "sic": "1400",
+   "sic_label": "Mining & Quarrying of  Nonmetallic Minerals (No Fuels)",
+   "sub_industry": "Construction Materials",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MLM"
+    ]
+   },
+   "tickers": [
+    "MLM"
+   ]
+  },
+  {
+   "cik": 916365,
+   "name": "TRACTOR SUPPLY CO /DE/",
+   "sector": "Consumer Discretionary",
+   "sic": "5200",
+   "sic_label": "Retail-Building Materials, Hardware, Garden Supply",
+   "sub_industry": "Other Specialty Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TSCO"
+    ]
+   },
+   "tickers": [
+    "TSCO"
+   ]
+  },
+  {
+   "cik": 920148,
+   "name": "LABCORP HOLDINGS INC.",
+   "sector": "Health Care",
+   "sic": "8071",
+   "sic_label": "Services-Medical Laboratories",
+   "sub_industry": "Health Care Services",
+   "submission": {
+    "former_names": [
+     "LABORATORY CORP OF AMERICA HOLDINGS",
+     "NATIONAL HEALTH LABORATORIES HOLDINGS INC"
+    ],
+    "tickers": [
+     "LH"
+    ]
+   },
+   "tickers": [
+    "LH"
+   ]
+  },
+  {
+   "cik": 920522,
+   "name": "ESSEX PROPERTY TRUST, INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Multi-Family Residential REITs",
+   "submission": {
+    "former_names": [
+     "ESSEX PORTFOLIO LP",
+     "ESSEX PROPERTY TRUST INC"
+    ],
+    "tickers": [
+     "ESS"
+    ]
+   },
+   "tickers": [
+    "ESS"
+   ]
+  },
+  {
+   "cik": 920760,
+   "name": "LENNAR CORP /NEW/",
+   "sector": "Consumer Discretionary",
+   "sic": "1520",
+   "sic_label": "General Bldg Contractors - Residential Bldgs",
+   "sub_industry": "Homebuilding",
+   "submission": {
+    "former_names": [
+     "PACIFIC GREYSTONE CORP /DE/"
+    ],
+    "tickers": [
+     "LEN",
+     "LEN-B"
+    ]
+   },
+   "tickers": [
+    "LEN"
+   ]
+  },
+  {
+   "cik": 922224,
+   "name": "PPL Corp",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "PP&L RESOURCES INC"
+    ],
+    "tickers": [
+     "PPL",
+     "PPLC"
+    ]
+   },
+   "tickers": [
+    "PPL"
+   ]
+  },
+  {
+   "cik": 922621,
+   "name": "ERIE INDEMNITY CO",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ERIE"
+    ]
+   },
+   "tickers": [
+    "ERIE"
+   ]
+  },
+  {
+   "cik": 927066,
+   "name": "DAVITA INC.",
+   "sector": "Health Care",
+   "sic": "8090",
+   "sic_label": "Services-Misc Health & Allied Services, NEC",
+   "sub_industry": "Health Care Services",
+   "submission": {
+    "former_names": [
+     "DAVITA HEALTHCARE PARTNERS INC.",
+     "DAVITA INC",
+     "TOTAL RENAL CARE HOLDINGS INC"
+    ],
+    "tickers": [
+     "DVA"
+    ]
+   },
+   "tickers": [
+    "DVA"
+   ]
+  },
+  {
+   "cik": 927628,
+   "name": "CAPITAL ONE FINANCIAL CORP",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Consumer Finance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "COF",
+     "COF-PI",
+     "COF-PJ",
+     "COF-PK",
+     "COF-PL",
+     "COF-PN"
+    ]
+   },
+   "tickers": [
+    "COF"
+   ]
+  },
+  {
+   "cik": 927653,
+   "name": "MCKESSON CORP",
+   "sector": "Health Care",
+   "sic": "5122",
+   "sic_label": "Wholesale-Drugs, Proprietaries & Druggists' Sundries",
+   "sub_industry": "Health Care Distributors",
+   "submission": {
+    "former_names": [
+     "MCKESSON HBOC INC"
+    ],
+    "tickers": [
+     "MCK"
+    ]
+   },
+   "tickers": [
+    "MCK"
+   ]
+  },
+  {
+   "cik": 935703,
+   "name": "DOLLAR TREE, INC.",
+   "sector": "Consumer Staples",
+   "sic": "5331",
+   "sic_label": "Retail-Variety Stores",
+   "sub_industry": "Consumer Staples Merchandise Retail",
+   "submission": {
+    "former_names": [
+     "DOLLAR TREE INC",
+     "DOLLAR TREE STORES INC"
+    ],
+    "tickers": [
+     "DLTR"
+    ]
+   },
+   "tickers": [
+    "DLTR"
+   ]
+  },
+  {
+   "cik": 936340,
+   "name": "DTE ENERGY CO",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "DTE HOLDINGS INC"
+    ],
+    "tickers": [
+     "DTE",
+     "DTW",
+     "DTB",
+     "DTG",
+     "DTK"
+    ]
+   },
+   "tickers": [
+    "DTE"
+   ]
+  },
+  {
+   "cik": 936395,
+   "name": "CIENA CORP",
+   "sector": "Information Technology",
+   "sic": "3661",
+   "sic_label": "Telephone & Telegraph Apparatus",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CIEN"
+    ]
+   },
+   "tickers": [
+    "CIEN"
+   ]
+  },
+  {
+   "cik": 936468,
+   "name": "LOCKHEED MARTIN CORP",
+   "sector": "Industrials",
+   "sic": "3760",
+   "sic_label": "Guided Missiles & Space Vehicles & Parts",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "LOCKHEED MARTIN CORP"
+    ],
+    "tickers": [
+     "LMT"
+    ]
+   },
+   "tickers": [
+    "LMT"
+   ]
+  },
+  {
+   "cik": 940944,
+   "name": "DARDEN RESTAURANTS INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5812",
+   "sic_label": "Retail-Eating  Places",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DRI"
+    ]
+   },
+   "tickers": [
+    "DRI"
+   ]
+  },
+  {
+   "cik": 943452,
+   "name": "WESTINGHOUSE AIR BRAKE TECHNOLOGIES CORP",
+   "sector": "Industrials",
+   "sic": "3743",
+   "sic_label": "Railroad Equipment",
+   "sub_industry": "Construction Machinery & Heavy Transportation Equipment",
+   "submission": {
+    "former_names": [
+     "WABTEC CORP",
+     "WESTINGHOUSE AIR BRAKE CO /DE/"
+    ],
+    "tickers": [
+     "WAB"
+    ]
+   },
+   "tickers": [
+    "WAB"
+   ]
+  },
+  {
+   "cik": 943819,
+   "name": "RESMED INC",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "RMD",
+     "RSMDF"
+    ]
+   },
+   "tickers": [
+    "RMD"
+   ]
+  },
+  {
+   "cik": 946581,
+   "name": "TAKE TWO INTERACTIVE SOFTWARE INC",
+   "sector": "Communication Services",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Interactive Home Entertainment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TTWO"
+    ]
+   },
+   "tickers": [
+    "TTWO"
+   ]
+  },
+  {
+   "cik": 947484,
+   "name": "ARCH CAPITAL GROUP LTD.",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Property & Casualty Insurance",
+   "submission": {
+    "former_names": [
+     "ARCH CAPITAL GROUP LTD",
+     "RISK CAPITAL HOLDINGS INC"
+    ],
+    "tickers": [
+     "ACGL",
+     "ACGLN",
+     "ACGLO"
+    ]
+   },
+   "tickers": [
+    "ACGL"
+   ]
+  },
+  {
+   "cik": 1000228,
+   "name": "HENRY SCHEIN INC",
+   "sector": "Health Care",
+   "sic": "5047",
+   "sic_label": "Wholesale-Medical, Dental & Hospital Equipment & Supplies",
+   "sub_industry": "Health Care Distributors",
+   "submission": {
+    "former_names": [
+     "SCHEIN HENRY INC"
+    ],
+    "tickers": [
+     "HSIC"
+    ]
+   },
+   "tickers": [
+    "HSIC"
+   ]
+  },
+  {
+   "cik": 1000697,
+   "name": "WATERS CORP /DE/",
+   "sector": "Health Care",
+   "sic": "3826",
+   "sic_label": "Laboratory Analytical Instruments",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WAT"
+    ]
+   },
+   "tickers": [
+    "WAT"
+   ]
+  },
+  {
+   "cik": 1001250,
+   "name": "ESTEE LAUDER COMPANIES INC",
+   "sector": "Consumer Staples",
+   "sic": "2844",
+   "sic_label": "Perfumes, Cosmetics & Other Toilet Preparations",
+   "sub_industry": "Personal Care Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EL"
+    ]
+   },
+   "tickers": [
+    "EL"
+   ]
+  },
+  {
+   "cik": 1002047,
+   "name": "NetApp, Inc.",
+   "sector": "Information Technology",
+   "sic": "3572",
+   "sic_label": "Computer Storage Devices",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "NETWORK APPLIANCE INC"
+    ],
+    "tickers": [
+     "NTAP"
+    ]
+   },
+   "tickers": [
+    "NTAP"
+   ]
+  },
+  {
+   "cik": 1002910,
+   "name": "AMEREN CORP",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AEE"
+    ]
+   },
+   "tickers": [
+    "AEE"
+   ]
+  },
+  {
+   "cik": 1004980,
+   "name": "PG&E Corp",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "PG&E CORP",
+     "PG&E Corp",
+     "PG&E PARENT CO INC"
+    ],
+    "tickers": [
+     "PCG",
+     "PCG-PX"
+    ]
+   },
+   "tickers": [
+    "PCG"
+   ]
+  },
+  {
+   "cik": 1013237,
+   "name": "FACTSET RESEARCH SYSTEMS INC",
+   "sector": "Financials",
+   "sic": "7370",
+   "sic_label": "Services-Computer Programming, Data Processing, Etc.",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FDS"
+    ]
+   },
+   "tickers": [
+    "FDS"
+   ]
+  },
+  {
+   "cik": 1013871,
+   "name": "NRG ENERGY, INC.",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Independent Power Producers & Energy Traders",
+   "submission": {
+    "former_names": [
+     "NRG ENERGY, INC.",
+     "NRG ENERGY INC"
+    ],
+    "tickers": [
+     "NRG"
+    ]
+   },
+   "tickers": [
+    "NRG"
+   ]
+  },
+  {
+   "cik": 1014473,
+   "name": "VERISIGN INC/CA",
+   "sector": "Information Technology",
+   "sic": "7371",
+   "sic_label": "Services-Computer Programming Services",
+   "sub_industry": "Internet Services & Infrastructure",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "VRSN"
+    ]
+   },
+   "tickers": [
+    "VRSN"
+   ]
+  },
+  {
+   "cik": 1018724,
+   "name": "AMAZON COM INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5961",
+   "sic_label": "Retail-Catalog & Mail-Order Houses",
+   "sub_industry": "Broadline Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AMZN"
+    ]
+   },
+   "tickers": [
+    "AMZN"
+   ]
+  },
+  {
+   "cik": 1020569,
+   "name": "IRON MOUNTAIN INC",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Other Specialized REITs",
+   "submission": {
+    "former_names": [
+     "IRON MOUNTAIN INC/PA",
+     "PIERCE LEAHY CORP"
+    ],
+    "tickers": [
+     "IRM"
+    ]
+   },
+   "tickers": [
+    "IRM"
+   ]
+  },
+  {
+   "cik": 1022079,
+   "name": "QUEST DIAGNOSTICS INC",
+   "sector": "Health Care",
+   "sic": "8071",
+   "sic_label": "Services-Medical Laboratories",
+   "sub_industry": "Health Care Services",
+   "submission": {
+    "former_names": [
+     "CORNING CLINICAL LABORATORIES INC"
+    ],
+    "tickers": [
+     "DGX"
+    ]
+   },
+   "tickers": [
+    "DGX"
+   ]
+  },
+  {
+   "cik": 1022671,
+   "name": "STEEL DYNAMICS INC",
+   "sector": "Materials",
+   "sic": "3312",
+   "sic_label": "Steel Works, Blast Furnaces & Rolling Mills (Coke Ovens)",
+   "sub_industry": "Steel",
+   "submission": {
+    "former_names": [
+     "STEEL DYNAMICS INC"
+    ],
+    "tickers": [
+     "STLD"
+    ]
+   },
+   "tickers": [
+    "STLD"
+   ]
+  },
+  {
+   "cik": 1024478,
+   "name": "ROCKWELL AUTOMATION, INC",
+   "sector": "Industrials",
+   "sic": "3829",
+   "sic_label": "Measuring & Controlling Devices, NEC",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [
+     "ROCKWELL AUTOMATION INC",
+     "ROCKWELL  AUTOMATION INC",
+     "ROCKWELL INTERNATIONAL CORP",
+     "NEW ROCKWELL INTERNATIONAL CORP"
+    ],
+    "tickers": [
+     "ROK"
+    ]
+   },
+   "tickers": [
+    "ROK"
+   ]
+  },
+  {
+   "cik": 1031296,
+   "name": "FIRSTENERGY CORP",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FE"
+    ]
+   },
+   "tickers": [
+    "FE"
+   ]
+  },
+  {
+   "cik": 1032208,
+   "name": "SEMPRA",
+   "sector": "Utilities",
+   "sic": "4932",
+   "sic_label": "Gas & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "SEMPRA ENERGY",
+     "MINERAL ENERGY CO"
+    ],
+    "tickers": [
+     "SRE",
+     "SREA"
+    ]
+   },
+   "tickers": [
+    "SRE"
+   ]
+  },
+  {
+   "cik": 1034054,
+   "name": "SBA COMMUNICATIONS CORP",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Telecom Tower REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SBAC"
+    ]
+   },
+   "tickers": [
+    "SBAC"
+   ]
+  },
+  {
+   "cik": 1035002,
+   "name": "VALERO ENERGY CORP/TX",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Oil & Gas Refining & Marketing",
+   "submission": {
+    "former_names": [
+     "VALERO REFINING & MARKETING CO"
+    ],
+    "tickers": [
+     "VLO"
+    ]
+   },
+   "tickers": [
+    "VLO"
+   ]
+  },
+  {
+   "cik": 1035267,
+   "name": "INTUITIVE SURGICAL INC",
+   "sector": "Health Care",
+   "sic": "3842",
+   "sic_label": "Orthopedic, Prosthetic & Surgical Appliances & Supplies",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ISRG"
+    ]
+   },
+   "tickers": [
+    "ISRG"
+   ]
+  },
+  {
+   "cik": 1035443,
+   "name": "ALEXANDRIA REAL ESTATE EQUITIES, INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Office REITs",
+   "submission": {
+    "former_names": [
+     "ALEXANDRIA REAL ESTATE EQUITIES, INC.",
+     "ALEXANDRIA REAL ESTATE EQUITIES INC"
+    ],
+    "tickers": [
+     "ARE"
+    ]
+   },
+   "tickers": [
+    "ARE"
+   ]
+  },
+  {
+   "cik": 1035983,
+   "name": "COMFORT SYSTEMS USA INC",
+   "sector": "Industrials",
+   "sic": "1731",
+   "sic_label": "Electrical Work",
+   "sub_industry": "Construction & Engineering",
+   "submission": {
+    "former_names": [
+     "COMFORT SYSTEMS USA INC"
+    ],
+    "tickers": [
+     "FIX"
+    ]
+   },
+   "tickers": [
+    "FIX"
+   ]
+  },
+  {
+   "cik": 1037038,
+   "name": "RALPH LAUREN CORP",
+   "sector": "Consumer Discretionary",
+   "sic": "2320",
+   "sic_label": "Men's & Boys' Furnishgs, Work Clothg, & Allied Garments",
+   "sub_industry": "Apparel, Accessories & Luxury Goods",
+   "submission": {
+    "former_names": [
+     "POLO RALPH LAUREN CORP"
+    ],
+    "tickers": [
+     "RL"
+    ]
+   },
+   "tickers": [
+    "RL"
+   ]
+  },
+  {
+   "cik": 1037540,
+   "name": "BXP, Inc.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Office REITs",
+   "submission": {
+    "former_names": [
+     "BOSTON PROPERTIES INC"
+    ],
+    "tickers": [
+     "BXP"
+    ]
+   },
+   "tickers": [
+    "BXP"
+   ]
+  },
+  {
+   "cik": 1037646,
+   "name": "METTLER TOLEDO INTERNATIONAL INC/",
+   "sector": "Health Care",
+   "sic": "3826",
+   "sic_label": "Laboratory Analytical Instruments",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "MT INVESTORS INC/",
+     "METTLER TOLEDO INTERNATIONAL INC",
+     "MT INVESTORS INC"
+    ],
+    "tickers": [
+     "MTD"
+    ]
+   },
+   "tickers": [
+    "MTD"
+   ]
+  },
+  {
+   "cik": 1037868,
+   "name": "AMETEK INC/",
+   "sector": "Industrials",
+   "sic": "3823",
+   "sic_label": "Industrial Instruments For Measurement, Display, and Control",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AME"
+    ]
+   },
+   "tickers": [
+    "AME"
+   ]
+  },
+  {
+   "cik": 1039684,
+   "name": "ONEOK INC /NEW/",
+   "sector": "Energy",
+   "sic": "4923",
+   "sic_label": "Natural Gas Transmisison & Distribution",
+   "sub_industry": "Oil & Gas Storage & Transportation",
+   "submission": {
+    "former_names": [
+     "ONEOK INC /NEW/",
+     "WAI INC"
+    ],
+    "tickers": [
+     "OKE"
+    ]
+   },
+   "tickers": [
+    "OKE"
+   ]
+  },
+  {
+   "cik": 1041061,
+   "name": "YUM BRANDS INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5812",
+   "sic_label": "Retail-Eating  Places",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [
+     "TRICON GLOBAL RESTAURANTS INC"
+    ],
+    "tickers": [
+     "YUM"
+    ]
+   },
+   "tickers": [
+    "YUM"
+   ]
+  },
+  {
+   "cik": 1043277,
+   "name": "C. H. ROBINSON WORLDWIDE, INC.",
+   "sector": "Industrials",
+   "sic": "4731",
+   "sic_label": "Arrangement of  Transportation of  Freight & Cargo",
+   "sub_industry": "Air Freight & Logistics",
+   "submission": {
+    "former_names": [
+     "C H ROBINSON WORLDWIDE INC"
+    ],
+    "tickers": [
+     "CHRW"
+    ]
+   },
+   "tickers": [
+    "CHRW"
+   ]
+  },
+  {
+   "cik": 1045609,
+   "name": "Prologis, Inc.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Industrial REITs",
+   "submission": {
+    "former_names": [
+     "AMB PROPERTY CORP"
+    ],
+    "tickers": [
+     "PLD",
+     "PLDGP"
+    ]
+   },
+   "tickers": [
+    "PLD"
+   ]
+  },
+  {
+   "cik": 1045810,
+   "name": "NVIDIA CORP",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "NVIDIA CORP/CA"
+    ],
+    "tickers": [
+     "NVDA"
+    ]
+   },
+   "tickers": [
+    "NVDA"
+   ]
+  },
+  {
+   "cik": 1047862,
+   "name": "CONSOLIDATED EDISON INC",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ED"
+    ]
+   },
+   "tickers": [
+    "ED"
+   ]
+  },
+  {
+   "cik": 1048286,
+   "name": "MARRIOTT INTERNATIONAL INC /MD/",
+   "sector": "Consumer Discretionary",
+   "sic": "7011",
+   "sic_label": "Hotels & Motels",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [
+     "MARRIOTT INTERNATIONAL INC /MD/",
+     "NEW MARRIOTT MI INC"
+    ],
+    "tickers": [
+     "MAR"
+    ]
+   },
+   "tickers": [
+    "MAR"
+   ]
+  },
+  {
+   "cik": 1048695,
+   "name": "F5, INC.",
+   "sector": "Information Technology",
+   "sic": "3576",
+   "sic_label": "Computer Communications Equipment",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [
+     "F5 NETWORKS, INC.",
+     "F5 NETWORKS INC"
+    ],
+    "tickers": [
+     "FFIV"
+    ]
+   },
+   "tickers": [
+    "FFIV"
+   ]
+  },
+  {
+   "cik": 1048911,
+   "name": "FEDEX CORP",
+   "sector": "Industrials",
+   "sic": "4513",
+   "sic_label": "Air Courier Services",
+   "sub_industry": "Air Freight & Logistics",
+   "submission": {
+    "former_names": [
+     "FDX CORP"
+    ],
+    "tickers": [
+     "FDX"
+    ]
+   },
+   "tickers": [
+    "FDX"
+   ]
+  },
+  {
+   "cik": 1050915,
+   "name": "QUANTA SERVICES, INC.",
+   "sector": "Industrials",
+   "sic": "1731",
+   "sic_label": "Electrical Work",
+   "sub_industry": "Construction & Engineering",
+   "submission": {
+    "former_names": [
+     "QUANTA SERVICES INC"
+    ],
+    "tickers": [
+     "PWR"
+    ]
+   },
+   "tickers": [
+    "PWR"
+   ]
+  },
+  {
+   "cik": 1051470,
+   "name": "CROWN CASTLE INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Telecom Tower REITs",
+   "submission": {
+    "former_names": [
+     "CROWN CASTLE INTERNATIONAL CORP"
+    ],
+    "tickers": [
+     "CCI"
+    ]
+   },
+   "tickers": [
+    "CCI"
+   ]
+  },
+  {
+   "cik": 1053507,
+   "name": "AMERICAN TOWER CORP /MA/",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Telecom Tower REITs",
+   "submission": {
+    "former_names": [
+     "AMERICAN TOWER SYSTEMS CORP"
+    ],
+    "tickers": [
+     "AMT"
+    ]
+   },
+   "tickers": [
+    "AMT"
+   ]
+  },
+  {
+   "cik": 1057352,
+   "name": "COSTAR GROUP, INC.",
+   "sector": "Real Estate",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Real Estate Services",
+   "submission": {
+    "former_names": [
+     "COSTAR GROUP, INC.",
+     "COSTAR GROUP INC",
+     "REALTY INFORMATION GROUP INC"
+    ],
+    "tickers": [
+     "CSGP"
+    ]
+   },
+   "tickers": [
+    "CSGP"
+   ]
+  },
+  {
+   "cik": 1058090,
+   "name": "CHIPOTLE MEXICAN GRILL INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5812",
+   "sic_label": "Retail-Eating  Places",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CMG"
+    ]
+   },
+   "tickers": [
+    "CMG"
+   ]
+  },
+  {
+   "cik": 1058290,
+   "name": "COGNIZANT TECHNOLOGY SOLUTIONS CORP",
+   "sector": "Information Technology",
+   "sic": "7371",
+   "sic_label": "Services-Computer Programming Services",
+   "sub_industry": "IT Consulting & Other Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CTSH"
+    ]
+   },
+   "tickers": [
+    "CTSH"
+   ]
+  },
+  {
+   "cik": 1059556,
+   "name": "MOODYS CORP /DE/",
+   "sector": "Financials",
+   "sic": "7320",
+   "sic_label": "Services-Consumer Credit Reporting, Collection Agencies",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "DUN & BRADSTREET CORP /DE/",
+     "NEW DUN & BRADSTREET CORP"
+    ],
+    "tickers": [
+     "MCO"
+    ]
+   },
+   "tickers": [
+    "MCO"
+   ]
+  },
+  {
+   "cik": 1060391,
+   "name": "REPUBLIC SERVICES, INC.",
+   "sector": "Industrials",
+   "sic": "4953",
+   "sic_label": "Refuse Systems",
+   "sub_industry": "Environmental & Facilities Services",
+   "submission": {
+    "former_names": [
+     "REPUBLIC SERVICES INC"
+    ],
+    "tickers": [
+     "RSG"
+    ]
+   },
+   "tickers": [
+    "RSG"
+   ]
+  },
+  {
+   "cik": 1063761,
+   "name": "SIMON PROPERTY GROUP INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Retail REITs",
+   "submission": {
+    "former_names": [
+     "SIMON PROPERTY GROUP INC /DE/",
+     "CORPORATE PROPERTY INVESTORS INC"
+    ],
+    "tickers": [
+     "SPGJ",
+     "SPG",
+     "SPG-PJ"
+    ]
+   },
+   "tickers": [
+    "SPG"
+   ]
+  },
+  {
+   "cik": 1065088,
+   "name": "EBAY INC",
+   "sector": "Consumer Discretionary",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Broadline Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EBAY"
+    ]
+   },
+   "tickers": [
+    "EBAY"
+   ]
+  },
+  {
+   "cik": 1065280,
+   "name": "NETFLIX INC",
+   "sector": "Communication Services",
+   "sic": "7841",
+   "sic_label": "Services-Video Tape Rental",
+   "sub_industry": "Movies & Entertainment",
+   "submission": {
+    "former_names": [
+     "NETFLIX COM INC"
+    ],
+    "tickers": [
+     "NFLX"
+    ]
+   },
+   "tickers": [
+    "NFLX"
+   ]
+  },
+  {
+   "cik": 1067701,
+   "name": "UNITED RENTALS, INC.",
+   "sector": "Industrials",
+   "sic": "7359",
+   "sic_label": "Services-Equipment Rental & Leasing, NEC",
+   "sub_industry": "Trading Companies & Distributors",
+   "submission": {
+    "former_names": [
+     "UNITED RENTALS INC /DE"
+    ],
+    "tickers": [
+     "URI"
+    ]
+   },
+   "tickers": [
+    "URI"
+   ]
+  },
+  {
+   "cik": 1067983,
+   "name": "BERKSHIRE HATHAWAY INC",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Multi-Sector Holdings",
+   "submission": {
+    "former_names": [
+     "NBH INC"
+    ],
+    "tickers": [
+     "BRK-B",
+     "BRK-A"
+    ]
+   },
+   "tickers": [
+    "BRK.B"
+   ]
+  },
+  {
+   "cik": 1069183,
+   "name": "AXON ENTERPRISE, INC.",
+   "sector": "Industrials",
+   "sic": "3480",
+   "sic_label": "Ordnance & Accessories, (No Vehicles/Guided Missiles)",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "TASER INTERNATIONAL INC"
+    ],
+    "tickers": [
+     "AXON"
+    ]
+   },
+   "tickers": [
+    "AXON"
+   ]
+  },
+  {
+   "cik": 1069202,
+   "name": "LENNOX INTERNATIONAL INC",
+   "sector": "Industrials",
+   "sic": "3585",
+   "sic_label": "Air-Cond & Warm Air Heatg Equip & Comm & Indl Refrig Equip",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LII"
+    ]
+   },
+   "tickers": [
+    "LII"
+   ]
+  },
+  {
+   "cik": 1070750,
+   "name": "HOST HOTELS & RESORTS, INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Hotel & Resort REITs",
+   "submission": {
+    "former_names": [
+     "HOST MARRIOTT CORP/",
+     "HMC MERGER CORP"
+    ],
+    "tickers": [
+     "HST"
+    ]
+   },
+   "tickers": [
+    "HST"
+   ]
+  },
+  {
+   "cik": 1071739,
+   "name": "CENTENE CORP",
+   "sector": "Health Care",
+   "sic": "6324",
+   "sic_label": "Hospital & Medical Service Plans",
+   "sub_industry": "Managed Health Care",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CNC"
+    ]
+   },
+   "tickers": [
+    "CNC"
+   ]
+  },
+  {
+   "cik": 1075531,
+   "name": "Booking Holdings Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "4700",
+   "sic_label": "Transportation Services",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [
+     "Priceline Group Inc.",
+     "PRICELINE COM INC"
+    ],
+    "tickers": [
+     "BKNG"
+    ]
+   },
+   "tickers": [
+    "BKNG"
+   ]
+  },
+  {
+   "cik": 1086222,
+   "name": "AKAMAI TECHNOLOGIES INC",
+   "sector": "Information Technology",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Internet Services & Infrastructure",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AKAM"
+    ]
+   },
+   "tickers": [
+    "AKAM"
+   ]
+  },
+  {
+   "cik": 1090012,
+   "name": "DEVON ENERGY CORP/DE",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "DEVON ENERGY CORP",
+     "DEVON DELAWARE CORP"
+    ],
+    "tickers": [
+     "DVN"
+    ]
+   },
+   "tickers": [
+    "DVN"
+   ]
+  },
+  {
+   "cik": 1090727,
+   "name": "UNITED PARCEL SERVICE INC",
+   "sector": "Industrials",
+   "sic": "4210",
+   "sic_label": "Trucking & Courier Services (No Air)",
+   "sub_industry": "Air Freight & Logistics",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "UPS"
+    ]
+   },
+   "tickers": [
+    "UPS"
+   ]
+  },
+  {
+   "cik": 1090872,
+   "name": "AGILENT TECHNOLOGIES, INC.",
+   "sector": "Health Care",
+   "sic": "3826",
+   "sic_label": "Laboratory Analytical Instruments",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "AGILENT TECHNOLOGIES INC"
+    ],
+    "tickers": [
+     "A"
+    ]
+   },
+   "tickers": [
+    "A"
+   ]
+  },
+  {
+   "cik": 1091667,
+   "name": "CHARTER COMMUNICATIONS, INC. /MO/",
+   "sector": "Communication Services",
+   "sic": "4841",
+   "sic_label": "Cable & Other Pay Television Services",
+   "sub_industry": "Cable & Satellite",
+   "submission": {
+    "former_names": [
+     "CHARTER COMMUNICATIONS INC /MO/"
+    ],
+    "tickers": [
+     "CHTR",
+     "CHTRP"
+    ]
+   },
+   "tickers": [
+    "CHTR"
+   ]
+  },
+  {
+   "cik": 1093557,
+   "name": "DEXCOM INC",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DXCM"
+    ]
+   },
+   "tickers": [
+    "DXCM"
+   ]
+  },
+  {
+   "cik": 1094285,
+   "name": "TELEDYNE TECHNOLOGIES INC",
+   "sector": "Information Technology",
+   "sic": "3812",
+   "sic_label": "Search, Detection, Navigation, Guidance, Aeronautical Sys",
+   "sub_industry": "Electronic Equipment & Instruments",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TDY"
+    ]
+   },
+   "tickers": [
+    "TDY"
+   ]
+  },
+  {
+   "cik": 1095073,
+   "name": "EVEREST GROUP, LTD.",
+   "sector": "Financials",
+   "sic": "6331",
+   "sic_label": "Fire, Marine & Casualty Insurance",
+   "sub_industry": "Reinsurance",
+   "submission": {
+    "former_names": [
+     "EVEREST RE GROUP LTD",
+     "EVEREST REINSURANCE GROUP LTD"
+    ],
+    "tickers": [
+     "EG"
+    ]
+   },
+   "tickers": [
+    "EG"
+   ]
+  },
+  {
+   "cik": 1097149,
+   "name": "ALIGN TECHNOLOGY INC",
+   "sector": "Health Care",
+   "sic": "3842",
+   "sic_label": "Orthopedic, Prosthetic & Surgical Appliances & Supplies",
+   "sub_industry": "Health Care Supplies",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ALGN"
+    ]
+   },
+   "tickers": [
+    "ALGN"
+   ]
+  },
+  {
+   "cik": 1097864,
+   "name": "ON SEMICONDUCTOR CORP",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "SCG HOLDING CORP"
+    ],
+    "tickers": [
+     "ON"
+    ]
+   },
+   "tickers": [
+    "ON"
+   ]
+  },
+  {
+   "cik": 1099219,
+   "name": "METLIFE INC",
+   "sector": "Financials",
+   "sic": "6311",
+   "sic_label": "Life Insurance",
+   "sub_industry": "Life & Health Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MET",
+     "MET-PA",
+     "MET-PE",
+     "MET-PF"
+    ]
+   },
+   "tickers": [
+    "MET"
+   ]
+  },
+  {
+   "cik": 1099800,
+   "name": "Edwards Lifesciences Corp",
+   "sector": "Health Care",
+   "sic": "3842",
+   "sic_label": "Orthopedic, Prosthetic & Surgical Appliances & Supplies",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "CVG CONTROLLED INC"
+    ],
+    "tickers": [
+     "EW"
+    ]
+   },
+   "tickers": [
+    "EW"
+   ]
+  },
+  {
+   "cik": 1100682,
+   "name": "CHARLES RIVER LABORATORIES INTERNATIONAL, INC.",
+   "sector": "Health Care",
+   "sic": "8731",
+   "sic_label": "Services-Commercial Physical & Biological Research",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "CHARLES RIVER LABORATORIES INTERNATIONAL INC",
+     "CHARLES RIVER LABORATORIES HOLDINGS INC"
+    ],
+    "tickers": [
+     "CRL"
+    ]
+   },
+   "tickers": [
+    "CRL"
+   ]
+  },
+  {
+   "cik": 1101239,
+   "name": "EQUINIX INC",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Data Center REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EQIX"
+    ]
+   },
+   "tickers": [
+    "EQIX"
+   ]
+  },
+  {
+   "cik": 1103982,
+   "name": "Mondelez International, Inc.",
+   "sector": "Consumer Staples",
+   "sic": "2000",
+   "sic_label": "Food and Kindred Products",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "KRAFT FOODS INC"
+    ],
+    "tickers": [
+     "MDLZ"
+    ]
+   },
+   "tickers": [
+    "MDLZ"
+   ]
+  },
+  {
+   "cik": 1108524,
+   "name": "Salesforce, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "SALESFORCE.COM, INC.",
+     "SALESFORCE COM INC"
+    ],
+    "tickers": [
+     "CRM"
+    ]
+   },
+   "tickers": [
+    "CRM"
+   ]
+  },
+  {
+   "cik": 1109357,
+   "name": "EXELON CORP",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EXC"
+    ]
+   },
+   "tickers": [
+    "EXC"
+   ]
+  },
+  {
+   "cik": 1110803,
+   "name": "ILLUMINA, INC.",
+   "sector": "Health Care",
+   "sic": "3826",
+   "sic_label": "Laboratory Analytical Instruments",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "ILLUMINA INC"
+    ],
+    "tickers": [
+     "ILMN"
+    ]
+   },
+   "tickers": [
+    "ILMN"
+   ]
+  },
+  {
+   "cik": 1111711,
+   "name": "NISOURCE INC.",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "NISOURCE INC/DE",
+     "NEW NISOURCE INC"
+    ],
+    "tickers": [
+     "NI"
+    ]
+   },
+   "tickers": [
+    "NI"
+   ]
+  },
+  {
+   "cik": 1113169,
+   "name": "PRICE T ROWE GROUP INC",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TROW"
+    ]
+   },
+   "tickers": [
+    "TROW"
+   ]
+  },
+  {
+   "cik": 1116132,
+   "name": "TAPESTRY, INC.",
+   "sector": "Consumer Discretionary",
+   "sic": "3100",
+   "sic_label": "Leather & Leather Products",
+   "sub_industry": "Apparel, Accessories & Luxury Goods",
+   "submission": {
+    "former_names": [
+     "COACH INC"
+    ],
+    "tickers": [
+     "TPR"
+    ]
+   },
+   "tickers": [
+    "TPR"
+   ]
+  },
+  {
+   "cik": 1120193,
+   "name": "NASDAQ, INC.",
+   "sector": "Financials",
+   "sic": "6200",
+   "sic_label": "Security & Commodity Brokers, Dealers, Exchanges & Services",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "NASDAQ OMX GROUP, INC.",
+     "NASDAQ STOCK MARKET INC"
+    ],
+    "tickers": [
+     "NDAQ"
+    ]
+   },
+   "tickers": [
+    "NDAQ"
+   ]
+  },
+  {
+   "cik": 1121788,
+   "name": "GARMIN LTD",
+   "sector": "Consumer Discretionary",
+   "sic": "3812",
+   "sic_label": "Search, Detection, Navigation, Guidance, Aeronautical Sys",
+   "sub_industry": "Consumer Electronics",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GRMN"
+    ]
+   },
+   "tickers": [
+    "GRMN"
+   ]
+  },
+  {
+   "cik": 1123360,
+   "name": "GLOBAL PAYMENTS INC",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GPN"
+    ]
+   },
+   "tickers": [
+    "GPN"
+   ]
+  },
+  {
+   "cik": 1126328,
+   "name": "PRINCIPAL FINANCIAL GROUP INC",
+   "sector": "Financials",
+   "sic": "6321",
+   "sic_label": "Accident & Health Insurance",
+   "sub_industry": "Life & Health Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PFG"
+    ]
+   },
+   "tickers": [
+    "PFG"
+   ]
+  },
+  {
+   "cik": 1130310,
+   "name": "CENTERPOINT ENERGY INC",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Multi-Utilities",
+   "submission": {
+    "former_names": [
+     "CENTERPOINT ENERGY INC",
+     "RELIANT ENERGY REGCO INC"
+    ],
+    "tickers": [
+     "CNP"
+    ]
+   },
+   "tickers": [
+    "CNP"
+   ]
+  },
+  {
+   "cik": 1133421,
+   "name": "NORTHROP GRUMMAN CORP /DE/",
+   "sector": "Industrials",
+   "sic": "3812",
+   "sic_label": "Search, Detection, Navigation, Guidance, Aeronautical Sys",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "NNG INC"
+    ],
+    "tickers": [
+     "NOC"
+    ]
+   },
+   "tickers": [
+    "NOC"
+   ]
+  },
+  {
+   "cik": 1136869,
+   "name": "ZIMMER BIOMET HOLDINGS, INC.",
+   "sector": "Health Care",
+   "sic": "3842",
+   "sic_label": "Orthopedic, Prosthetic & Surgical Appliances & Supplies",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "ZIMMER HOLDINGS INC"
+    ],
+    "tickers": [
+     "ZBH"
+    ]
+   },
+   "tickers": [
+    "ZBH"
+   ]
+  },
+  {
+   "cik": 1136893,
+   "name": "Fidelity National Information Services, Inc.",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [
+     "CERTEGY INC",
+     "EQUIFAX PS INC"
+    ],
+    "tickers": [
+     "FIS"
+    ]
+   },
+   "tickers": [
+    "FIS"
+   ]
+  },
+  {
+   "cik": 1137774,
+   "name": "PRUDENTIAL FINANCIAL INC",
+   "sector": "Financials",
+   "sic": "6311",
+   "sic_label": "Life Insurance",
+   "sub_industry": "Life & Health Insurance",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PRU",
+     "PFH",
+     "PRH",
+     "PRS"
+    ]
+   },
+   "tickers": [
+    "PRU"
+   ]
+  },
+  {
+   "cik": 1137789,
+   "name": "Seagate Technology Holdings plc",
+   "sector": "Information Technology",
+   "sic": "3572",
+   "sic_label": "Computer Storage Devices",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "Seagate Technology plc",
+     "SEAGATE TECHNOLOGY",
+     "Seagate Technology",
+     "SEAGATE TECHNOLOGY HOLDINGS"
+    ],
+    "tickers": [
+     "STX"
+    ]
+   },
+   "tickers": [
+    "STX"
+   ]
+  },
+  {
+   "cik": 1138118,
+   "name": "CBRE GROUP, INC.",
+   "sector": "Real Estate",
+   "sic": "6500",
+   "sic_label": "Real Estate",
+   "sub_industry": "Real Estate Services",
+   "submission": {
+    "former_names": [
+     "CB RICHARD ELLIS GROUP INC",
+     "CB RICHARD ELLIS SERVICES INC",
+     "CBRE HOLDING INC"
+    ],
+    "tickers": [
+     "CBRE"
+    ]
+   },
+   "tickers": [
+    "CBRE"
+   ]
+  },
+  {
+   "cik": 1140536,
+   "name": "WILLIS TOWERS WATSON PLC",
+   "sector": "Financials",
+   "sic": "6411",
+   "sic_label": "Insurance Agents, Brokers & Service",
+   "sub_industry": "Insurance Brokers",
+   "submission": {
+    "former_names": [
+     "WILLIS GROUP HOLDINGS PLC",
+     "WILLIS GROUP HOLDINGS LTD"
+    ],
+    "tickers": [
+     "WTW"
+    ]
+   },
+   "tickers": [
+    "WTW"
+   ]
+  },
+  {
+   "cik": 1140859,
+   "name": "Cencora, Inc.",
+   "sector": "Health Care",
+   "sic": "5122",
+   "sic_label": "Wholesale-Drugs, Proprietaries & Druggists' Sundries",
+   "sub_industry": "Health Care Distributors",
+   "submission": {
+    "former_names": [
+     "AMERISOURCEBERGEN CORP",
+     "AMERISOURCE BERGEN CORP"
+    ],
+    "tickers": [
+     "COR"
+    ]
+   },
+   "tickers": [
+    "COR"
+   ]
+  },
+  {
+   "cik": 1141391,
+   "name": "Mastercard Inc",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MA"
+    ]
+   },
+   "tickers": [
+    "MA"
+   ]
+  },
+  {
+   "cik": 1145197,
+   "name": "INSULET CORP",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PODD"
+    ]
+   },
+   "tickers": [
+    "PODD"
+   ]
+  },
+  {
+   "cik": 1156039,
+   "name": "Elevance Health, Inc.",
+   "sector": "Health Care",
+   "sic": "6324",
+   "sic_label": "Hospital & Medical Service Plans",
+   "sub_industry": "Managed Health Care",
+   "submission": {
+    "former_names": [
+     "Anthem, Inc.",
+     "WELLPOINT, INC",
+     "WELLPOINT INC",
+     "ANTHEM INC"
+    ],
+    "tickers": [
+     "ELV"
+    ]
+   },
+   "tickers": [
+    "ELV"
+   ]
+  },
+  {
+   "cik": 1156375,
+   "name": "CME GROUP INC.",
+   "sector": "Financials",
+   "sic": "6200",
+   "sic_label": "Security & Commodity Brokers, Dealers, Exchanges & Services",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "CHICAGO MERCANTILE EXCHANGE HOLDINGS INC"
+    ],
+    "tickers": [
+     "CME"
+    ]
+   },
+   "tickers": [
+    "CME"
+   ]
+  },
+  {
+   "cik": 1163165,
+   "name": "CONOCOPHILLIPS",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "CORVETTEPORSCHE CORP"
+    ],
+    "tickers": [
+     "COP"
+    ]
+   },
+   "tickers": [
+    "COP"
+   ]
+  },
+  {
+   "cik": 1164727,
+   "name": "NEWMONT Corp /DE/",
+   "sector": "Materials",
+   "sic": "1040",
+   "sic_label": "Gold and Silver Ores",
+   "sub_industry": "Gold",
+   "submission": {
+    "former_names": [
+     "NEWMONT GOLDCORP CORP /DE/",
+     "NEWMONT MINING CORP /DE/",
+     "DELTA HOLDCO CORP"
+    ],
+    "tickers": [
+     "NEM",
+     "NEMCL"
+    ]
+   },
+   "tickers": [
+    "NEM"
+   ]
+  },
+  {
+   "cik": 1166691,
+   "name": "COMCAST CORP",
+   "sector": "Communication Services",
+   "sic": "4841",
+   "sic_label": "Cable & Other Pay Television Services",
+   "sub_industry": "Cable & Satellite",
+   "submission": {
+    "former_names": [
+     "AT&T COMCAST CORP"
+    ],
+    "tickers": [
+     "CMCSA",
+     "CCZ"
+    ]
+   },
+   "tickers": [
+    "CMCSA"
+   ]
+  },
+  {
+   "cik": 1174922,
+   "name": "WYNN RESORTS LTD",
+   "sector": "Consumer Discretionary",
+   "sic": "7011",
+   "sic_label": "Hotels & Motels",
+   "sub_industry": "Casinos & Gaming",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "WYNN"
+    ]
+   },
+   "tickers": [
+    "WYNN"
+   ]
+  },
+  {
+   "cik": 1175454,
+   "name": "CORPAY, INC.",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [
+     "FLEETCOR TECHNOLOGIES INC"
+    ],
+    "tickers": [
+     "CPAY"
+    ]
+   },
+   "tickers": [
+    "CPAY"
+   ]
+  },
+  {
+   "cik": 1176948,
+   "name": "Ares Management Corp",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "ARES MANAGEMENT LP"
+    ],
+    "tickers": [
+     "ARES",
+     "ARES-PB"
+    ]
+   },
+   "tickers": [
+    "ARES"
+   ]
+  },
+  {
+   "cik": 1260221,
+   "name": "TransDigm Group INC",
+   "sector": "Industrials",
+   "sic": "3728",
+   "sic_label": "Aircraft Parts & Auxiliary Equipment, NEC",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "TD HOLDING CORP"
+    ],
+    "tickers": [
+     "TDG"
+    ]
+   },
+   "tickers": [
+    "TDG"
+   ]
+  },
+  {
+   "cik": 1262039,
+   "name": "Fortinet, Inc.",
+   "sector": "Information Technology",
+   "sic": "3577",
+   "sic_label": "Computer Peripheral Equipment, NEC",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [
+     "FORTINET INC"
+    ],
+    "tickers": [
+     "FTNT"
+    ]
+   },
+   "tickers": [
+    "FTNT"
+   ]
+  },
+  {
+   "cik": 1267238,
+   "name": "ASSURANT, INC.",
+   "sector": "Financials",
+   "sic": "6399",
+   "sic_label": "Insurance Carriers, NEC",
+   "sub_industry": "Multi-line Insurance",
+   "submission": {
+    "former_names": [
+     "ASSURANT INC"
+    ],
+    "tickers": [
+     "AIZ",
+     "AIZN"
+    ]
+   },
+   "tickers": [
+    "AIZ"
+   ]
+  },
+  {
+   "cik": 1274494,
+   "name": "FIRST SOLAR, INC.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "FIRST SOLAR HOLDINGS LLC"
+    ],
+    "tickers": [
+     "FSLR"
+    ]
+   },
+   "tickers": [
+    "FSLR"
+   ]
+  },
+  {
+   "cik": 1280452,
+   "name": "MONOLITHIC POWER SYSTEMS, INC.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "MONOLITHIC POWER SYSTEMS INC"
+    ],
+    "tickers": [
+     "MPWR"
+    ]
+   },
+   "tickers": [
+    "MPWR"
+   ]
+  },
+  {
+   "cik": 1281761,
+   "name": "REGIONS FINANCIAL CORP",
+   "sector": "Financials",
+   "sic": "6021",
+   "sic_label": "National Commercial Banks",
+   "sub_industry": "Regional Banks",
+   "submission": {
+    "former_names": [
+     "NEW REGIONS FINANCIAL CORP"
+    ],
+    "tickers": [
+     "RF",
+     "RF-PC",
+     "RF-PE",
+     "RF-PF"
+    ]
+   },
+   "tickers": [
+    "RF"
+   ]
+  },
+  {
+   "cik": 1283699,
+   "name": "T-Mobile US, Inc.",
+   "sector": "Communication Services",
+   "sic": "4812",
+   "sic_label": "Radiotelephone Communications",
+   "sub_industry": "Wireless Telecommunication Services",
+   "submission": {
+    "former_names": [
+     "METROPCS COMMUNICATIONS INC"
+    ],
+    "tickers": [
+     "TMUS",
+     "TMUSI",
+     "TMUSL",
+     "TMUSZ"
+    ]
+   },
+   "tickers": [
+    "TMUS"
+   ]
+  },
+  {
+   "cik": 1285785,
+   "name": "MOSAIC CO",
+   "sector": "Materials",
+   "sic": "2870",
+   "sic_label": "Agricultural Chemicals",
+   "sub_industry": "Fertilizers & Agricultural Chemicals",
+   "submission": {
+    "former_names": [
+     "GLOBAL NUTRITION SOLUTIONS INC"
+    ],
+    "tickers": [
+     "MOS"
+    ]
+   },
+   "tickers": [
+    "MOS"
+   ]
+  },
+  {
+   "cik": 1286681,
+   "name": "DOMINOS PIZZA INC",
+   "sector": "Consumer Discretionary",
+   "sic": "5140",
+   "sic_label": "Wholesale-Groceries & Related Products",
+   "sub_industry": "Restaurants",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DPZ"
+    ]
+   },
+   "tickers": [
+    "DPZ"
+   ]
+  },
+  {
+   "cik": 1289490,
+   "name": "Extra Space Storage Inc.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Self-Storage REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "EXR"
+    ]
+   },
+   "tickers": [
+    "EXR"
+   ]
+  },
+  {
+   "cik": 1297996,
+   "name": "DIGITAL REALTY TRUST, INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Data Center REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DLR",
+     "DLR-PK",
+     "DLR-PJ",
+     "DLR-PL"
+    ]
+   },
+   "tickers": [
+    "DLR"
+   ]
+  },
+  {
+   "cik": 1300514,
+   "name": "LAS VEGAS SANDS CORP",
+   "sector": "Consumer Discretionary",
+   "sic": "7011",
+   "sic_label": "Hotels & Motels",
+   "sub_industry": "Casinos & Gaming",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LVS"
+    ]
+   },
+   "tickers": [
+    "LVS"
+   ]
+  },
+  {
+   "cik": 1318605,
+   "name": "Tesla, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "3711",
+   "sic_label": "Motor Vehicles & Passenger Car Bodies",
+   "sub_industry": "Automobile Manufacturers",
+   "submission": {
+    "former_names": [
+     "TESLA MOTORS INC"
+    ],
+    "tickers": [
+     "TSLA"
+    ]
+   },
+   "tickers": [
+    "TSLA"
+   ]
+  },
+  {
+   "cik": 1321655,
+   "name": "Palantir Technologies Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "Palantir Technologies Inc"
+    ],
+    "tickers": [
+     "PLTR"
+    ]
+   },
+   "tickers": [
+    "PLTR"
+   ]
+  },
+  {
+   "cik": 1324404,
+   "name": "CF Industries Holdings, Inc.",
+   "sector": "Materials",
+   "sic": "2870",
+   "sic_label": "Agricultural Chemicals",
+   "sub_industry": "Fertilizers & Agricultural Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CF"
+    ]
+   },
+   "tickers": [
+    "CF"
+   ]
+  },
+  {
+   "cik": 1324424,
+   "name": "Expedia Group, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "4700",
+   "sic_label": "Transportation Services",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [
+     "Expedia, Inc."
+    ],
+    "tickers": [
+     "EXPE"
+    ]
+   },
+   "tickers": [
+    "EXPE"
+   ]
+  },
+  {
+   "cik": 1326160,
+   "name": "Duke Energy CORP",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "Duke Energy Holding Corp.",
+     "Deer Holding Corp."
+    ],
+    "tickers": [
+     "DUK",
+     "DUKB",
+     "DUK-PA",
+     "DUKU"
+    ]
+   },
+   "tickers": [
+    "DUK"
+   ]
+  },
+  {
+   "cik": 1326801,
+   "name": "Meta Platforms, Inc.",
+   "sector": "Communication Services",
+   "sic": "7370",
+   "sic_label": "Services-Computer Programming, Data Processing, Etc.",
+   "sub_industry": "Interactive Media & Services",
+   "submission": {
+    "former_names": [
+     "Facebook Inc"
+    ],
+    "tickers": [
+     "META",
+     "METAM"
+    ]
+   },
+   "tickers": [
+    "META"
+   ]
+  },
+  {
+   "cik": 1327567,
+   "name": "Palo Alto Networks Inc",
+   "sector": "Information Technology",
+   "sic": "3577",
+   "sic_label": "Computer Peripheral Equipment, NEC",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [
+     "Palo Alto Networks Inc"
+    ],
+    "tickers": [
+     "PANW"
+    ]
+   },
+   "tickers": [
+    "PANW"
+   ]
+  },
+  {
+   "cik": 1327811,
+   "name": "Workday, Inc.",
+   "sector": "Information Technology",
+   "sic": "7374",
+   "sic_label": "Services-Computer Processing & Data Preparation",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "Workday Inc",
+     "North Tahoe Power Tools Inc"
+    ],
+    "tickers": [
+     "WDAY"
+    ]
+   },
+   "tickers": [
+    "WDAY"
+   ]
+  },
+  {
+   "cik": 1335258,
+   "name": "Live Nation Entertainment, Inc.",
+   "sector": "Communication Services",
+   "sic": "7900",
+   "sic_label": "Services-Amusement & Recreation Services",
+   "sub_industry": "Movies & Entertainment",
+   "submission": {
+    "former_names": [
+     "Live Nation, Inc.",
+     "CCE Spinco, Inc."
+    ],
+    "tickers": [
+     "LYV"
+    ]
+   },
+   "tickers": [
+    "LYV"
+   ]
+  },
+  {
+   "cik": 1336920,
+   "name": "Leidos Holdings, Inc.",
+   "sector": "Industrials",
+   "sic": "7373",
+   "sic_label": "Services-Computer Integrated Systems Design",
+   "sub_industry": "Diversified Support Services",
+   "submission": {
+    "former_names": [
+     "SAIC, Inc."
+    ],
+    "tickers": [
+     "LDOS"
+    ]
+   },
+   "tickers": [
+    "LDOS"
+   ]
+  },
+  {
+   "cik": 1341439,
+   "name": "ORACLE CORP",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [
+     "Ozark Holding Inc."
+    ],
+    "tickers": [
+     "ORCL",
+     "ORCL-PD"
+    ]
+   },
+   "tickers": [
+    "ORCL"
+   ]
+  },
+  {
+   "cik": 1364742,
+   "name": "BlackRock Finance, Inc.",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "BlackRock Inc.",
+     "BlackRock, Inc.",
+     "New BlackRock, Inc."
+    ],
+    "tickers": []
+   },
+   "tickers": [
+    "BLK"
+   ]
+  },
+  {
+   "cik": 1373715,
+   "name": "ServiceNow, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [
+     "SERVICE-NOW.COM"
+    ],
+    "tickers": [
+     "NOW"
+    ]
+   },
+   "tickers": [
+    "NOW"
+   ]
+  },
+  {
+   "cik": 1374310,
+   "name": "Cboe Global Markets, Inc.",
+   "sector": "Financials",
+   "sic": "6200",
+   "sic_label": "Security & Commodity Brokers, Dealers, Exchanges & Services",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "CBOE Holdings, Inc."
+    ],
+    "tickers": [
+     "CBOE"
+    ]
+   },
+   "tickers": [
+    "CBOE"
+   ]
+  },
+  {
+   "cik": 1375365,
+   "name": "Super Micro Computer, Inc.",
+   "sector": "Information Technology",
+   "sic": "3571",
+   "sic_label": "Electronic Computers",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SMCI",
+     "SMCIP"
+    ]
+   },
+   "tickers": [
+    "SMCI"
+   ]
+  },
+  {
+   "cik": 1381197,
+   "name": "Interactive Brokers Group, Inc.",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "IBKR"
+    ]
+   },
+   "tickers": [
+    "IBKR"
+   ]
+  },
+  {
+   "cik": 1383312,
+   "name": "BROADRIDGE FINANCIAL SOLUTIONS, INC.",
+   "sector": "Industrials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Data Processing & Outsourced Services",
+   "submission": {
+    "former_names": [
+     "BROADRIDGE FINANCIAL SOLUTIONS, INC.",
+     "BROADRIDGE FINANCIAL SOLUTIONS, LLC",
+     "BSG LLC"
+    ],
+    "tickers": [
+     "BR"
+    ]
+   },
+   "tickers": [
+    "BR"
+   ]
+  },
+  {
+   "cik": 1385157,
+   "name": "TE Connectivity plc",
+   "sector": "Information Technology",
+   "sic": "5065",
+   "sic_label": "Wholesale-Electronic Parts & Equipment, NEC",
+   "sub_industry": "Electronic Manufacturing Services",
+   "submission": {
+    "former_names": [
+     "TE Connectivity Ltd.",
+     "Tyco Electronics Ltd."
+    ],
+    "tickers": [
+     "TEL"
+    ]
+   },
+   "tickers": [
+    "TEL"
+   ]
+  },
+  {
+   "cik": 1389170,
+   "name": "Targa Resources Corp.",
+   "sector": "Energy",
+   "sic": "4922",
+   "sic_label": "Natural Gas Transmission",
+   "sub_industry": "Oil & Gas Storage & Transportation",
+   "submission": {
+    "former_names": [
+     "Targa Resources Corp.",
+     "Targa Resources Investments Inc."
+    ],
+    "tickers": [
+     "TRGP"
+    ]
+   },
+   "tickers": [
+    "TRGP"
+   ]
+  },
+  {
+   "cik": 1390777,
+   "name": "Bank of New York Mellon Corp",
+   "sector": "Financials",
+   "sic": "6022",
+   "sic_label": "State Commercial Banks",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BNY",
+     "BNY-PK"
+    ]
+   },
+   "tickers": [
+    "BNY"
+   ]
+  },
+  {
+   "cik": 1393052,
+   "name": "VEEVA SYSTEMS INC",
+   "sector": "Health Care",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Health Care Technology",
+   "submission": {
+    "former_names": [
+     "VERTICALS ONDEMAND INC"
+    ],
+    "tickers": [
+     "VEEV"
+    ]
+   },
+   "tickers": [
+    "VEEV"
+   ]
+  },
+  {
+   "cik": 1393311,
+   "name": "Public Storage",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Self-Storage REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PSA",
+     "PSA-PH",
+     "PSA-PU",
+     "PSA-PF",
+     "PSA-PG",
+     "PSA-PI",
+     "PSA-PJ",
+     "PSA-PK",
+     "PSA-PL",
+     "PSA-PM",
+     "PSA-PN",
+     "PSA-PO",
+     "PSA-PP",
+     "PSA-PQ",
+     "PSA-PR",
+     "PSA-PS",
+     "PSA-PT"
+    ]
+   },
+   "tickers": [
+    "PSA"
+   ]
+  },
+  {
+   "cik": 1393818,
+   "name": "Blackstone Inc.",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "Blackstone Inc",
+     "Blackstone Group Inc",
+     "Blackstone Group L.P."
+    ],
+    "tickers": [
+     "BX"
+    ]
+   },
+   "tickers": [
+    "BX"
+   ]
+  },
+  {
+   "cik": 1396009,
+   "name": "Vulcan Materials CO",
+   "sector": "Materials",
+   "sic": "1400",
+   "sic_label": "Mining & Quarrying of  Nonmetallic Minerals (No Fuels)",
+   "sub_industry": "Construction Materials",
+   "submission": {
+    "former_names": [
+     "Virginia Holdco, Inc."
+    ],
+    "tickers": [
+     "VMC"
+    ]
+   },
+   "tickers": [
+    "VMC"
+   ]
+  },
+  {
+   "cik": 1397187,
+   "name": "lululemon athletica inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "2300",
+   "sic_label": "Apparel & Other Finishd Prods of  Fabrics & Similar Matl",
+   "sub_industry": "Apparel, Accessories & Luxury Goods",
+   "submission": {
+    "former_names": [
+     "Lululemon Corp."
+    ],
+    "tickers": [
+     "LULU"
+    ]
+   },
+   "tickers": [
+    "LULU"
+   ]
+  },
+  {
+   "cik": 1402057,
+   "name": "CDW Corp",
+   "sector": "Information Technology",
+   "sic": "5961",
+   "sic_label": "Retail-Catalog & Mail-Order Houses",
+   "sub_industry": "Technology Distributors",
+   "submission": {
+    "former_names": [
+     "VH Holdings, Inc."
+    ],
+    "tickers": [
+     "CDW"
+    ]
+   },
+   "tickers": [
+    "CDW"
+   ]
+  },
+  {
+   "cik": 1403161,
+   "name": "VISA INC.",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "V"
+    ]
+   },
+   "tickers": [
+    "V"
+   ]
+  },
+  {
+   "cik": 1403568,
+   "name": "Ulta Beauty, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "5990",
+   "sic_label": "Retail-Retail Stores, NEC",
+   "sub_industry": "Other Specialty Retail",
+   "submission": {
+    "former_names": [
+     "Ulta Salon, Cosmetics & Fragrance, Inc."
+    ],
+    "tickers": [
+     "ULTA"
+    ]
+   },
+   "tickers": [
+    "ULTA"
+   ]
+  },
+  {
+   "cik": 1404912,
+   "name": "KKR & Co. Inc.",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "KKR & Co. L.P."
+    ],
+    "tickers": [
+     "KKR",
+     "KKR-PD",
+     "KKRS",
+     "KKRT"
+    ]
+   },
+   "tickers": [
+    "KKR"
+   ]
+  },
+  {
+   "cik": 1408198,
+   "name": "MSCI Inc.",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MSCI"
+    ]
+   },
+   "tickers": [
+    "MSCI"
+   ]
+  },
+  {
+   "cik": 1410636,
+   "name": "American Water Works Company, Inc.",
+   "sector": "Utilities",
+   "sic": "4941",
+   "sic_label": "Water Supply",
+   "sub_industry": "Water Utilities",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "AWK"
+    ]
+   },
+   "tickers": [
+    "AWK"
+   ]
+  },
+  {
+   "cik": 1413329,
+   "name": "Philip Morris International Inc.",
+   "sector": "Consumer Staples",
+   "sic": "2111",
+   "sic_label": "Cigarettes",
+   "sub_industry": "Tobacco",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PM"
+    ]
+   },
+   "tickers": [
+    "PM"
+   ]
+  },
+  {
+   "cik": 1413447,
+   "name": "NXP Semiconductors N.V.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "KASLION Acquisition B.V."
+    ],
+    "tickers": [
+     "NXPI"
+    ]
+   },
+   "tickers": [
+    "NXPI"
+   ]
+  },
+  {
+   "cik": 1415404,
+   "name": "EchoStar CORP",
+   "sector": "Communication Services",
+   "sic": "4899",
+   "sic_label": "Communications Services, NEC",
+   "sub_industry": "Wireless Telecommunication Services",
+   "submission": {
+    "former_names": [
+     "EchoStar Holding CORP"
+    ],
+    "tickers": [
+     "ECHO"
+    ]
+   },
+   "tickers": [
+    "ECHO"
+   ]
+  },
+  {
+   "cik": 1418135,
+   "name": "Keurig Dr Pepper Inc.",
+   "sector": "Consumer Staples",
+   "sic": "2080",
+   "sic_label": "Beverages",
+   "sub_industry": "Soft Drinks & Non-alcoholic Beverages",
+   "submission": {
+    "former_names": [
+     "Dr Pepper Snapple Group, Inc.",
+     "CSAB Inc."
+    ],
+    "tickers": [
+     "KDP"
+    ]
+   },
+   "tickers": [
+    "KDP"
+   ]
+  },
+  {
+   "cik": 1442145,
+   "name": "Verisk Analytics, Inc.",
+   "sector": "Industrials",
+   "sic": "7374",
+   "sic_label": "Services-Computer Processing & Data Preparation",
+   "sub_industry": "Research & Consulting Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "VRSK"
+    ]
+   },
+   "tickers": [
+    "VRSK"
+   ]
+  },
+  {
+   "cik": 1447669,
+   "name": "TWILIO INC",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TWLO"
+    ]
+   },
+   "tickers": [
+    "TWLO"
+   ]
+  },
+  {
+   "cik": 1466258,
+   "name": "Trane Technologies plc",
+   "sector": "Industrials",
+   "sic": "3822",
+   "sic_label": "Auto Controls For Regulating Residential & Comml Environments",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [
+     "Ingersoll-Rand plc"
+    ],
+    "tickers": [
+     "TT"
+    ]
+   },
+   "tickers": [
+    "TT"
+   ]
+  },
+  {
+   "cik": 1467373,
+   "name": "Accenture plc",
+   "sector": "Information Technology",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "IT Consulting & Other Services",
+   "submission": {
+    "former_names": [
+     "Accenture plc"
+    ],
+    "tickers": [
+     "ACN"
+    ]
+   },
+   "tickers": [
+    "ACN"
+   ]
+  },
+  {
+   "cik": 1467858,
+   "name": "General Motors Co",
+   "sector": "Consumer Discretionary",
+   "sic": "3711",
+   "sic_label": "Motor Vehicles & Passenger Car Bodies",
+   "sub_industry": "Automobile Manufacturers",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GM"
+    ]
+   },
+   "tickers": [
+    "GM"
+   ]
+  },
+  {
+   "cik": 1474432,
+   "name": "Everpure, Inc.",
+   "sector": "Information Technology",
+   "sic": "3572",
+   "sic_label": "Computer Storage Devices",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "PURE Storage, Inc.",
+     "Pure Storage, Inc.",
+     "Os76, Inc."
+    ],
+    "tickers": [
+     "P"
+    ]
+   },
+   "tickers": [
+    "P"
+   ]
+  },
+  {
+   "cik": 1474735,
+   "name": "GENERAC HOLDINGS INC.",
+   "sector": "Industrials",
+   "sic": "3621",
+   "sic_label": "Motors & Generators",
+   "sub_industry": "Heavy Electrical Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GNRC"
+    ]
+   },
+   "tickers": [
+    "GNRC"
+   ]
+  },
+  {
+   "cik": 1478242,
+   "name": "IQVIA HOLDINGS INC.",
+   "sector": "Health Care",
+   "sic": "8731",
+   "sic_label": "Services-Commercial Physical & Biological Research",
+   "sub_industry": "Life Sciences Tools & Services",
+   "submission": {
+    "former_names": [
+     "Quintiles IMS Holdings, Inc.",
+     "Quintiles Transnational Holdings Inc."
+    ],
+    "tickers": [
+     "IQV"
+    ]
+   },
+   "tickers": [
+    "IQV"
+   ]
+  },
+  {
+   "cik": 1489393,
+   "name": "LyondellBasell Industries N.V.",
+   "sector": "Materials",
+   "sic": "2860",
+   "sic_label": "Industrial Organic Chemicals",
+   "sub_industry": "Specialty Chemicals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LYB"
+    ]
+   },
+   "tickers": [
+    "LYB"
+   ]
+  },
+  {
+   "cik": 1501585,
+   "name": "HUNTINGTON INGALLS INDUSTRIES, INC.",
+   "sector": "Industrials",
+   "sic": "3730",
+   "sic_label": "Ship & Boat Building & Repairing",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "HUNTINGTON INGALLS INDUSTRIES, INC.",
+     "New Ships, Inc."
+    ],
+    "tickers": [
+     "HII"
+    ]
+   },
+   "tickers": [
+    "HII"
+   ]
+  },
+  {
+   "cik": 1506307,
+   "name": "KINDER MORGAN, INC.",
+   "sector": "Energy",
+   "sic": "4922",
+   "sic_label": "Natural Gas Transmission",
+   "sub_industry": "Oil & Gas Storage & Transportation",
+   "submission": {
+    "former_names": [
+     "Kinder Morgan Holdco LLC"
+    ],
+    "tickers": [
+     "KMI",
+     "EP-PC"
+    ]
+   },
+   "tickers": [
+    "KMI"
+   ]
+  },
+  {
+   "cik": 1510295,
+   "name": "Marathon Petroleum Corp",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Oil & Gas Refining & Marketing",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MPC"
+    ]
+   },
+   "tickers": [
+    "MPC"
+   ]
+  },
+  {
+   "cik": 1512673,
+   "name": "Block, Inc.",
+   "sector": "Financials",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [
+     "Square, Inc."
+    ],
+    "tickers": [
+     "XYZ",
+     "BSQKZ"
+    ]
+   },
+   "tickers": [
+    "XYZ"
+   ]
+  },
+  {
+   "cik": 1513761,
+   "name": "Norwegian Cruise Line Holdings Ltd.",
+   "sector": "Consumer Discretionary",
+   "sic": "4400",
+   "sic_label": "Water Transportation",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "NCLH"
+    ]
+   },
+   "tickers": [
+    "NCLH"
+   ]
+  },
+  {
+   "cik": 1521332,
+   "name": "Aptiv PLC",
+   "sector": "Consumer Discretionary",
+   "sic": "3714",
+   "sic_label": "Motor Vehicle Parts & Accessories",
+   "sub_industry": "Automotive Parts & Equipment",
+   "submission": {
+    "former_names": [
+     "Delphi Automotive PLC"
+    ],
+    "tickers": [
+     "APTV"
+    ]
+   },
+   "tickers": [
+    "APTV"
+   ]
+  },
+  {
+   "cik": 1524472,
+   "name": "Xylem Inc.",
+   "sector": "Industrials",
+   "sic": "3561",
+   "sic_label": "Pumps & Pumping Equipment",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "ITT WCO, Inc."
+    ],
+    "tickers": [
+     "XYL"
+    ]
+   },
+   "tickers": [
+    "XYL"
+   ]
+  },
+  {
+   "cik": 1534701,
+   "name": "Phillips 66",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Oil & Gas Refining & Marketing",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PSX"
+    ]
+   },
+   "tickers": [
+    "PSX"
+   ]
+  },
+  {
+   "cik": 1535527,
+   "name": "CrowdStrike Holdings, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Systems Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CRWD"
+    ]
+   },
+   "tickers": [
+    "CRWD"
+   ]
+  },
+  {
+   "cik": 1539838,
+   "name": "Diamondback Energy, Inc.",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [
+     "Diamondback Energy, Inc."
+    ],
+    "tickers": [
+     "FANG"
+    ]
+   },
+   "tickers": [
+    "FANG"
+   ]
+  },
+  {
+   "cik": 1543151,
+   "name": "Uber Technologies, Inc",
+   "sector": "Industrials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Passenger Ground Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "UBER"
+    ]
+   },
+   "tickers": [
+    "UBER"
+   ]
+  },
+  {
+   "cik": 1551152,
+   "name": "AbbVie Inc.",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ABBV"
+    ]
+   },
+   "tickers": [
+    "ABBV"
+   ]
+  },
+  {
+   "cik": 1551182,
+   "name": "Eaton Corp plc",
+   "sector": "Industrials",
+   "sic": "3590",
+   "sic_label": "Misc Industrial & Commercial Machinery & Equipment",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [
+     "Eaton Corp Ltd"
+    ],
+    "tickers": [
+     "ETN"
+    ]
+   },
+   "tickers": [
+    "ETN"
+   ]
+  },
+  {
+   "cik": 1555280,
+   "name": "Zoetis Inc.",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ZTS"
+    ]
+   },
+   "tickers": [
+    "ZTS"
+   ]
+  },
+  {
+   "cik": 1559720,
+   "name": "Airbnb, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "7340",
+   "sic_label": "Services-To Dwellings & Other Buildings",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [
+     "Airbnb, Inc."
+    ],
+    "tickers": [
+     "ABNB"
+    ]
+   },
+   "tickers": [
+    "ABNB"
+   ]
+  },
+  {
+   "cik": 1561550,
+   "name": "Datadog, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "DDOG"
+    ]
+   },
+   "tickers": [
+    "DDOG"
+   ]
+  },
+  {
+   "cik": 1564708,
+   "name": "NEWS CORP",
+   "sector": "Communication Services",
+   "sic": "2711",
+   "sic_label": "Newspapers: Publishing or  Publishing & Printing",
+   "sub_industry": "Publishing",
+   "submission": {
+    "former_names": [
+     "New Newscorp Inc",
+     "New Newscorp LLC"
+    ],
+    "tickers": [
+     "NWSA",
+     "NWS",
+     "NWSLL"
+    ]
+   },
+   "tickers": [
+    "NWSA",
+    "NWS"
+   ]
+  },
+  {
+   "cik": 1571949,
+   "name": "Intercontinental Exchange, Inc.",
+   "sector": "Financials",
+   "sic": "6200",
+   "sic_label": "Security & Commodity Brokers, Dealers, Exchanges & Services",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [
+     "IntercontinentalExchange Group, Inc."
+    ],
+    "tickers": [
+     "ICE"
+    ]
+   },
+   "tickers": [
+    "ICE"
+   ]
+  },
+  {
+   "cik": 1571996,
+   "name": "Dell Technologies Inc.",
+   "sector": "Information Technology",
+   "sic": "3571",
+   "sic_label": "Electronic Computers",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [
+     "Dell Technologies Inc",
+     "Denali Holding Inc."
+    ],
+    "tickers": [
+     "DELL"
+    ]
+   },
+   "tickers": [
+    "DELL"
+   ]
+  },
+  {
+   "cik": 1579241,
+   "name": "Allegion plc",
+   "sector": "Industrials",
+   "sic": "7381",
+   "sic_label": "Services-Detective, Guard & Armored Car Services",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ALLE"
+    ]
+   },
+   "tickers": [
+    "ALLE"
+   ]
+  },
+  {
+   "cik": 1585689,
+   "name": "Hilton Worldwide Holdings Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "7011",
+   "sic_label": "Hotels & Motels",
+   "sub_industry": "Hotels, Resorts & Cruise Lines",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HLT"
+    ]
+   },
+   "tickers": [
+    "HLT"
+   ]
+  },
+  {
+   "cik": 1596532,
+   "name": "Arista Networks, Inc.",
+   "sector": "Information Technology",
+   "sic": "3576",
+   "sic_label": "Computer Communications Equipment",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "ANET"
+    ]
+   },
+   "tickers": [
+    "ANET"
+   ]
+  },
+  {
+   "cik": 1601046,
+   "name": "Keysight Technologies, Inc.",
+   "sector": "Information Technology",
+   "sic": "3823",
+   "sic_label": "Industrial Instruments For Measurement, Display, and Control",
+   "sub_industry": "Electronic Equipment & Instruments",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "KEYS"
+    ]
+   },
+   "tickers": [
+    "KEYS"
+   ]
+  },
+  {
+   "cik": 1601712,
+   "name": "Synchrony Financial",
+   "sector": "Financials",
+   "sic": "6199",
+   "sic_label": "Finance Services",
+   "sub_industry": "Consumer Finance",
+   "submission": {
+    "former_names": [
+     "Synchrony Financial"
+    ],
+    "tickers": [
+     "SYF",
+     "SYF-PA",
+     "SYF-PB"
+    ]
+   },
+   "tickers": [
+    "SYF"
+   ]
+  },
+  {
+   "cik": 1609711,
+   "name": "GoDaddy Inc.",
+   "sector": "Information Technology",
+   "sic": "7373",
+   "sic_label": "Services-Computer Integrated Systems Design",
+   "sub_industry": "Internet Services & Infrastructure",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GDDY"
+    ]
+   },
+   "tickers": [
+    "GDDY"
+   ]
+  },
+  {
+   "cik": 1613103,
+   "name": "Medtronic plc",
+   "sector": "Health Care",
+   "sic": "3845",
+   "sic_label": "Electromedical & Electrotherapeutic Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "Medtronic Ltd",
+     "Medtronic Holdings Ltd"
+    ],
+    "tickers": [
+     "MDT"
+    ]
+   },
+   "tickers": [
+    "MDT"
+   ]
+  },
+  {
+   "cik": 1633917,
+   "name": "PayPal Holdings, Inc.",
+   "sector": "Financials",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Transaction & Payment Processing Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "PYPL"
+    ]
+   },
+   "tickers": [
+    "PYPL"
+   ]
+  },
+  {
+   "cik": 1633978,
+   "name": "Lumentum Holdings Inc.",
+   "sector": "Information Technology",
+   "sic": "3669",
+   "sic_label": "Communications Equipment, NEC",
+   "sub_industry": "Communications Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "LITE"
+    ]
+   },
+   "tickers": [
+    "LITE"
+   ]
+  },
+  {
+   "cik": 1637459,
+   "name": "Kraft Heinz Co",
+   "sector": "Consumer Staples",
+   "sic": "2030",
+   "sic_label": "Canned, Frozen & Preservd Fruit, Veg & Food Specialties",
+   "sub_industry": "Packaged Foods & Meats",
+   "submission": {
+    "former_names": [
+     "H.J. Heinz Holding Corp"
+    ],
+    "tickers": [
+     "KHC"
+    ]
+   },
+   "tickers": [
+    "KHC"
+   ]
+  },
+  {
+   "cik": 1645590,
+   "name": "Hewlett Packard Enterprise Co",
+   "sector": "Information Technology",
+   "sic": "3570",
+   "sic_label": "Computer & office Equipment",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HPE",
+     "HPE-PC"
+    ]
+   },
+   "tickers": [
+    "HPE"
+   ]
+  },
+  {
+   "cik": 1652044,
+   "name": "Alphabet Inc.",
+   "sector": "Communication Services",
+   "sic": "7370",
+   "sic_label": "Services-Computer Programming, Data Processing, Etc.",
+   "sub_industry": "Interactive Media & Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "GOOGL",
+     "GOOG",
+     "GOOGM",
+     "GOOGN"
+    ]
+   },
+   "tickers": [
+    "GOOGL",
+    "GOOG"
+   ]
+  },
+  {
+   "cik": 1659166,
+   "name": "Fortive Corp",
+   "sector": "Industrials",
+   "sic": "3823",
+   "sic_label": "Industrial Instruments For Measurement, Display, and Control",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FTV"
+    ]
+   },
+   "tickers": [
+    "FTV"
+   ]
+  },
+  {
+   "cik": 1660134,
+   "name": "Okta, Inc.",
+   "sector": "Information Technology",
+   "sic": "7372",
+   "sic_label": "Services-Prepackaged Software",
+   "sub_industry": "Application Software",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "OKTA"
+    ]
+   },
+   "tickers": [
+    "OKTA"
+   ]
+  },
+  {
+   "cik": 1664703,
+   "name": "Bloom Energy Corp",
+   "sector": "Industrials",
+   "sic": "3620",
+   "sic_label": "Electrical Industrial Apparatus",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BE"
+    ]
+   },
+   "tickers": [
+    "BE"
+   ]
+  },
+  {
+   "cik": 1666700,
+   "name": "DuPont de Nemours, Inc.",
+   "sector": "Industrials",
+   "sic": "2821",
+   "sic_label": "Plastic Materials, Synth Resins & Nonvulcan Elastomers",
+   "sub_industry": "Industrial Conglomerates",
+   "submission": {
+    "former_names": [
+     "DowDuPont Inc."
+    ],
+    "tickers": [
+     "DD"
+    ]
+   },
+   "tickers": [
+    "DD"
+   ]
+  },
+  {
+   "cik": 1674101,
+   "name": "Vertiv Holdings Co",
+   "sector": "Industrials",
+   "sic": "3679",
+   "sic_label": "Electronic Components, NEC",
+   "sub_industry": "Electrical Components & Equipment",
+   "submission": {
+    "former_names": [
+     "GS Acquisition Holdings Corp"
+    ],
+    "tickers": [
+     "VRT"
+    ]
+   },
+   "tickers": [
+    "VRT"
+   ]
+  },
+  {
+   "cik": 1679788,
+   "name": "Coinbase Global, Inc.",
+   "sector": "Financials",
+   "sic": "6199",
+   "sic_label": "Finance Services",
+   "sub_industry": "Financial Exchanges & Data",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "COIN"
+    ]
+   },
+   "tickers": [
+    "COIN"
+   ]
+  },
+  {
+   "cik": 1682852,
+   "name": "Moderna, Inc.",
+   "sector": "Health Care",
+   "sic": "2836",
+   "sic_label": "Biological Products, (No Diagnostic Substances)",
+   "sub_industry": "Biotechnology",
+   "submission": {
+    "former_names": [
+     "Moderna Therapeutics, Inc."
+    ],
+    "tickers": [
+     "MRNA"
+    ]
+   },
+   "tickers": [
+    "MRNA"
+   ]
+  },
+  {
+   "cik": 1687229,
+   "name": "Invitation Homes Inc.",
+   "sector": "Real Estate",
+   "sic": "6510",
+   "sic_label": "Real Estate Operators (No Developers) & Lessors",
+   "sub_industry": "Single-Family Residential REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "INVH"
+    ]
+   },
+   "tickers": [
+    "INVH"
+   ]
+  },
+  {
+   "cik": 1690820,
+   "name": "CARVANA CO.",
+   "sector": "Consumer Discretionary",
+   "sic": "5500",
+   "sic_label": "Retail-Auto Dealers & Gasoline Stations",
+   "sub_industry": "Automotive Retail",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CVNA"
+    ]
+   },
+   "tickers": [
+    "CVNA"
+   ]
+  },
+  {
+   "cik": 1692819,
+   "name": "Vistra Corp.",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "Vistra Energy Corp.",
+     "Vistra Energy Corp"
+    ],
+    "tickers": [
+     "VST"
+    ]
+   },
+   "tickers": [
+    "VST"
+   ]
+  },
+  {
+   "cik": 1699150,
+   "name": "Ingersoll Rand Inc.",
+   "sector": "Industrials",
+   "sic": "3560",
+   "sic_label": "General Industrial Machinery & Equipment",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [
+     "GARDNER DENVER HOLDINGS, INC."
+    ],
+    "tickers": [
+     "IR"
+    ]
+   },
+   "tickers": [
+    "IR"
+   ]
+  },
+  {
+   "cik": 1701605,
+   "name": "Baker Hughes Co",
+   "sector": "Energy",
+   "sic": "3533",
+   "sic_label": "Oil & Gas Field Machinery & Equipment",
+   "sub_industry": "Oil & Gas Equipment & Services",
+   "submission": {
+    "former_names": [
+     "Baker Hughes a GE Co",
+     "Bear Newco, Inc."
+    ],
+    "tickers": [
+     "BKR"
+    ]
+   },
+   "tickers": [
+    "BKR"
+   ]
+  },
+  {
+   "cik": 1705696,
+   "name": "VICI PROPERTIES INC.",
+   "sector": "Real Estate",
+   "sic": "6798",
+   "sic_label": "Real Estate Investment Trusts",
+   "sub_industry": "Hotel & Resort REITs",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "VICI"
+    ]
+   },
+   "tickers": [
+    "VICI"
+   ]
+  },
+  {
+   "cik": 1707925,
+   "name": "LINDE PLC",
+   "sector": "Materials",
+   "sic": "2810",
+   "sic_label": "Industrial Inorganic Chemicals",
+   "sub_industry": "Industrial Gases",
+   "submission": {
+    "former_names": [
+     "ZAMALIGHT PLC"
+    ],
+    "tickers": [
+     "LIN"
+    ]
+   },
+   "tickers": [
+    "LIN"
+   ]
+  },
+  {
+   "cik": 1711269,
+   "name": "Evergy, Inc.",
+   "sector": "Utilities",
+   "sic": "4931",
+   "sic_label": "Electric & Other Services Combined",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "Monarch Energy Holding, Inc."
+    ],
+    "tickers": [
+     "EVRG"
+    ]
+   },
+   "tickers": [
+    "EVRG"
+   ]
+  },
+  {
+   "cik": 1713445,
+   "name": "Reddit, Inc.",
+   "sector": "Communication Services",
+   "sic": "7374",
+   "sic_label": "Services-Computer Processing & Data Preparation",
+   "sub_industry": "Interactive Media & Services",
+   "submission": {
+    "former_names": [
+     "Reddit, Inc."
+    ],
+    "tickers": [
+     "RDDT"
+    ]
+   },
+   "tickers": [
+    "RDDT"
+   ]
+  },
+  {
+   "cik": 1730168,
+   "name": "Broadcom Inc.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [
+     "Broadcom Ltd"
+    ],
+    "tickers": [
+     "AVGO"
+    ]
+   },
+   "tickers": [
+    "AVGO"
+   ]
+  },
+  {
+   "cik": 1739940,
+   "name": "Cigna Group",
+   "sector": "Health Care",
+   "sic": "6324",
+   "sic_label": "Hospital & Medical Service Plans",
+   "sub_industry": "Health Care Services",
+   "submission": {
+    "former_names": [
+     "Cigna Corp",
+     "Halfmoon Parent, Inc."
+    ],
+    "tickers": [
+     "CI"
+    ]
+   },
+   "tickers": [
+    "CI"
+   ]
+  },
+  {
+   "cik": 1744489,
+   "name": "Walt Disney Co",
+   "sector": "Communication Services",
+   "sic": "7990",
+   "sic_label": "Services-Miscellaneous Amusement & Recreation",
+   "sub_industry": "Movies & Entertainment",
+   "submission": {
+    "former_names": [
+     "TWDC Holdco 613 Corp",
+     "TWDC Holdco 613 Corp."
+    ],
+    "tickers": [
+     "DIS"
+    ]
+   },
+   "tickers": [
+    "DIS"
+   ]
+  },
+  {
+   "cik": 1748790,
+   "name": "Amcor plc",
+   "sector": "Materials",
+   "sic": "3990",
+   "sic_label": "Miscellaneous Manufacturing Industries",
+   "sub_industry": "Paper & Plastic Packaging Products & Materials",
+   "submission": {
+    "former_names": [
+     "ARCTIC JERSEY Ltd"
+    ],
+    "tickers": [
+     "AMCR",
+     "AMCCF"
+    ]
+   },
+   "tickers": [
+    "AMCR"
+   ]
+  },
+  {
+   "cik": 1751008,
+   "name": "AppLovin Corp",
+   "sector": "Communication Services",
+   "sic": "7370",
+   "sic_label": "Services-Computer Programming, Data Processing, Etc.",
+   "sub_industry": "Advertising",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "APP"
+    ]
+   },
+   "tickers": [
+    "APP"
+   ]
+  },
+  {
+   "cik": 1751788,
+   "name": "DOW INC.",
+   "sector": "Materials",
+   "sic": "2821",
+   "sic_label": "Plastic Materials, Synth Resins & Nonvulcan Elastomers",
+   "sub_industry": "Commodity Chemicals",
+   "submission": {
+    "former_names": [
+     "Dow Holdings Inc."
+    ],
+    "tickers": [
+     "DOW"
+    ]
+   },
+   "tickers": [
+    "DOW"
+   ]
+  },
+  {
+   "cik": 1754301,
+   "name": "Fox Corp",
+   "sector": "Communication Services",
+   "sic": "4833",
+   "sic_label": "Television Broadcasting Stations",
+   "sub_industry": "Broadcasting",
+   "submission": {
+    "former_names": [
+     "NEW FOX, INC."
+    ],
+    "tickers": [
+     "FOXA",
+     "FOX"
+    ]
+   },
+   "tickers": [
+    "FOXA",
+    "FOX"
+   ]
+  },
+  {
+   "cik": 1757898,
+   "name": "STERIS plc",
+   "sector": "Health Care",
+   "sic": "3842",
+   "sic_label": "Orthopedic, Prosthetic & Surgical Appliances & Supplies",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "STERIS Ltd"
+    ],
+    "tickers": [
+     "STE"
+    ]
+   },
+   "tickers": [
+    "STE"
+   ]
+  },
+  {
+   "cik": 1781335,
+   "name": "Otis Worldwide Corp",
+   "sector": "Industrials",
+   "sic": "3600",
+   "sic_label": "Electronic & Other Electrical Equipment (No Computer Equip)",
+   "sub_industry": "Industrial Machinery & Supplies & Components",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "OTIS"
+    ]
+   },
+   "tickers": [
+    "OTIS"
+   ]
+  },
+  {
+   "cik": 1783180,
+   "name": "CARRIER GLOBAL Corp",
+   "sector": "Industrials",
+   "sic": "3585",
+   "sic_label": "Air-Cond & Warm Air Heatg Equip & Comm & Indl Refrig Equip",
+   "sub_industry": "Building Products",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "CARR"
+    ]
+   },
+   "tickers": [
+    "CARR"
+   ]
+  },
+  {
+   "cik": 1783879,
+   "name": "Robinhood Markets, Inc.",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Investment Banking & Brokerage",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "HOOD"
+    ]
+   },
+   "tickers": [
+    "HOOD"
+   ]
+  },
+  {
+   "cik": 1792044,
+   "name": "Viatris Inc",
+   "sector": "Health Care",
+   "sic": "2834",
+   "sic_label": "Pharmaceutical Preparations",
+   "sub_industry": "Pharmaceuticals",
+   "submission": {
+    "former_names": [
+     "Upjohn Inc"
+    ],
+    "tickers": [
+     "VTRS"
+    ]
+   },
+   "tickers": [
+    "VTRS"
+   ]
+  },
+  {
+   "cik": 1792789,
+   "name": "DoorDash, Inc.",
+   "sector": "Consumer Discretionary",
+   "sic": "7389",
+   "sic_label": "Services-Business Services, NEC",
+   "sub_industry": "Specialized Consumer Services",
+   "submission": {
+    "former_names": [
+     "DoorDash, Inc.",
+     "DoorDash Inc"
+    ],
+    "tickers": [
+     "DASH"
+    ]
+   },
+   "tickers": [
+    "DASH"
+   ]
+  },
+  {
+   "cik": 1811074,
+   "name": "Texas Pacific Land Corp",
+   "sector": "Energy",
+   "sic": "6792",
+   "sic_label": "Oil Royalty Traders",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "TPL"
+    ]
+   },
+   "tickers": [
+    "TPL"
+   ]
+  },
+  {
+   "cik": 1835632,
+   "name": "Marvell Technology, Inc.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "MRVL"
+    ]
+   },
+   "tickers": [
+    "MRVL"
+   ]
+  },
+  {
+   "cik": 1841666,
+   "name": "APA Corp",
+   "sector": "Energy",
+   "sic": "1311",
+   "sic_label": "Crude Petroleum & Natural Gas",
+   "sub_industry": "Oil & Gas Exploration & Production",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "APA"
+    ]
+   },
+   "tickers": [
+    "APA"
+   ]
+  },
+  {
+   "cik": 1858681,
+   "name": "Apollo Global Management, Inc.",
+   "sector": "Financials",
+   "sic": "6282",
+   "sic_label": "Investment Advice",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "Tango Holdings, Inc."
+    ],
+    "tickers": [
+     "APO",
+     "APOS"
+    ]
+   },
+   "tickers": [
+    "APO"
+   ]
+  },
+  {
+   "cik": 1868275,
+   "name": "Constellation Energy Corp",
+   "sector": "Utilities",
+   "sic": "4911",
+   "sic_label": "Electric Services",
+   "sub_industry": "Electric Utilities",
+   "submission": {
+    "former_names": [
+     "Constellation Newholdco, Inc."
+    ],
+    "tickers": [
+     "CEG"
+    ]
+   },
+   "tickers": [
+    "CEG"
+   ]
+  },
+  {
+   "cik": 1932393,
+   "name": "GE HealthCare Technologies Inc.",
+   "sector": "Health Care",
+   "sic": "3844",
+   "sic_label": "X-Ray Apparatus & Tubes & Related Irradiation Apparatus",
+   "sub_industry": "Health Care Equipment",
+   "submission": {
+    "former_names": [
+     "GE Healthcare Holding LLC"
+    ],
+    "tickers": [
+     "GEHC"
+    ]
+   },
+   "tickers": [
+    "GEHC"
+   ]
+  },
+  {
+   "cik": 1964738,
+   "name": "Solventum Corp",
+   "sector": "Health Care",
+   "sic": "3841",
+   "sic_label": "Surgical & Medical Instruments & Apparatus",
+   "sub_industry": "Health Care Technology",
+   "submission": {
+    "former_names": [
+     "3M Health Care Co"
+    ],
+    "tickers": [
+     "SOLV"
+    ]
+   },
+   "tickers": [
+    "SOLV"
+   ]
+  },
+  {
+   "cik": 1967680,
+   "name": "Veralto Corp",
+   "sector": "Industrials",
+   "sic": "3825",
+   "sic_label": "Instruments For Meas & Testing of  Electricity & Elec Signals",
+   "sub_industry": "Environmental & Facilities Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "VLTO"
+    ]
+   },
+   "tickers": [
+    "VLTO"
+   ]
+  },
+  {
+   "cik": 1973266,
+   "name": "TKO Group Holdings, Inc.",
+   "sector": "Communication Services",
+   "sic": "7900",
+   "sic_label": "Services-Amusement & Recreation Services",
+   "sub_industry": "Movies & Entertainment",
+   "submission": {
+    "former_names": [
+     "New Whale Inc."
+    ],
+    "tickers": [
+     "TKO"
+    ]
+   },
+   "tickers": [
+    "TKO"
+   ]
+  },
+  {
+   "cik": 1996810,
+   "name": "GE Vernova Inc.",
+   "sector": "Industrials",
+   "sic": "3600",
+   "sic_label": "Electronic & Other Electrical Equipment (No Computer Equip)",
+   "sub_industry": "Heavy Electrical Equipment",
+   "submission": {
+    "former_names": [
+     "GE Vernova LLC"
+    ],
+    "tickers": [
+     "GEV"
+    ]
+   },
+   "tickers": [
+    "GEV"
+   ]
+  },
+  {
+   "cik": 1996862,
+   "name": "Bunge Global SA",
+   "sector": "Consumer Staples",
+   "sic": "2070",
+   "sic_label": "Fats & Oils",
+   "sub_industry": "Agricultural Products & Services",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "BG"
+    ]
+   },
+   "tickers": [
+    "BG"
+   ]
+  },
+  {
+   "cik": 2005951,
+   "name": "Smurfit Westrock plc",
+   "sector": "Materials",
+   "sic": "2650",
+   "sic_label": "Paperboard Containers & Boxes",
+   "sub_industry": "Paper & Plastic Packaging Products & Materials",
+   "submission": {
+    "former_names": [
+     "Smurfit WestRock Ltd"
+    ],
+    "tickers": [
+     "SW"
+    ]
+   },
+   "tickers": [
+    "SW"
+   ]
+  },
+  {
+   "cik": 2011641,
+   "name": "Ferguson Enterprises Inc. /DE/",
+   "sector": "Industrials",
+   "sic": "5070",
+   "sic_label": "Wholesale-Hardware & Plumbing & Heating Equipment & Supplies",
+   "sub_industry": "Trading Companies & Distributors",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FERG"
+    ]
+   },
+   "tickers": [
+    "FERG"
+   ]
+  },
+  {
+   "cik": 2012383,
+   "name": "BlackRock, Inc.",
+   "sector": "Financials",
+   "sic": "6211",
+   "sic_label": "Security Brokers, Dealers & Flotation Companies",
+   "sub_industry": "Asset Management & Custody Banks",
+   "submission": {
+    "former_names": [
+     "BlackRock, Inc.",
+     "BlackRock Funding, Inc. /DE"
+    ],
+    "tickers": [
+     "BLK"
+    ]
+   },
+   "tickers": [
+    "BLK"
+   ]
+  },
+  {
+   "cik": 2023554,
+   "name": "Sandisk Corp",
+   "sector": "Information Technology",
+   "sic": "3572",
+   "sic_label": "Computer Storage Devices",
+   "sub_industry": "Technology Hardware, Storage & Peripherals",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "SNDK"
+    ]
+   },
+   "tickers": [
+    "SNDK"
+   ]
+  },
+  {
+   "cik": 2041610,
+   "name": "Skydance Corp",
+   "sector": "Communication Services",
+   "sic": "4833",
+   "sic_label": "Television Broadcasting Stations",
+   "sub_industry": "Movies & Entertainment",
+   "submission": {
+    "former_names": [
+     "Paramount Skydance Corp",
+     "New Pluto Global, Inc."
+    ],
+    "tickers": [
+     "SKYD",
+     "SKYD-WT"
+    ]
+   },
+   "tickers": [
+    "SKYD"
+   ]
+  },
+  {
+   "cik": 2058873,
+   "name": "Qnity Electronics, Inc.",
+   "sector": "Information Technology",
+   "sic": "3674",
+   "sic_label": "Semiconductors & Related Devices",
+   "sub_industry": "Semiconductor Materials & Equipment",
+   "submission": {
+    "former_names": [
+     "Novus SpinCo 1, Inc."
+    ],
+    "tickers": [
+     "Q"
+    ]
+   },
+   "tickers": [
+    "Q"
+   ]
+  },
+  {
+   "cik": 2082247,
+   "name": "FedEx Freight Holding Company, Inc.",
+   "sector": "Industrials",
+   "sic": "4513",
+   "sic_label": "Air Courier Services",
+   "sub_industry": "Cargo Ground Transportation",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "FDXF"
+    ]
+   },
+   "tickers": [
+    "FDXF"
+   ]
+  },
+  {
+   "cik": 2089271,
+   "name": "Honeywell Aerospace Inc.",
+   "sector": "Industrials",
+   "sic": "3724",
+   "sic_label": "Aircraft Engines & Engine Parts",
+   "sub_industry": "Aerospace & Defense",
+   "submission": {
+    "former_names": [
+     "Honeywell Aerospace LLC"
+    ],
+    "tickers": [
+     "HONA"
+    ]
+   },
+   "tickers": [
+    "HONA"
+   ]
+  },
+  {
+   "cik": 2115436,
+   "name": "ExxonMobil Holdings Corp",
+   "sector": "Energy",
+   "sic": "2911",
+   "sic_label": "Petroleum Refining",
+   "sub_industry": "Integrated Oil & Gas",
+   "submission": {
+    "former_names": [],
+    "tickers": [
+     "XOM"
+    ]
+   },
+   "tickers": [
+    "XOM"
+   ]
+  },
+  {
+   "cik": 2128626,
+   "name": "Vylor Inc.",
+   "sector": "Consumer Staples",
+   "sic": "0100",
+   "sic_label": "Agricultural Production-Crops",
+   "sub_industry": "Agricultural Products & Services",
+   "submission": {
+    "former_names": [
+     "Seed External Spinco Inc."
+    ],
+    "tickers": [
+     "VYLR"
+    ]
+   },
+   "tickers": [
+    "VYLR"
+   ]
+  }
+ ],
+ "v": 1
+}

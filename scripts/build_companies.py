@@ -1,17 +1,28 @@
 """Build the company table from the catalog and the SEC submissions files.
 
+    build_companies.py --full [--out FILE] [--aliases FILE]
     build_companies.py --catalog data/catalog.sqlite --submissions data/raw/sec_submissions
         [--full] [--out FILE] [--aliases FILE]
+    build_companies.py --catalog FILE --submissions DIR --save-inputs FILE
 
-Only a build run with --full may write the tracked filingqa/resources/companies.json.
-Without it the build is taken to cover part of the catalog and goes to
-data/companies.json unless --out names another file; give that file to the tools with
---companies.
+The tracked filingqa/resources/companies.json covers the whole S&P 500 as catalogued on
+2026-11-26: 502 registrants, of which the corpus is 230 (corpus/companies.json and two
+predecessor registrants). The rest are there so that a question naming one of them is
+told the company is not in the corpus, rather than having the name misread as a company
+that is. The catalog that table came from is not committed, so the build's inputs are:
+corpus/sp500-companies.json holds, per registrant, the catalog row and the parts of its
+SEC submissions file the build reads. --full with no --catalog builds the tracked table
+from that file, byte for byte. --save-inputs writes such a file from a catalog and a
+submissions folder.
+
+Only a build run with --full may write the tracked table. Without it the build is taken
+to cover part of the catalog and goes to data/companies.json unless --out names another
+file; give that file to the tools with --companies.
 
 Every target of company_aliases.json is checked before anything is written. A full build
 must hold each target. A partial build may lack a target that the tracked full table
 holds (the loader drops that alias); a target in neither table is a typo. Exit 1 on a
-missing input or a bad alias target, 2 on a refused output path.
+missing input or a bad alias target, 2 on a refused output path or a usage error.
 """
 import argparse
 import hashlib
@@ -33,6 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "filingqa" / "resources"
 TRACKED = RESOURCES / "companies.json"
 ALIASES = RESOURCES / "company_aliases.json"
+SP500_INPUTS = ROOT / "corpus" / "sp500-companies.json"
 PARTIAL_OUT = ROOT / "data" / "companies.json"
 
 
@@ -93,7 +105,12 @@ def _ticker_aliases(cik, tickers, sec_tickers, ticker_owners):
     return sorted(aliases)
 
 
-def build(catalog_path, submissions_dir) -> dict:
+def read_inputs(catalog_path, submissions_dir) -> dict:
+    """What build_from_inputs needs from the catalog and the submissions files.
+
+    Per company, the catalog row and, when its submissions file exists, the former
+    names and SEC tickers in it (None when it does not).
+    """
     catalog_path = Path(catalog_path)
     submissions_dir = Path(submissions_dir)
     catalog_sha256 = hashlib.sha256(catalog_path.read_bytes()).hexdigest()
@@ -107,36 +124,62 @@ def build(catalog_path, submissions_dir) -> dict:
         """).fetchall()
 
     companies = []
+    for cik, name, ticker_text, sic, sic_label, sector, sub_industry in rows:
+        try:
+            raw = (submissions_dir / f"CIK{cik:010d}.json").read_bytes()
+        except FileNotFoundError:
+            submission = None
+        else:
+            data = json.loads(raw)
+            submission = {
+                "former_names": [item["name"] for item in data.get("formerNames", [])],
+                "tickers": data.get("tickers", []),
+            }
+        companies.append({
+            "cik": cik,
+            "name": name,
+            "tickers": ticker_text.split(",") if ticker_text else [],
+            "sic": sic,
+            "sic_label": sic_label,
+            "sector": sector,
+            "sub_industry": sub_industry,
+            "submission": submission,
+        })
+    return {"v": 1, "catalog_sha256": catalog_sha256, "companies": companies}
+
+
+def build(catalog_path, submissions_dir) -> dict:
+    return build_from_inputs(read_inputs(catalog_path, submissions_dir))
+
+
+def build_from_inputs(inputs) -> dict:
+    companies = []
     ticker_owners = defaultdict(set)
     current_forms = {}
     former_forms = {}
     sec_tickers = {}
     submissions = 0
-    for cik, name, ticker_text, sic, sic_label, sector, sub_industry in rows:
-        tickers = ticker_text.split(",") if ticker_text else []
+    for row in inputs["companies"]:
+        cik, tickers = row["cik"], list(row["tickers"])
         for ticker in tickers:
             ticker_owners[ticker].add(cik)
-
-        submission_path = submissions_dir / f"CIK{cik:010d}.json"
-        try:
-            raw = submission_path.read_bytes()
-        except FileNotFoundError:
-            submission = {}
+        submission = row["submission"]
+        if submission is None:
+            submission = {"former_names": [], "tickers": []}
         else:
-            submission = json.loads(raw)
             submissions += 1
 
-        current_forms[cik] = [_name_forms(name)]
-        former_forms[cik] = [_name_forms(item["name"]) for item in submission.get("formerNames", [])]
-        sec_tickers[cik] = submission.get("tickers", [])
+        current_forms[cik] = [_name_forms(row["name"])]
+        former_forms[cik] = [_name_forms(name) for name in submission["former_names"]]
+        sec_tickers[cik] = submission["tickers"]
         companies.append({
             "cik": cik,
-            "name": name,
+            "name": row["name"],
             "tickers": tickers,
-            "sic": sic,
-            "sic_label": sic_label,
-            "sector": sector,
-            "sub_industry": sub_industry,
+            "sic": row["sic"],
+            "sic_label": row["sic_label"],
+            "sector": row["sector"],
+            "sub_industry": row["sub_industry"],
         })
 
     current_claims = _name_owners(current_forms)
@@ -167,7 +210,7 @@ def build(catalog_path, submissions_dir) -> dict:
 
     return {
         "v": 1,
-        "source": {"catalog_sha256": catalog_sha256, "submissions": submissions},
+        "source": {"catalog_sha256": inputs["catalog_sha256"], "submissions": submissions},
         "companies": companies,
     }
 
@@ -188,31 +231,66 @@ def alias_errors(document, aliases_path, full) -> list[str]:
     return [f"{aliases_path}: alias target {target!r} is not a ticker of {scope}" for target in missing]
 
 
+def save_inputs(inputs, out: Path) -> None:
+    about = ("The build inputs of filingqa/resources/companies.json, written by "
+             "scripts/build_companies.py --save-inputs: per registrant the catalog row and, "
+             "from its SEC submissions file, the former names and tickers (null when there is "
+             "no file). catalog_sha256 is the digest of the catalog they were read from.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps({"about": about, **inputs}, ensure_ascii=False, sort_keys=True, indent=1)
+    out.write_text(text + "\n", encoding="utf-8")
+
+
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description="Build the company table.")
-    parser.add_argument("--catalog", type=Path, required=True)
-    parser.add_argument("--submissions", type=Path, required=True)
+    parser.add_argument("--catalog", type=Path,
+                        help="required unless --full builds from corpus/sp500-companies.json")
+    parser.add_argument("--submissions", type=Path,
+                        help="required with --catalog")
     parser.add_argument("--full", action="store_true",
-                        help="the catalog is the whole S&P 500: write the tracked table")
+                        help="write the tracked table filingqa/resources/companies.json, the whole "
+                             "S&P 500 as catalogued on 2026-11-26 (502 registrants). With no "
+                             "--catalog it is built from the committed corpus/sp500-companies.json "
+                             "and comes out byte for byte as committed; with --catalog and "
+                             "--submissions, that catalog must list the whole S&P 500")
     parser.add_argument("--out", type=Path, default=None,
                         help="default: filingqa/resources/companies.json with --full, "
                              "data/companies.json without")
     parser.add_argument("--aliases", type=Path, default=ALIASES,
                         help="hand aliases to check (default: filingqa/resources/company_aliases.json)")
+    parser.add_argument("--save-inputs", type=Path, default=None, metavar="FILE",
+                        help="write the build inputs read from --catalog and --submissions to "
+                             "FILE (as corpus/sp500-companies.json was made) and build nothing")
     args = parser.parse_args(argv)
+    if (args.catalog is None) != (args.submissions is None):
+        parser.error("--catalog and --submissions go together")
+    if args.catalog is None and not args.full:
+        parser.error("--catalog and --submissions are required without --full")
+    if args.save_inputs is not None and (args.catalog is None or args.full or args.out is not None):
+        parser.error("--save-inputs takes --catalog and --submissions only")
     out = args.out if args.out is not None else TRACKED if args.full else PARTIAL_OUT
     if not args.full and out.resolve() == TRACKED.resolve():
         print(f"{str(out)!r} is the tracked full table: only --full writes it", file=sys.stderr)
         return 2
 
-    if not args.catalog.is_file():
-        print(f"Missing catalog {str(args.catalog)!r}", file=sys.stderr)
-        return 1
-    if not args.submissions.is_dir():
-        print(f"Missing submissions directory {str(args.submissions)!r}", file=sys.stderr)
-        return 1
+    if args.catalog is None:
+        if not SP500_INPUTS.is_file():
+            print(f"Missing build inputs {str(SP500_INPUTS)!r}", file=sys.stderr)
+            return 1
+        document = build_from_inputs(json.loads(SP500_INPUTS.read_bytes()))
+    else:
+        if not args.catalog.is_file():
+            print(f"Missing catalog {str(args.catalog)!r}", file=sys.stderr)
+            return 1
+        if not args.submissions.is_dir():
+            print(f"Missing submissions directory {str(args.submissions)!r}", file=sys.stderr)
+            return 1
+        inputs = read_inputs(args.catalog, args.submissions)
+        if args.save_inputs is not None:
+            save_inputs(inputs, args.save_inputs)
+            return 0
+        document = build_from_inputs(inputs)
 
-    document = build(args.catalog, args.submissions)
     errors = alias_errors(document, args.aliases, args.full)
     if errors:
         print("\n".join(errors), file=sys.stderr)
