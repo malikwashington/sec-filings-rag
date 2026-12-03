@@ -126,7 +126,7 @@ It refuses unless `DIR/data/check_extraction/runs.jsonl` holds a completed, pass
 .venv/bin/python -m filingqa index --store DIR/store.sqlite --out DIR/index.idx --embedder voyage-4-large --progress
 ```
 
-It needs `VOYAGE_API_KEY`. Its JSON report has an `embedding` entry with the model, calls, tokens and `cost_usd`, priced from `filingqa/resources/prices.json`. `rebuild.py` prints an estimate before this step: passages, characters, tokens at 4 characters a token, and dollars. For the live whole-corpus store that estimate is 919,557 passages, about 243 million tokens and about $29. The whole-corpus embedding took about 2.4 hours.
+It needs `VOYAGE_API_KEY`. Its JSON report has an `embedding` entry with the model, calls, tokens and `cost_usd`, priced from `filingqa/resources/prices.json`. `rebuild.py` prints an estimate before this step: passages, characters, tokens at 4 characters a token, and dollars. The 4 is `CHARACTERS_PER_TOKEN` in `filingqa/index.py`. For the live whole-corpus store that estimate is 919,557 passages, about 243 million tokens and about $29, an upper estimate: voyage-4-large measures about 4.7 characters a token on this corpus, so the real cost is nearer $25. The whole-corpus embedding took about 2.4 hours.
 
 ### 7. Source digests
 
@@ -142,9 +142,21 @@ It writes `DIR/store.sqlite.source-digests.json`.
 .venv/bin/python scripts/build_companies.py --catalog DIR/data/catalog.sqlite --submissions DIR/data/raw/sec_submissions --out DIR/data/companies.json
 ```
 
-This is a partial build, and it is what `rebuild.py` always runs. Without `--full` the output goes to `data/companies.json`, or to `--out FILE`, and never to the tracked table. Give that file to `serve-mcp`, `ask` and `serve-page` with `--companies FILE`.
+This is a partial build, and it is what `rebuild.py` always runs. Without `--full` the output goes to `data/companies.json`, or to `--out FILE`, and never to the tracked table. `--catalog` and `--submissions` go together, and both are required without `--full`. Give the output file to `serve-mcp`, `ask` and `serve-page` with `--companies FILE`.
 
-With `--full` the default output is the tracked `filingqa/resources/companies.json`, which holds 502 companies; `--help` describes `--full` as "the catalog is the whole S&P 500". A partial build may lack an alias target of `company_aliases.json` that the tracked table holds; the loader then drops that alias. A target in neither table is an error.
+The tracked table `filingqa/resources/companies.json` holds 502 companies: the whole S&P 500 as catalogued on 2026-11-26, not only the 228 companies of the corpus. It exists so that a named S&P company outside the corpus gets "not in the corpus" instead of a wrong nearest-name match (D54, D65, D110). Three ways to run the script write or use it:
+
+```sh
+.venv/bin/python scripts/build_companies.py --full
+.venv/bin/python scripts/build_companies.py --full --catalog C --submissions S
+.venv/bin/python scripts/build_companies.py --catalog C --submissions S --save-inputs FILE
+```
+
+- `--full` alone needs no catalog. It builds the tracked table byte for byte from the committed `corpus/sp500-companies.json`.
+- `--full --catalog C --submissions S` builds it from your own inputs. `C` must list the whole S&P 500.
+- `--save-inputs FILE` writes the inputs read from `--catalog` and `--submissions` to `FILE` (as `corpus/sp500-companies.json` was made) and builds nothing.
+
+A partial build may lack an alias target of `company_aliases.json` that the tracked table holds; the loader then drops that alias. A target in neither table is an error.
 
 Exit codes: 1 for a missing input or a bad alias target, 2 for a refused output path. The script runs by path or as `python -m scripts.build_companies`.
 
