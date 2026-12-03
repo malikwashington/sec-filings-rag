@@ -86,10 +86,20 @@ def _select_evidence(ledger, key, arguments, call_id, allowance):
     return result
 
 
+def _served_handles(ledger, key):
+    """Handles already served to the question of `key`; empty when there is none."""
+    try:
+        question_id = ledger.question_of(key)
+    except Refused:
+        return frozenset()
+    return frozenset(handle for entry in ledger.entries(question_id)
+                     for handle in (entry["handles"] or []))
+
+
 def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
               clock=lambda: datetime.now(timezone.utc),
               settings: tools.SearchSettings | None = None, index_path: Path | None = None,
-              companies=None, soft_stop=False, quota=False):
+              companies=None, soft_stop=False, quota=False, drop_served=False):
     fingerprint_lock = Lock()
     cached_fingerprint = None
 
@@ -300,6 +310,11 @@ def build_app(store_path: Path, ledger: Ledger, bearer_token: str,
                     if tool == "select_evidence" and companies is not None:
                         result = _select_evidence(ledger, key, arguments, call_id, allowance)
                     else:
+                        # Searches only: the workflow reads its own get_facts results again.
+                        if drop_served and tool == "search_text":
+                            served = _served_handles(ledger, key)
+                            if served:
+                                options["served"] = served
                         with tools.stage_timings() as stage_timings:
                             result = tools.call(
                                 db, scope, tool, arguments, call_id, max_chars=allowance, **options,

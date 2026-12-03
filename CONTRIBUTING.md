@@ -18,7 +18,7 @@ The other checks CI runs can be run the same way:
 .venv/bin/python scripts/ci/pinned_pages.py
 .venv/bin/python scripts/ci/audit_trail.py
 uvx ruff@0.17.6 check --isolated --no-cache --select E4,E7,E9,F --ignore E731,E741,F401,F541 .
-sh scripts/ci/one_file_per_commit.sh origin/main..HEAD    # build branches only
+sh scripts/ci/one_file_per_commit.sh origin/master..HEAD    # build branches only
 ```
 
 Python is exactly 3.14.8 (`.python-version`, `pyproject.toml`). The test results depend on that interpreter's HTML parser, so no other version may stand in.
@@ -27,9 +27,9 @@ Python is exactly 3.14.8 (`.python-version`, `pyproject.toml`). The test results
 
 ## Branches and pull requests
 
-`main` is protected: no direct pushes and no force pushes. Every change arrives by pull request.
+`master` is protected: no direct pushes and no force pushes. Every change arrives by pull request.
 
-A pull request merges only when the checks `tests`, `lint`, `pinned-pages` and `audit-trail` pass. Merges are merge commits, not squashes or rebases, so each commit stays visible on `main`. The branch is deleted after the merge.
+A pull request merges only when the checks `tests`, `lint`, `pinned-pages` and `audit-trail` pass. Merges are merge commits, not squashes or rebases, so each commit stays visible on `master`. The branch is deleted after the merge.
 
 Branch names:
 
