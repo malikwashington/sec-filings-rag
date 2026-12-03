@@ -132,7 +132,10 @@ function checkPreamble(record, expected, expectedCodes, expectedCheck = checkTex
 }
 
 function tableRows(record) {
-  const html = render.renderLineage(record);
+  return rowsFromTable(render.renderLineage(record));
+}
+
+function rowsFromTable(html) {
   const table = /<table\b[^>]*>([\s\S]*?)<\/table>/i.exec(html);
   assert.ok(table, 'lineage table');
   return [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
@@ -146,16 +149,18 @@ function attributes(openingTag) {
     [name.toLowerCase(), decodeEntities(double ?? single ?? bare ?? '')]);
 }
 
-function checkDigestAndLinks(cell, digest, expectedLinks) {
-  const links = [...cell.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
-  assert.deepEqual(links.map(([, attrs, label]) =>
-    [visible(label), Object.fromEntries(attributes(attrs)).href]), expectedLinks);
-  const code = [...cell.matchAll(/<code\b([^>]*)>([\s\S]*?)<\/code>/gi)]
-    .find(match => visible(match[2]) === digest.slice(0, 12));
-  assert.ok(code, 'document digest prefix in code');
-  assert.equal(Object.fromEntries(attributes(code[1])).title, digest, 'full document digest in title');
-  assert.ok(links.every(link => link.index < code.index));
-  assert.ok(visible(cell).endsWith(expectedLinks.at(-1)[0] + ' · SHA-256 ' + digest.slice(0, 12)));
+function reportFilingLinks(record) {
+  const section = /<section id="lineage">([\s\S]*?)<\/section>/.exec(render.renderDocument(record));
+  assert.ok(section, 'report lineage section');
+  const [header, ...rows] = rowsFromTable(section[1]);
+  assert.deepEqual(header.map(visible), ['#', 'Claim', 'Company', 'Filing', 'Position', 'Value or Quotation']);
+  return rows.map(row => {
+    assert.equal(row.length, header.length);
+    const anchors = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    assert.equal(row[3].replace(anchors, '').trim(), '', 'Filing contains only links');
+    return [...row[3].matchAll(anchors)].map(([, attrs, label]) =>
+      [visible(label), Object.fromEntries(attributes(attrs)).href]);
+  });
 }
 
 describe('RN28 lineage rows and CSV', () => {
@@ -286,36 +291,26 @@ describe('RN29 lineage HTML', () => {
     });
   }
 
-  test('Filing shows the digest after both links, a missing marker, or no suffix for null', { skip: "old one-page layout pin; see tests/MISSING-TESTS.md" }, () => { // DELIBERATE PIN: both source digests carry the same fixture value.
+  test('report Filing cells keep the citation links regardless of digest availability', () => {
     const record = citedRecord();
-    const [passage, calc, fact] = record.provenance.sources;
+    const [passage, , fact] = record.provenance.sources;
     fact.sec_url = null;
     fact.errors.sec_url = 'not in the store';
     const [factBlock, passageBlock, calcBlock] = record.sections[0].blocks;
-    const renderedPassage = passageBlock.parts[1].rendered;
-    const [, first, second, third] = tableRows(record);
-    checkDigestAndLinks(first[4], fact.document_canonical_sha256, [['SEC filing', factBlock.parts[1].rendered.sec_url]]);
-    checkDigestAndLinks(second[4], passage.document_canonical_sha256, [
-      ['SEC filing', renderedPassage.sec_url], ['open at this passage', renderedPassage.link],
-    ]);
-    checkDigestAndLinks(third[4], calc.document_canonical_sha256, [['SEC filing', calcBlock.parts[0].rendered.sec_url]]);
+    const passageUrl = passageBlock.parts[1].rendered.sec_url;
+    const expected = [
+      [['SEC filing', factBlock.parts[1].rendered.sec_url]],
+      [['SEC filing', passageUrl], ['open at this passage', passageUrl + '#:~:text=and%20may%20continue%20to%20affect%20our']],
+      [['SEC filing', calcBlock.parts[0].rendered.sec_url]],
+    ];
+    assert.deepEqual(reportFilingLinks(record), expected);
 
     fact.document_sha256 = null;
     fact.document_canonical_sha256 = null;
     fact.errors.document_sha256 = 'not in the store';
+    passage.document_canonical_sha256 = 'invalid';
     record.provenance.sources.splice(1, 1);
-    const [, factRow, , calcRow] = tableRows(record);
-    assert.doesNotMatch(visible(factRow[4]), /SHA-256/);
-    assert.ok(visible(factRow[4]).endsWith('SEC filing'));
-    const digest = passage.document_canonical_sha256;
-    assert.ok(visible(calcRow[4]).endsWith('SEC filing · SHA-256 not recorded'));
-
-    for (const invalid of [digest.slice(1), digest + 'a', digest.slice(0, -1) + 'g']) {
-      passage.document_sha256 = invalid;
-      passage.document_canonical_sha256 = invalid;
-      const cell = tableRows(record)[2][4];
-      assert.ok(!visible(cell).includes('SHA-256 ' + invalid.slice(0, 12)), 'only 64 hex digits get a digest prefix');
-    }
+    assert.deepEqual(reportFilingLinks(record), expected);
   });
 
   test('DELIBERATE PIN: eleven columns in the header and every citation row', () => {
