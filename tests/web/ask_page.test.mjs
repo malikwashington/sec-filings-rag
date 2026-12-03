@@ -16,6 +16,8 @@ class Element extends EventTarget {
   constructor(tag, attrs = {}) {
     super();
     Object.assign(this, attrs);
+    this.attributes = new Map(Object.entries(attrs));
+    this.dataset = {};
     this.tag = tag;
     this.hidden = 'hidden' in attrs;
     this.disabled = 'disabled' in attrs;
@@ -27,6 +29,14 @@ class Element extends EventTarget {
   get form() { return this.closest('form'); }
   get textContent() { return this.nodes.map(node => node.textContent).join(''); }
   set textContent(value) { this.nodes = [{textContent: String(value)}]; }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  removeAttribute(name) { this.attributes.delete(name); }
+  toggleAttribute(name, force = !this.attributes.has(name)) {
+    if (force) this.setAttribute(name, '');
+    else this.removeAttribute(name);
+    return force;
+  }
   append(...nodes) {
     for (const node of nodes) {
       if (node instanceof Element) node.parentElement = this;
@@ -48,7 +58,9 @@ class Element extends EventTarget {
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null; }
-  fire(type) { return this.dispatchEvent(new Event(type, {cancelable: true})); }
+  fire(type, init = {}) {
+    return this.dispatchEvent(Object.assign(new Event(type, {cancelable: true}), init));
+  }
   click() {
     if (!this.disabled && this.fire('click') && this.tag === 'button' && this.type !== 'button') {
       this.form?.fire('submit');
@@ -79,7 +91,13 @@ function pageTree() {
     stack.at(-1).append(node);
     if (!voidTags.has(node.tag)) stack.push(node);
   }
-  return stack[0];
+  const tree = stack[0];
+  for (const select of tree.querySelectorAll('select')) {
+    const options = select.querySelectorAll('option');
+    const selected = options.find(option => option.getAttribute('selected') !== null) ?? options[0];
+    select.value = selected?.value ?? '';
+  }
+  return tree;
 }
 
 function byId(tree, id) {
@@ -105,8 +123,22 @@ test('markup contains the question form, model and status lines, with unique ids
   assert.equal(byId(tree, 'status').role, 'status');
 });
 
-test('the ask page offers no company picker, resolved companies or report actions', {skip: 'waiting on the ask-page redesign'}, () => {
+test('the ask form offers only its labeled question, example, rounds and submit controls', () => {
   const tree = pageTree();
+  const form = tree.querySelector('form');
+  assert.deepEqual(form.elements.map(control => control.id).sort(), ['ask', 'examples', 'question', 'rounds']);
+  const labels = form.querySelectorAll('label').filter(label => label.textContent.trim());
+  for (const id of ['question', 'examples', 'rounds']) {
+    assert.ok(labels.some(label => label.getAttribute('for') === id), 'label for #' + id);
+  }
+  for (const [id, hint] of [['question', 'question-count'], ['rounds', 'rounds-hint']]) {
+    byId(form, hint);
+    assert.ok(byId(form, id).getAttribute('aria-describedby')?.split(/\s+/).includes(hint));
+  }
+  const ask = byId(form, 'ask');
+  assert.equal(byId(ask, 'ask-spinner').hidden, true);
+  assert.equal(byId(ask, 'ask-spinner').getAttribute('aria-hidden'), 'true');
+  assert.equal(byId(ask, 'ask-label').textContent, 'Ask');
   for (const node of tree.querySelectorAll('*')) {
     assert.doesNotMatch(node.id ?? '', /^(?:company-.*|narrow|resolved(?:-.*)?|records|report(?:-actions)?|print|download-.*)$/);
     assert.equal(Object.hasOwn(node, 'download'), false, 'no download links');
@@ -116,7 +148,7 @@ test('the ask page offers no company picker, resolved companies or report action
 });
 
 let sequence = 0;
-async function openPage(t, {asking = true, polls = []} = {}) {
+async function openPage(t, {asking = true, polls = [], postError} = {}) {
   t.mock.timers.enable({apis: ['setTimeout']});
   const document = pageTree();
   const get = id => document.querySelector('#' + id);
@@ -130,6 +162,11 @@ async function openPage(t, {asking = true, polls = []} = {}) {
     requests.push({url, ...init});
     if (url === '/api/options') return Response.json({asking, forms, limits, examples, model: 'stand-in'});
     if (url === '/api/ask' && init.method === 'POST') {
+      if (postError) {
+        const {status, ...body} = postError;
+        postError = undefined;
+        return Response.json(body, {status});
+      }
       return Response.json({submission_id: JSON.parse(init.body).submission_id, status: 'pending'}, {status: 202});
     }
     if (url === '/api/ask/submission-123' && replies.length) return Response.json(replies.shift());
@@ -163,19 +200,25 @@ function typeQuestion(page, words) {
   question.fire('input');
 }
 
-test('choosing an example fills only the question, resets the select and posts the configured scope', {skip: 'waiting on the ask-page redesign'}, async t => {
+test('choosing an example keeps the selected rounds and posts the configured scope on Ctrl+Enter', async t => {
   const page = await openPage(t);
+  assert.equal(page.get('rounds-hint').textContent, 'Usually 10 to 60 seconds.');
   page.get('rounds').value = '4';
+  page.get('rounds').fire('change');
+  assert.equal(page.get('rounds-hint').textContent, 'Usually 15 to 75 seconds.');
   const select = page.get('examples');
   const example = examples[1];
   const option = select.children.find(node => node.textContent === example.title);
   assert.ok(option, 'the example is offered');
   select.value = option.value;
   select.fire('change');
-  assert.equal(page.get('question').value, example.question);
+  const question = page.get('question');
+  assert.equal(question.value, example.question);
+  assert.equal(page.get('question-count').textContent, `${example.question.length} / ${limits.max_question_chars}`);
   assert.equal(select.value, '');
+  assert.equal(question.fire('keydown', {key: 'Enter'}), true);
   assert.equal(page.requests.length, 1, 'choosing an example waits for an explicit Ask');
-  page.get('ask').click();
+  assert.equal(question.fire('keydown', {key: 'Enter', ctrlKey: true}), false);
   await nextTurn();
   const posts = page.requests.filter(request => request.url === '/api/ask' && request.method === 'POST');
   assert.equal(posts.length, 1);
@@ -209,10 +252,43 @@ test('a done poll with a question id navigates to its encoded report address', a
 
 test('a done poll without a question id shows the outcome and stays on the form', async t => {
   const page = await startAsk(t, [{status: 'done', record_status: 'ok', outcome: 'not_found'}]);
+  const form = page.get('ask').form;
+  assert.equal(form.getAttribute('aria-busy'), 'true');
+  assert.ok(form.elements.every(control => control.disabled));
+  assert.equal(page.get('ask-spinner').hidden, false);
+  assert.equal(page.get('ask-label').textContent, 'Asking…');
+  assert.equal(page.get('status').dataset.tone, 'busy');
   await nextPoll(t);
   assert.equal(page.get('status').textContent, 'Nothing in the chosen filings answered this.');
+  assert.equal(page.get('status').dataset.tone, '');
   assert.deepEqual(page.assigned, []);
-  assert.equal(page.get('ask').form.hidden, false);
+  assert.equal(form.hidden, false);
+  assert.equal(form.getAttribute('aria-busy'), null);
+  assert.ok(form.elements.every(control => !control.disabled));
+  assert.equal(page.get('ask-spinner').hidden, true);
+  assert.equal(page.get('ask-label').textContent, 'Ask');
+});
+
+test('a rejected submission shows the error and allows an edited retry with Cmd+Enter', async t => {
+  const message = 'Choose from 1 to 5 rounds.';
+  const page = await openPage(t, {postError: {status: 400, error: 'bad_rounds', message}});
+  const question = page.get('question');
+  const shortcut = {key: 'Enter', metaKey: true};
+  assert.equal(question.fire('keydown', shortcut), false);
+  assert.equal(page.requests.length, 1, 'the empty question cannot be submitted');
+  typeQuestion(page, 'What changed?');
+  page.get('ask').click();
+  await nextTurn();
+  assert.equal(page.get('status').textContent, message);
+  assert.equal(page.get('status').dataset.tone, 'error');
+  assert.equal(question.disabled, false);
+  typeQuestion(page, 'How did revenue change?');
+  assert.equal(page.get('status').dataset.tone, '');
+  assert.equal(question.fire('keydown', shortcut), false);
+  await nextTurn();
+  const posts = page.requests.filter(request => request.method === 'POST');
+  assert.deepEqual(posts.map(post => JSON.parse(post.body).question), ['What changed?', 'How did revenue change?']);
+  assert.equal(page.get('status').dataset.tone, 'busy');
 });
 
 test('switching asking off hides the form and explains why', async t => {
@@ -224,11 +300,15 @@ test('switching asking off hides the form and explains why', async t => {
 test('Ask is disabled for empty and over-long questions and enabled at the limit', async t => {
   const page = await openPage(t);
   const ask = page.get('ask');
+  const count = page.get('question-count');
   assert.equal(ask.form.hidden, false);
   assert.equal(ask.disabled, true);
   for (const [question, disabled] of [['x'.repeat(limits.max_question_chars), false],
     ['x'.repeat(limits.max_question_chars + 1), true], ['OK?', false], ['', true], ['   ', true]]) {
     typeQuestion(page, question);
     assert.equal(ask.disabled, disabled, JSON.stringify(question));
+    const length = question.trim().length;
+    assert.equal(count.textContent, `${length} / ${limits.max_question_chars}`);
+    assert.equal(count.getAttribute('data-near-limit') !== null, length >= limits.max_question_chars * 0.9);
   }
 });
