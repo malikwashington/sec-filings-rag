@@ -326,15 +326,22 @@ def _embedding_cost(entries: Sequence[dict]) -> dict:
 
     cost = "0" if calls == 0 else None
     if calls and tokens is not None:
-        price_path = Path(__file__).with_name("resources") / "prices.json"
-        prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
-        if model in prices:
-            rate = Decimal(prices[model]["input"])
-            with localcontext(rounding=ROUND_HALF_EVEN) as context:
-                context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
-                cost = format((Decimal(tokens) * rate).scaleb(-6), ".6f")
+        cost = embedding_cost_usd(model, tokens)
 
     return {"provider": provider, "model": model, "calls": calls, "tokens": tokens, "cost_usd": cost}
+
+
+def embedding_cost_usd(model: str, tokens: int) -> str | None:
+    """Dollars for `tokens` input tokens at the model's rate in prices.json, to
+    six places, or None when the model has no price. `filingqa index` uses it too."""
+    price_path = Path(__file__).with_name("resources") / "prices.json"
+    prices = json.loads(price_path.read_text(encoding="utf-8"), parse_float=Decimal)
+    if model not in prices:
+        return None
+    rate = Decimal(prices[model]["input"])
+    with localcontext(rounding=ROUND_HALF_EVEN) as context:
+        context.prec = max(context.prec, len(str(tokens)) + len(rate.as_tuple().digits))
+        return format((Decimal(tokens) * rate).scaleb(-6), ".6f")
 
 
 def _record_cost(model, usage: dict | None, workflow: dict, entries: Sequence[dict] = ()) -> dict:

@@ -2,6 +2,10 @@
 
 These scripts build the corpus before anything is served. They write under the git-ignored `data/` folder at the repository root. `fetch_filings.py` reads `SEC_CONTACT` from `.env`, because the SEC refuses requests from undeclared clients. None of them runs during a question.
 
+## Rebuilding in one command
+
+`scripts/rebuild.py --root DIR [--tickers T ...] [--from-step STEP] [--dry-run] [--index] [--embedder NAME]` runs the steps below in order (catalog, fetch, extract, check, load, index, digests, companies, labels), each as the command it prints, and stops at the first that fails. Run it again to carry on: a step whose output is complete is skipped. `--dry-run` prints the commands and writes nothing. The index step is paid: it prints an estimate of the tokens and cost and runs only with `--index` or a yes at the prompt. `--tickers` builds part of the corpus, checked against the committed pins (copied to `DIR/audit`). The module docstring has the details.
+
 ## The steps that built the store, in order
 
 | Step | Script | Reads | Writes |
@@ -20,7 +24,7 @@ These scripts build the corpus before anything is served. They write under the g
 ## Other scripts
 
 - `metric_check.py`: reads a metric's selections out of the store and compares them with readings taken independently from the filings' own statements. This is how a metric earns its place in `metrics.json`.
-- `run_tests.py`: runs the suite and appends a line to `audit/tests/runs.jsonl`, so it changes the repository. Use it only for a run that should be recorded.
+- `run_tests.py`: runs the suite and writes nothing. With `--record` it appends a line to `audit/tests/runs.jsonl`, which changes the repository; use that only for a run that should be recorded.
 - `make_s1_fixtures.py`: builds the two NVIDIA filings under `tests/fixtures/s1/`.
 - `reconcile_oec.py`: checks each supplied filing against the original SEC page and marks those filings in the catalog.
 - `extract_text.py`, `filing_text.py`, `section_filings.py`: the earlier plain-text pipeline. The store does not use them.

@@ -350,7 +350,9 @@ class CommandLineTests(BuildCase):
     def test_required_flags(self):
         arguments = ["--catalog", self.catalog, "--submissions", self.submissions,
                      "--out", self.work / "companies.json"]
-        for index in (0, 2, 4):
+        # Revised 2026-12-02 (rebuild audit G9): --out has a default now, so only the two
+        # inputs are required; the default output is tested in test_build_companies_scope.py.
+        for index in (0, 2):
             with self.subTest(missing=arguments[index]):
                 argv = arguments[:index] + arguments[index + 2:]
                 try:

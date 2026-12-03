@@ -22,16 +22,7 @@ import page_truth
 
 
 def use_root(root: Path) -> None:
-    catalog = root / "data" / "catalog.sqlite"
-    if not catalog.is_file():
-        raise ValueError(f"no catalog under {root}")
-
-    audit = root / "audit"
-    check_extraction.ROOT = root
-    check_extraction.CATALOG = catalog
-    check_extraction.AUDIT = audit / "check_extraction"
-    check_extraction.PINS = audit / "page_readings.jsonl"
-    check_extraction.PIN_LOG = audit / "pins.jsonl"
+    check_extraction.use_root(root)
 
 
 def select_accessions(tickers: Sequence[str] | None = None) -> list[str]:
@@ -480,9 +471,10 @@ def load(
     with closing(open_store(check_extraction.CATALOG)) as catalog:
         for accession in accessions:
             page = check_extraction.read_page_bytes(check_extraction.ROOT / page_paths[accession])
-            page_sha256 = hashlib.sha256(page).hexdigest()
-            if page_sha256 != pins[accession]["page_sha256"]:
+            # The pin holds the canonical digest; the store keeps the file's own.
+            if check_extraction.page_digest(page) != pins[accession]["page_sha256"]:
                 raise LoadRefused("page_changed")
+            page_sha256 = hashlib.sha256(page).hexdigest()
 
             for unit_id, unit in read_units(page).items():
                 numerator = [[measure.namespace, measure.local] for measure in unit.numerator]

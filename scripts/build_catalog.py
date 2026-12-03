@@ -5,21 +5,28 @@ The catalog is the source of truth for document metadata. Retrieval filters
 text never has to be opened to find out what it is.
 
 Sources:
-  - Wikipedia "List of S&P 500 companies": ticker, CIK, GICS sector and
-    sub-industry. GICS assignments are MSCI/S&P property; this copy is
-    unlicensed and for illustration only.
+  - corpus/companies.json (the default): the corpus's companies with their
+    tickers, CIK, GICS sector and sub-industry, and the filing window. GICS
+    assignments are MSCI/S&P property; the copy was read from Wikipedia and is
+    unlicensed, for illustration only.
+  - With --sp500, Wikipedia "List of S&P 500 companies" as of today instead.
+    That is a different company set from the committed corpus.
   - data.sec.gov/submissions: SIC code, SEC review office, fiscal year end and
-    the filing list. This host accepts a generic User-Agent. Filing text lives
-    on www.sec.gov, which requires a declared contact, so text is fetched by a
-    separate script and tracked here in filings.text_status.
+    the filing list. Filing text is fetched by a separate script
+    (fetch_filings.py) and tracked here in filings.text_status.
 
-Usage: python3 scripts/build_catalog.py [--limit N]
+Every request declares SEC_CONTACT in its User-Agent, as fetch_filings.py does.
+Set it in the environment or in the repository's .env.
+
+Usage: python3 scripts/build_catalog.py [--root DIR] [--corpus FILE | --sp500]
+                                        [--until YYYY-MM-DD] [--limit N]
 """
 from __future__ import annotations
 
 import argparse
 import html
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -28,18 +35,23 @@ import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent
+CORPUS = REPO / "corpus" / "companies.json"
+# Set by main() from --root; data/ is read and written under it.
+ROOT = REPO
 RAW = ROOT / "data" / "raw"
 DB = ROOT / "data" / "catalog.sqlite"
-UA = "filings-research-client/1.0"
+REPORTS = ROOT / "data" / "reports"
+# Set by main() from SEC_CONTACT before the first request.
+USER_AGENT = ""
 
 # The brief says 2023-2025, but the supplied files were filed from 2022 to early
-# 2026, so the window is by filing date, from 2022 to the day of the run.
+# 2026, so the window is by filing date. It starts in 2022 and ends on the date
+# in the corpus file (the day the live catalog was built), or on --until.
 WINDOW = ("2022-01-01", date.today().isoformat())
-# The window is open-ended, so a cached SEC filing list goes out of date. Older
-# than this, it is fetched again.
+# A cached SEC filing list older than this is fetched again, since SEC moves
+# filings between its pages over time.
 SUBMISSIONS_MAX_AGE_HOURS = 24
-REPORTS = ROOT / "data" / "reports"
 # A company that re-registers gets a new SEC number, and the submissions feed for
 # the new number does not carry the old one's filings. Current number -> the
 # number it filed under before. Found by comparing the supplied files' CIKs with
@@ -125,7 +137,7 @@ def fetch(url: str, cache: Path, max_age_hours: float | None = None) -> bytes:
         age_hours = (time.time() - cache.stat().st_mtime) / 3600
         if max_age_hours is None or age_hours <= max_age_hours:
             return cache.read_bytes()
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -144,6 +156,36 @@ def fetch(url: str, cache: Path, max_age_hours: float | None = None) -> bytes:
     cache.write_bytes(data)
     time.sleep(0.15)  # SEC allows 10 requests/second; stay under it
     return data
+
+
+def contact() -> str:
+    """SEC_CONTACT from the environment, else from the repository's .env.
+
+    The same lookup as fetch_filings.contact(). Stops the run when unset: the
+    SEC's fair-access policy asks every client to declare who it is.
+    """
+    value = os.environ.get("SEC_CONTACT", "").strip()
+    env = REPO / ".env"
+    if not value and env.exists():
+        for line in env.read_text().splitlines():
+            if line.startswith("SEC_CONTACT="):
+                value = line.split("=", 1)[1].strip()
+    if not value:
+        sys.exit("Set SEC_CONTACT to a contact email; SEC rejects undeclared clients.")
+    return value
+
+
+def corpus_rows(path: Path) -> tuple[list[dict], str]:
+    """The allow-list's companies as sp500_rows() shapes them, and its end date.
+
+    A company with two share classes gives one row per ticker, as the
+    Wikipedia table does, so the ticker order is kept.
+    """
+    corpus = json.loads(path.read_text())
+    rows = [{"ticker": t, "cik": int(c["cik"]), "gics_sector": c["gics_sector"],
+             "gics_sub_industry": c["gics_sub_industry"]}
+            for c in corpus["companies"] for t in c["tickers"]]
+    return rows, corpus["window"]["end"]
 
 
 def sp500_rows() -> list[dict]:
@@ -241,10 +283,32 @@ def coverage_gaps(db: sqlite3.Connection, years: range) -> dict[str, dict]:
     return out
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    global ROOT, RAW, DB, REPORTS, USER_AGENT, WINDOW
     ap = argparse.ArgumentParser()
+    ap.add_argument("--root", type=Path, default=REPO,
+                    help="folder that holds data/ (default: the repository)")
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--corpus", type=Path, default=CORPUS,
+                        help="company allow-list (default: corpus/companies.json)")
+    source.add_argument("--sp500", action="store_true",
+                        help="use today's S&P 500 list from Wikipedia instead of the allow-list")
+    ap.add_argument("--until", type=date.fromisoformat, default=None,
+                    help="last filing date to include (default: the allow-list's end date; "
+                         "with --sp500, today)")
     ap.add_argument("--limit", type=int, default=0, help="only the first N companies")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    ROOT = args.root.resolve()
+    RAW = ROOT / "data" / "raw"
+    DB = ROOT / "data" / "catalog.sqlite"
+    REPORTS = ROOT / "data" / "reports"
+    USER_AGENT = f"eliza-corpus-research {contact()}"
+    if args.sp500:
+        members, end = sp500_rows(), date.today().isoformat()
+    else:
+        members, end = corpus_rows(args.corpus)
+    WINDOW = (WINDOW[0], args.until.isoformat() if args.until else end)
 
     DB.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB, timeout=60)
@@ -253,7 +317,7 @@ def main() -> int:
         db.execute("ALTER TABLE filings ADD COLUMN items TEXT")
 
     by_cik: dict[int, dict] = {}
-    for row in sp500_rows():
+    for row in members:
         entry = by_cik.setdefault(row["cik"], {**row, "tickers": []})
         entry["tickers"].append(row["ticker"])
     ciks = list(by_cik)[: args.limit or None]
@@ -341,11 +405,13 @@ def main() -> int:
     REPORTS.mkdir(parents=True, exist_ok=True)
     report = REPORTS / f"build_catalog-{stamp}.json"
     report.write_text(json.dumps({
+        "source": "wikipedia" if args.sp500 else str(args.corpus),
         "window": WINDOW, "counts": counts, "oldest_filing_list": oldest,
         "out_of_date_copies_used": STALE_USED, "predecessors": pairs,
         "no_10k_by_year": gaps,
         "failed": [{"cik": c, "tickers": t, "error": e} for c, t, e in failed]}, indent=1))
     print("report:", report)
+    db.close()
     # A coverage gap warns and does not block: a recent listing has no earlier
     # annual reports, and that is not an error. A failed company or an
     # out-of-date filing list does block.
